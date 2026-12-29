@@ -1,0 +1,39 @@
+name: Bug report
+description: Something does not work as documented
+labels: ["type: bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Ark version
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Deployment method, storage provider, PBS or PVE versions, OS. Remove credentials and hostnames you do not want public.
+  - type: checkboxes
+    id: data
+    attributes:
+      label: Backup data at risk
+      options:
+        - label: This bug can lose or corrupt backup data, or block a restore

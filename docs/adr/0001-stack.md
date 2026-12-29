@@ -1,6 +1,6 @@
 # ADR 0001: Technology stack
 
-- Status: proposed, waiting for the owner
+- Status: accepted by the owner on 2026-12-29
 - Date: 2026-12-29
 - Issue: #1
 

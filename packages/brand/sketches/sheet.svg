@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1240" height="704" viewBox="0 0 1240 704" font-family="Inter, sans-serif" fill="#102D33">
+  <title>Ark · Six mark sketches</title>
+  <defs>
+    <g id="haven">
+      <path d="M3 74L27 24C38 0 62 0 73 24L83 45Q74 50 61 51L50 29L39 53Q16 55 3 74Z"/>
+      <path d="M1 93Q13 62.6 41 60.5Q81 57.5 99 46Q95 93 46 93Z"/>
+    </g>
+    <g id="rook">
+      <path d="M6 6H25V24H39V6H61V24H75V6H94Q92 42 55 45Q30 47 18 55Q6 39 6 6Z"/>
+      <path d="M18 63Q29 54.5 55 52.5Q72 51 82 44Q82 76 94 94H62.5V79A12.5 12.5 0 0 0 37.5 79V94H6Q15 81 18 63Z"/>
+    </g>
+    <g id="return">
+      <path d="M1 36L37 2V20Q98 11 98 84Q78 44 37 48V70Z"/>
+      <path d="M44 55Q79 55 95 95H78Q44 95 44 55Z"/>
+    </g>
+    <g id="span">
+      <path d="M1 94L30 25Q38 6 63 6Q42 84 1 94Z"/>
+      <path d="M68 16L99 94Q74 94 65 75H40Q48 65 52.5 56H65L58 43Q64 28 68 16Z"/>
+    </g>
+    <g id="bookmark">
+      <path d="M12.5 6H61Q87.5 6 87.5 33V60Q74 46 48 46Q12.5 46 12.5 6Z"/>
+      <path d="M12.5 33Q22 53.5 48 53.5Q79 53.5 87.5 72V96L50 75L12.5 96Z"/>
+    </g>
+    <g id="keep">
+      <path d="M93.75 93.75V50A43.75 43.75 0 0 0 6.53 45.04A34.75 34.75 0 0 1 69 66V93.75Z"/>
+      <path d="M61.5 93.75V66A27.25 27.25 0 0 0 7 66V93.75Z"/>
+    </g>
+    <g id="halo">
+      <path d="M10 59V31Q10 10 35 6V37L51 35Q62 34 66 23Q72 9 90 6Q88 43 55 46L38 48Q20 50 10 59Z"/>
+      <path d="M90 41V69Q90 90 65 94V63L49 65Q38 66 34 77Q28 91 10 94Q12 57 45 54L62 52Q80 50 90 41Z"/>
+    </g>
+    <g id="astra" fill-rule="evenodd">
+      <path d="M50 2Q56 14 65.5 23.5L50 30L34.5 23.5Q44 14 50 2Z"/>
+      <path d="M29 28.5L50 37L71 28.5Q81 41 96 48C70 57 60 69 50 98C40 69 30 57 4 48Q19 41 29 28.5ZM46 55L43 67H57L54 55A8 8 0 1 0 46 55Z"/>
+    </g>
+    <g id="aether" transform="translate(2 5)">
+      <path d="M2 61L65 17Q79 7 95 8L54 46Q37 63 2 61Z"/>
+      <path d="M19 88L95 17L85 88C70 85 62 74 63 61Q46 86 19 88Z"/>
+    </g>
+    <g id="flavor">
+      <path d="M3 16C3 8 8 3 16 3H38C36 11 32 14 24 14H17C10 14 6 17 3 22V16Z"/>
+      <path d="M3 28C3 21 8 17 16 17H30C28 24 24 27 17 27H14C13 33 9 36 3 38V28Z"/>
+    </g>
+    <g id="obsidian">
+      <path d="M76 312.08V196A165 165 0 0 1 406 196V230.18A307 307 0 0 1 296 269.35V196A55 55 0 0 0 186 196V281.12L166.62 283.14A233 233 0 0 0 76 312.08ZM46 376.1A200.5 200.5 0 0 1 169.98 315.46L284.98 303.51A339.5 339.5 0 0 0 466 227.66V406A75 75 0 0 1 391 481H121A75 75 0 0 1 46 406Z"/>
+    </g>
+    <g id="parcel">
+      <path d="M3 58.5V33C3 17.6 11.6 9 27 9H47L60.5 22.5H97C88.5 38.5 76 46.5 57 46.5H38C22.5 46.5 11.5 50.5 3 58.5Z"/>
+      <path d="M3 69.5C11 58.5 22 53.5 38 53.5H57C74.5 53.5 87.5 47.5 97 35V56C97 78 84 91 62 91H24.5C10.8 91 3 83.2 3 69.5Z"/>
+    </g>
+  </defs>
+  <rect width="1240" height="704" fill="#FFFFFF"/>
+  <text x="40" y="58" font-size="32" font-weight="800" letter-spacing="-1">Ark</text>
+  <text x="200" y="56" font-size="18" font-weight="650" text-anchor="middle">01</text>
+  <text x="384" y="56" font-size="18" font-weight="650" text-anchor="middle">02</text>
+  <text x="568" y="56" font-size="18" font-weight="650" text-anchor="middle">03</text>
+  <text x="752" y="56" font-size="18" font-weight="650" text-anchor="middle">04</text>
+  <text x="936" y="56" font-size="18" font-weight="650" text-anchor="middle">05</text>
+  <text x="1120" y="56" font-size="18" font-weight="650" text-anchor="middle">06</text>
+  <rect x="40" y="80" width="1160" height="1" fill="#D8E3E5"/>
+  <text x="40" y="189" font-size="14" font-weight="500" fill="#4B686D">144 px</text>
+  <text x="40" y="333" font-size="14" font-weight="500" fill="#4B686D">64 px</text>
+  <text x="40" y="421" font-size="14" font-weight="500" fill="#4B686D">32 px</text>
+  <text x="40" y="485" font-size="14" font-weight="500" fill="#4B686D">16 px</text>
+  <g fill="#047781">
+    <use xlink:href="#haven" transform="translate(128 112) scale(1.44)"/>
+    <use xlink:href="#rook" transform="translate(312 112) scale(1.44)"/>
+    <use xlink:href="#return" transform="translate(496 112) scale(1.44)"/>
+    <use xlink:href="#span" transform="translate(680 112) scale(1.44)"/>
+    <use xlink:href="#bookmark" transform="translate(864 112) scale(1.44)"/>
+    <use xlink:href="#keep" transform="translate(1048 112) scale(1.44)"/>
+    <use xlink:href="#haven" transform="translate(168 296) scale(0.64)"/>
+    <use xlink:href="#rook" transform="translate(352 296) scale(0.64)"/>
+    <use xlink:href="#return" transform="translate(536 296) scale(0.64)"/>
+    <use xlink:href="#span" transform="translate(720 296) scale(0.64)"/>
+    <use xlink:href="#bookmark" transform="translate(904 296) scale(0.64)"/>
+    <use xlink:href="#keep" transform="translate(1088 296) scale(0.64)"/>
+    <use xlink:href="#haven" transform="translate(184 400) scale(0.32)"/>
+    <use xlink:href="#rook" transform="translate(368 400) scale(0.32)"/>
+    <use xlink:href="#return" transform="translate(552 400) scale(0.32)"/>
+    <use xlink:href="#span" transform="translate(736 400) scale(0.32)"/>
+    <use xlink:href="#bookmark" transform="translate(920 400) scale(0.32)"/>
+    <use xlink:href="#keep" transform="translate(1104 400) scale(0.32)"/>
+    <use xlink:href="#haven" transform="translate(192 472) scale(0.16)"/>
+    <use xlink:href="#rook" transform="translate(376 472) scale(0.16)"/>
+    <use xlink:href="#return" transform="translate(560 472) scale(0.16)"/>
+    <use xlink:href="#span" transform="translate(744 472) scale(0.16)"/>
+    <use xlink:href="#bookmark" transform="translate(928 472) scale(0.16)"/>
+    <use xlink:href="#keep" transform="translate(1112 472) scale(0.16)"/>
+  </g>
+  <rect x="40" y="528" width="1160" height="1" fill="#D8E3E5"/>
+  <text x="40" y="613" font-size="14" font-weight="600" fill="#4B686D">Family</text>
+  <g fill="#047781">
+    <use xlink:href="#halo" transform="translate(168 576) scale(0.64)"/>
+    <use xlink:href="#astra" transform="translate(352 576) scale(0.64)"/>
+    <use xlink:href="#aether" transform="translate(536 576) scale(0.603773585)"/>
+    <use xlink:href="#flavor" transform="translate(720 576) scale(1.6)"/>
+    <use xlink:href="#obsidian" transform="translate(904 576) scale(0.125)"/>
+    <use xlink:href="#parcel" transform="translate(1088 576) scale(0.64)"/>
+  </g>
+  <text x="200" y="668" font-size="14" font-weight="500" text-anchor="middle" fill="#4B686D">Halo</text>
+  <text x="384" y="668" font-size="14" font-weight="500" text-anchor="middle" fill="#4B686D">Astra</text>
+  <text x="568" y="668" font-size="14" font-weight="500" text-anchor="middle" fill="#4B686D">Aether</text>
+  <text x="752" y="668" font-size="14" font-weight="500" text-anchor="middle" fill="#4B686D">Flavor</text>
+  <text x="936" y="668" font-size="14" font-weight="500" text-anchor="middle" fill="#4B686D">Obsidian</text>
+  <text x="1120" y="668" font-size="14" font-weight="500" text-anchor="middle" fill="#4B686D">Parcel</text>
+</svg>

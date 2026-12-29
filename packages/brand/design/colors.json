@@ -1,0 +1,72 @@
+{
+  "name": "Ark Patina",
+  "space": "sRGB",
+  "palette": {
+    "50": "#EEFAF9",
+    "100": "#D9F3F2",
+    "200": "#B7E7E7",
+    "300": "#88D7DA",
+    "400": "#52BDC4",
+    "500": "#229BA4",
+    "600": "#047781",
+    "700": "#025E68",
+    "800": "#00464F",
+    "900": "#00343D",
+    "950": "#00242B"
+  },
+  "neutral": {
+    "0": "#FFFFFF",
+    "50": "#F7FBFC",
+    "100": "#EEF5F6",
+    "200": "#DEE8EA",
+    "300": "#C6D4D7",
+    "400": "#A3B5B8",
+    "500": "#708489",
+    "600": "#506569",
+    "700": "#334C52",
+    "800": "#203F45",
+    "900": "#103238",
+    "950": "#05252B"
+  },
+  "gradients": {
+    "offsets": [0, 0.32, 0.63, 1],
+    "mark": ["#9EE7BD", "#44C39E", "#087F7C", "#003B43"],
+    "reverse": ["#DCFBE5", "#91E6BF", "#50CEB1", "#249EA3"],
+    "tile": ["#74D7A4", "#079A80", "#005C60", "#002D37"],
+    "porcelain": ["#FFFFFF", "#FFFFFF", "#DCF7EF"],
+    "shadow": "#001418"
+  },
+  "light": {
+    "canvas": "#FFFFFF",
+    "surface": "#FFFFFF",
+    "raised": "#FFFFFF",
+    "sunken": "#EEF5F6",
+    "ink": "#05252B",
+    "muted": "#506569",
+    "border": "#DEE8EA",
+    "accent": "#047781",
+    "on-accent": "#FFFFFF",
+    "link": "#025E68",
+    "focus": "#025E68"
+  },
+  "dark": {
+    "canvas": "#103238",
+    "surface": "#193A40",
+    "raised": "#224349",
+    "sunken": "#05252B",
+    "ink": "#F7FBFC",
+    "muted": "#C6D4D7",
+    "border": "#28454B",
+    "accent": "#52BDC4",
+    "on-accent": "#00242B",
+    "link": "#88D7DA",
+    "focus": "#88D7DA"
+  },
+  "typography": {
+    "heading": "Archivo 700",
+    "tagline": "Archivo 500",
+    "body": "Inter 400",
+    "label": "Inter 600",
+    "mono": "JetBrains Mono 400"
+  }
+}

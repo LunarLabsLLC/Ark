@@ -1,0 +1,224 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1096" viewBox="0 0 1440 1096" role="img">
+<title>Ark · Rook colour study</title>
+<desc>Patina, Lichen and Basalt on the Rook, a porcelain app icon, a flat white-labelled accent and a dark Backups design proof with a 16 px tab icon. Original and pixel-fitted drawings at 16 and 32 px.</desc>
+<defs>
+<g id="rook"><path d="M6 6H25V24H39V6H61V24H75V6H94Q92 42 55 45Q30 47 18 55Q6 39 6 6Z"/><path d="M18 63Q29 54.5 55 52.5Q72 51 82 44Q82 76 94 94H62.5V79A12.5 12.5 0 0 0 37.5 79V94H6Q15 81 18 63Z"/></g>
+<g id="rook-16"><path d="M0 0H4V3H6V0H10V3H12V0H16V3Q16 6.25 9 7Q4.25 7.5 2 9.5Q0 6.5 0 3Z"/><path d="M2 11.5Q4.25 9.5 9 9Q12 8.75 14 7Q14 13 16 16H10V13A2 2 0 0 0 6 13V16H0Q1.5 14 2 11.5Z"/></g>
+<g id="rook-32"><path d="M1 1H8V7H12V1H20V7H24V1H31V4Q31 13 18 14Q9.5 14.75 5 18Q1 12 1 5Z"/><path d="M5 21Q9 18 18 17Q23.5 16.5 27 14Q27 25 31 31H20V26A4 4 0 0 0 12 26V31H1Q4 27 5 21Z"/></g>
+<g id="ark"><g transform="translate(0 0) scale(1)" fill="inherit" fill-rule="evenodd"><path transform="translate(0 0)" d="M0 72L24 0H42L66 72H47L42.33 58H23.67L19 72ZM28.33 44H37.67L33 30Z"/><path transform="translate(69 0)" d="M0 20H17V28.5C20.5 22.5 26.5 19 34 19H39V36H35.5C24.5 36 17 42 17 52V72H0Z"/><path transform="translate(114 0)" d="M0 0H17V37L34 20H57L36.83 40.17L59 72H38L24.45 52.55L17 60V72H0Z"/></g></g>
+<g id="squircle"><path d="M350.17 0L673.83 0C774.66 0 825.08 0 879.34 17.16C938.6 38.73 985.27 85.4 1006.84 144.66C1024 198.92 1024 249.34 1024 350.17L1024 673.83C1024 774.66 1024 825.08 1006.84 879.34C985.27 938.6 938.6 985.27 879.34 1006.84C825.08 1024 774.66 1024 673.83 1024L350.17 1024C249.34 1024 198.92 1024 144.66 1006.84C85.4 985.27 38.73 938.6 17.16 879.34C0 825.08 0 774.66 0 673.83L0 350.17C0 249.34 0 198.92 17.16 144.66C38.73 85.4 85.4 38.73 144.66 17.16C198.92 0 249.34 0 350.17 0Z"/></g>
+<filter id="soft" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="18"/></filter>
+<filter id="lift" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="7"/></filter>
+<g id="house"><path d="M219.31,108.68l-80-80a16,16,0,0,0-22.62,0l-80,80A15.87,15.87,0,0,0,32,120v96a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V160h32v56a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V120A15.87,15.87,0,0,0,219.31,108.68ZM208,208H160V152a8,8,0,0,0-8-8H104a8,8,0,0,0-8,8v56H48V120l80-80,80,80Z"/></g>
+<g id="devices"><path d="M224,72H208V64a24,24,0,0,0-24-24H40A24,24,0,0,0,16,64v96a24,24,0,0,0,24,24H152v8a24,24,0,0,0,24,24h48a24,24,0,0,0,24-24V96A24,24,0,0,0,224,72ZM40,168a8,8,0,0,1-8-8V64a8,8,0,0,1,8-8H184a8,8,0,0,1,8,8v8H176a24,24,0,0,0-24,24v72Zm192,24a8,8,0,0,1-8,8H176a8,8,0,0,1-8-8V96a8,8,0,0,1,8-8h48a8,8,0,0,1,8,8Zm-96,16a8,8,0,0,1-8,8H88a8,8,0,0,1,0-16h40A8,8,0,0,1,136,208Zm80-96a8,8,0,0,1-8,8H192a8,8,0,0,1,0-16h16A8,8,0,0,1,216,112Z"/></g>
+<g id="archive-fill"><path d="M224,48H32A16,16,0,0,0,16,64V88a16,16,0,0,0,16,16v88a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V104a16,16,0,0,0,16-16V64A16,16,0,0,0,224,48Zm-72,96H104a8,8,0,0,1,0-16h48a8,8,0,0,1,0,16Zm72-56H32V64H224V88Z"/></g>
+<g id="computer-tower-duotone"><path d="M200,40V216a8,8,0,0,1-8,8H64a8,8,0,0,1-8-8V40a8,8,0,0,1,8-8H192A8,8,0,0,1,200,40Z" opacity="0.2"/><path d="M88,72a8,8,0,0,1,8-8h64a8,8,0,0,1,0,16H96A8,8,0,0,1,88,72Zm8,40h64a8,8,0,0,0,0-16H96a8,8,0,0,0,0,16ZM208,40V216a16,16,0,0,1-16,16H64a16,16,0,0,1-16-16V40A16,16,0,0,1,64,24H192A16,16,0,0,1,208,40Zm-16,0H64V216H192ZM128,168a12,12,0,1,0,12,12A12,12,0,0,0,128,168Z"/></g>
+<g id="failed"><path fill="none" stroke="#FFB2AB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5.75 19.25V11A6.25 6.25 0 0 1 18.25 11V19.25Z"/><path fill="none" stroke="#FFB2AB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9.5 10.5 14.5 15.5M14.5 10.5 9.5 15.5"/></g>
+<clipPath id="window"><rect width="736" height="192" rx="12"/></clipPath>
+<linearGradient id="patina-mark" gradientUnits="userSpaceOnUse" x1="35" y1="2" x2="65" y2="96"><stop offset="0" stop-color="#97E1DA"/><stop offset="0.32" stop-color="#57C5C6"/><stop offset="0.63" stop-color="#0B7D87"/><stop offset="1" stop-color="#003741"/></linearGradient>
+<linearGradient id="patina-tile" gradientTransform="scale(10.24)" gradientUnits="userSpaceOnUse" x1="35" y1="2" x2="65" y2="96"><stop offset="0" stop-color="#70D1CD"/><stop offset="0.32" stop-color="#008C91"/><stop offset="0.63" stop-color="#00555F"/><stop offset="1" stop-color="#00222A"/></linearGradient>
+<linearGradient id="patina-porcelain" gradientUnits="userSpaceOnUse" x1="35" y1="7" x2="50" y2="93"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#FFFFFF"/><stop offset="1" stop-color="#DDF6F5"/></linearGradient>
+<linearGradient id="lichen-mark" gradientUnits="userSpaceOnUse" x1="35" y1="2" x2="65" y2="96"><stop offset="0" stop-color="#E1EDA3"/><stop offset="0.32" stop-color="#A8C756"/><stop offset="0.63" stop-color="#698924"/><stop offset="1" stop-color="#34460E"/></linearGradient>
+<linearGradient id="lichen-tile" gradientTransform="scale(10.24)" gradientUnits="userSpaceOnUse" x1="35" y1="2" x2="65" y2="96"><stop offset="0" stop-color="#C3D975"/><stop offset="0.32" stop-color="#85A133"/><stop offset="0.63" stop-color="#455F0C"/><stop offset="1" stop-color="#202D03"/></linearGradient>
+<linearGradient id="lichen-porcelain" gradientUnits="userSpaceOnUse" x1="35" y1="7" x2="50" y2="93"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#FFFFFF"/><stop offset="1" stop-color="#F1F7D9"/></linearGradient>
+<linearGradient id="basalt-mark" gradientUnits="userSpaceOnUse" x1="35" y1="2" x2="65" y2="96"><stop offset="0" stop-color="#CFDAE1"/><stop offset="0.32" stop-color="#93A5B2"/><stop offset="0.63" stop-color="#536673"/><stop offset="1" stop-color="#26313D"/></linearGradient>
+<linearGradient id="basalt-tile" gradientTransform="scale(10.24)" gradientUnits="userSpaceOnUse" x1="35" y1="2" x2="65" y2="96"><stop offset="0" stop-color="#A8BAC6"/><stop offset="0.32" stop-color="#5C7283"/><stop offset="0.63" stop-color="#344653"/><stop offset="1" stop-color="#19212B"/></linearGradient>
+<linearGradient id="basalt-porcelain" gradientUnits="userSpaceOnUse" x1="35" y1="7" x2="50" y2="93"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#FFFFFF"/><stop offset="1" stop-color="#E5ECF1"/></linearGradient>
+</defs>
+<rect x="0" y="0" width="1440" height="1096" rx="0" fill="#FFFFFF"/>
+<use href="#rook" transform="translate(44 28) scale(0.56)" fill="#18282F"/>
+<use href="#ark" transform="translate(108 36) scale(0.55)" fill="#18282F"/>
+<rect x="232" y="36" width="1" height="40" rx="0" fill="#DAE0E3"/>
+<text x="260" y="67" font-family="Inter Display" font-size="32" font-weight="700" fill="#18282F" text-anchor="start" letter-spacing="-0.6">Rook</text>
+<text x="344" y="67" font-family="Inter Display" font-size="32" font-weight="420" fill="#54646D" text-anchor="start" letter-spacing="-0.6">· Colour study</text>
+<text x="1392" y="63" font-family="Inter" font-size="18" font-weight="500" fill="#54646D" text-anchor="end" letter-spacing="-0.2">Preserve what matters.</text>
+<rect x="48" y="104" width="1344" height="1" rx="0" fill="#DAE0E3"/>
+<text x="124" y="139" font-family="Inter" font-size="14" font-weight="550" fill="#54646D" text-anchor="middle" letter-spacing="0">Gradient mark</text>
+<text x="320" y="139" font-family="Inter" font-size="14" font-weight="550" fill="#54646D" text-anchor="middle" letter-spacing="0">App icon</text>
+<text x="448" y="139" font-family="Inter" font-size="14" font-weight="550" fill="#54646D" text-anchor="start" letter-spacing="0">Interface accent</text>
+<text x="656" y="139" font-family="Inter" font-size="14" font-weight="550" fill="#54646D" text-anchor="start" letter-spacing="0">Backups · Dark mode preview</text>
+<text x="1392" y="139" font-family="Inter" font-size="14" font-weight="550" fill="#54646D" text-anchor="end" letter-spacing="0">Favicon at 16 px</text>
+<g id="patina">
+<use href="#rook" transform="translate(36 168) scale(1.76)" fill="url(#patina-mark)"/>
+<g transform="translate(244 180) scale(0.1484375)">
+<use href="#squircle" transform="translate(0 0) scale(1)" fill="url(#patina-tile)"/>
+<g transform="translate(0 20)" opacity=".28" filter="url(#soft)"><use href="#rook" transform="translate(146 140) scale(7.3)" fill="#001418"/></g>
+<g transform="translate(0 7)" opacity=".28" filter="url(#lift)"><use href="#rook" transform="translate(146 140) scale(7.3)" fill="#001418"/></g>
+<use href="#rook" transform="translate(146 140) scale(7.3)" fill="url(#patina-porcelain)"/>
+</g>
+<text x="448" y="224" font-family="Inter Display" font-size="30" font-weight="700" fill="#18282F" text-anchor="start" letter-spacing="-0.6">Patina</text>
+<rect x="448" y="244" width="152" height="44" rx="8" fill="#047781"/>
+<text x="524" y="272" font-family="Inter" font-size="16" font-weight="650" fill="#FFFFFF" text-anchor="middle" letter-spacing="0.25">#047781</text>
+<text x="448" y="316" font-family="Inter" font-size="14" font-weight="500" fill="#54646D" text-anchor="start" letter-spacing="0">5.30∶1 with white</text>
+<g transform="translate(656 160)" clip-path="url(#window)">
+<rect x="0" y="40" width="736" height="152" rx="0" fill="#103238"/>
+<rect x="0" y="0" width="736" height="40" rx="0" fill="#E6EAED"/>
+<circle cx="20" cy="20" r="4.5" fill="#A8B3BB"/>
+<circle cx="36" cy="20" r="4.5" fill="#A8B3BB"/>
+<circle cx="52" cy="20" r="4.5" fill="#A8B3BB"/>
+<path fill="#FFFFFF" d="M68 40Q76 40 76 32V16Q76 8 84 8H324Q332 8 332 16V32Q332 40 340 40Z"/>
+<use href="#rook-16" transform="translate(92 16) scale(1)" fill="#047781"/>
+<text x="120" y="29" font-family="Inter" font-size="13" font-weight="500" fill="#18282F" text-anchor="start" letter-spacing="0">Backups · Northwind · Ark</text>
+<path transform="translate(307 20)" d="M0 0L8 8M0 8L8 0" fill="none" stroke="#54646D" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(350 18)" d="M0 6H12M6 0V12" fill="none" stroke="#54646D" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="0" y="40" width="192" height="152" rx="0" fill="#0D2B30"/>
+<rect x="191" y="40" width="1" height="152" rx="0" fill="#33545A"/>
+<use href="#rook-32" transform="translate(20 55) scale(0.8125)" fill="#7CDBDB"/>
+<use href="#ark" transform="translate(52 59) scale(0.25)" fill="#F7FBFC"/>
+<use href="#house" transform="translate(20 100) scale(0.0625)" fill="#BDD2D4"/>
+<text x="46" y="113" font-family="Inter" font-size="13" font-weight="450" fill="#BDD2D4" text-anchor="start" letter-spacing="0">Overview</text>
+<use href="#devices" transform="translate(20 132) scale(0.0625)" fill="#BDD2D4"/>
+<text x="46" y="145" font-family="Inter" font-size="13" font-weight="450" fill="#BDD2D4" text-anchor="start" letter-spacing="0">Protected resources</text>
+<rect x="8" y="158" width="176" height="28" rx="7" fill="#235055"/>
+<use href="#archive-fill" transform="translate(20 164) scale(0.0625)" fill="#7CDBDB"/>
+<text x="46" y="177" font-family="Inter" font-size="13" font-weight="600" fill="#F7FBFC" text-anchor="start" letter-spacing="0">Backups</text>
+<text x="216" y="75" font-family="Inter Display" font-size="20" font-weight="700" fill="#F7FBFC" text-anchor="start" letter-spacing="-0.3">Backups</text>
+<rect x="412.5" y="52.5" width="163" height="31" rx="7.5" fill="none" stroke="#8FA4AA"/>
+<text x="424" y="73" font-family="Inter" font-size="13" font-weight="400" fill="#BDD2D4" text-anchor="start" letter-spacing="0">Filter by resource</text>
+<rect x="592" y="52" width="120" height="32" rx="8" fill="#047781"/><text x="652.0" y="73" font-family="Inter" font-size="13" font-weight="600" fill="#FFFFFF" text-anchor="middle" letter-spacing="0">Back up now</text>
+<rect x="592.5" y="52.5" width="119" height="31" rx="7.5" fill="none" stroke="#7CDBDB"/>
+<rect x="192" y="96" width="544" height="32" rx="0" fill="#193A40"/>
+<text x="216" y="117" font-family="Inter" font-size="12" font-weight="550" fill="#BDD2D4" text-anchor="start" letter-spacing="0">Resource</text>
+<text x="368" y="117" font-family="Inter" font-size="12" font-weight="550" fill="#BDD2D4" text-anchor="start" letter-spacing="0">Point time</text>
+<text x="480" y="117" font-family="Inter" font-size="12" font-weight="550" fill="#BDD2D4" text-anchor="start" letter-spacing="0">Proof</text>
+<rect x="192" y="127" width="544" height="1" rx="0" fill="#33545A"/>
+<rect x="216" y="148" width="24" height="24" rx="6" fill="#235055"/>
+<use href="#computer-tower-duotone" transform="translate(220 152) scale(0.0625)" fill="#7CDBDB"/>
+<text x="248" y="165" font-family="Inter" font-size="13" font-weight="550" fill="#F7FBFC" text-anchor="start" letter-spacing="0">nas-archive</text>
+<text x="368" y="165" font-family="Inter" font-size="13" font-weight="400" fill="#BDD2D4" text-anchor="start" letter-spacing="0">3 d ago</text>
+<use href="#failed" transform="translate(478 141) scale(0.75)" fill="#18282F"/>
+<text x="504" y="155" font-family="Inter" font-size="13" font-weight="550" fill="#FFB2AB" text-anchor="start" letter-spacing="0">Restore test failed 27 Dec</text>
+<text x="504" y="175" font-family="Inter" font-size="13" font-weight="400" fill="#BDD2D4" text-anchor="start" letter-spacing="0">Integrity verified 28 Dec</text>
+</g>
+</g>
+<rect x="48" y="376" width="1344" height="1" rx="0" fill="#DAE0E3"/>
+<g id="lichen">
+<use href="#rook" transform="translate(36 408) scale(1.76)" fill="url(#lichen-mark)"/>
+<g transform="translate(244 420) scale(0.1484375)">
+<use href="#squircle" transform="translate(0 0) scale(1)" fill="url(#lichen-tile)"/>
+<g transform="translate(0 20)" opacity=".28" filter="url(#soft)"><use href="#rook" transform="translate(146 140) scale(7.3)" fill="#161E05"/></g>
+<g transform="translate(0 7)" opacity=".28" filter="url(#lift)"><use href="#rook" transform="translate(146 140) scale(7.3)" fill="#161E05"/></g>
+<use href="#rook" transform="translate(146 140) scale(7.3)" fill="url(#lichen-porcelain)"/>
+</g>
+<text x="448" y="464" font-family="Inter Display" font-size="30" font-weight="700" fill="#18282F" text-anchor="start" letter-spacing="-0.6">Lichen</text>
+<rect x="448" y="484" width="152" height="44" rx="8" fill="#596D24"/>
+<text x="524" y="512" font-family="Inter" font-size="16" font-weight="650" fill="#FFFFFF" text-anchor="middle" letter-spacing="0.25">#596D24</text>
+<text x="448" y="556" font-family="Inter" font-size="14" font-weight="500" fill="#54646D" text-anchor="start" letter-spacing="0">5.77∶1 with white</text>
+<g transform="translate(656 400)" clip-path="url(#window)">
+<rect x="0" y="40" width="736" height="152" rx="0" fill="#2D3422"/>
+<rect x="0" y="0" width="736" height="40" rx="0" fill="#E6EAED"/>
+<circle cx="20" cy="20" r="4.5" fill="#A8B3BB"/>
+<circle cx="36" cy="20" r="4.5" fill="#A8B3BB"/>
+<circle cx="52" cy="20" r="4.5" fill="#A8B3BB"/>
+<path fill="#FFFFFF" d="M68 40Q76 40 76 32V16Q76 8 84 8H324Q332 8 332 16V32Q332 40 340 40Z"/>
+<use href="#rook-16" transform="translate(92 16) scale(1)" fill="#596D24"/>
+<text x="120" y="29" font-family="Inter" font-size="13" font-weight="500" fill="#18282F" text-anchor="start" letter-spacing="0">Backups · Northwind · Ark</text>
+<path transform="translate(307 20)" d="M0 0L8 8M0 8L8 0" fill="none" stroke="#54646D" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(350 18)" d="M0 6H12M6 0V12" fill="none" stroke="#54646D" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="0" y="40" width="192" height="152" rx="0" fill="#272D1E"/>
+<rect x="191" y="40" width="1" height="152" rx="0" fill="#4D573D"/>
+<use href="#rook-32" transform="translate(20 55) scale(0.8125)" fill="#CBE582"/>
+<use href="#ark" transform="translate(52 59) scale(0.25)" fill="#F7FBFC"/>
+<use href="#house" transform="translate(20 100) scale(0.0625)" fill="#CFD6BC"/>
+<text x="46" y="113" font-family="Inter" font-size="13" font-weight="450" fill="#CFD6BC" text-anchor="start" letter-spacing="0">Overview</text>
+<use href="#devices" transform="translate(20 132) scale(0.0625)" fill="#CFD6BC"/>
+<text x="46" y="145" font-family="Inter" font-size="13" font-weight="450" fill="#CFD6BC" text-anchor="start" letter-spacing="0">Protected resources</text>
+<rect x="8" y="158" width="176" height="28" rx="7" fill="#485831"/>
+<use href="#archive-fill" transform="translate(20 164) scale(0.0625)" fill="#CBE582"/>
+<text x="46" y="177" font-family="Inter" font-size="13" font-weight="600" fill="#F7FBFC" text-anchor="start" letter-spacing="0">Backups</text>
+<text x="216" y="75" font-family="Inter Display" font-size="20" font-weight="700" fill="#F7FBFC" text-anchor="start" letter-spacing="-0.3">Backups</text>
+<rect x="412.5" y="52.5" width="163" height="31" rx="7.5" fill="none" stroke="#8FA4AA"/>
+<text x="424" y="73" font-family="Inter" font-size="13" font-weight="400" fill="#CFD6BC" text-anchor="start" letter-spacing="0">Filter by resource</text>
+<rect x="592" y="52" width="120" height="32" rx="8" fill="#596D24"/><text x="652.0" y="73" font-family="Inter" font-size="13" font-weight="600" fill="#FFFFFF" text-anchor="middle" letter-spacing="0">Back up now</text>
+<rect x="592.5" y="52.5" width="119" height="31" rx="7.5" fill="none" stroke="#CBE582"/>
+<rect x="192" y="96" width="544" height="32" rx="0" fill="#363E2B"/>
+<text x="216" y="117" font-family="Inter" font-size="12" font-weight="550" fill="#CFD6BC" text-anchor="start" letter-spacing="0">Resource</text>
+<text x="368" y="117" font-family="Inter" font-size="12" font-weight="550" fill="#CFD6BC" text-anchor="start" letter-spacing="0">Point time</text>
+<text x="480" y="117" font-family="Inter" font-size="12" font-weight="550" fill="#CFD6BC" text-anchor="start" letter-spacing="0">Proof</text>
+<rect x="192" y="127" width="544" height="1" rx="0" fill="#4D573D"/>
+<rect x="216" y="148" width="24" height="24" rx="6" fill="#485831"/>
+<use href="#computer-tower-duotone" transform="translate(220 152) scale(0.0625)" fill="#CBE582"/>
+<text x="248" y="165" font-family="Inter" font-size="13" font-weight="550" fill="#F7FBFC" text-anchor="start" letter-spacing="0">nas-archive</text>
+<text x="368" y="165" font-family="Inter" font-size="13" font-weight="400" fill="#CFD6BC" text-anchor="start" letter-spacing="0">3 d ago</text>
+<use href="#failed" transform="translate(478 141) scale(0.75)" fill="#18282F"/>
+<text x="504" y="155" font-family="Inter" font-size="13" font-weight="550" fill="#FFB2AB" text-anchor="start" letter-spacing="0">Restore test failed 27 Dec</text>
+<text x="504" y="175" font-family="Inter" font-size="13" font-weight="400" fill="#CFD6BC" text-anchor="start" letter-spacing="0">Integrity verified 28 Dec</text>
+</g>
+</g>
+<rect x="48" y="616" width="1344" height="1" rx="0" fill="#DAE0E3"/>
+<g id="basalt">
+<use href="#rook" transform="translate(36 648) scale(1.76)" fill="url(#basalt-mark)"/>
+<g transform="translate(244 660) scale(0.1484375)">
+<use href="#squircle" transform="translate(0 0) scale(1)" fill="url(#basalt-tile)"/>
+<g transform="translate(0 20)" opacity=".28" filter="url(#soft)"><use href="#rook" transform="translate(146 140) scale(7.3)" fill="#0A101C"/></g>
+<g transform="translate(0 7)" opacity=".28" filter="url(#lift)"><use href="#rook" transform="translate(146 140) scale(7.3)" fill="#0A101C"/></g>
+<use href="#rook" transform="translate(146 140) scale(7.3)" fill="url(#basalt-porcelain)"/>
+</g>
+<text x="448" y="704" font-family="Inter Display" font-size="30" font-weight="700" fill="#18282F" text-anchor="start" letter-spacing="-0.6">Basalt</text>
+<rect x="448" y="724" width="152" height="44" rx="8" fill="#495967"/>
+<text x="524" y="752" font-family="Inter" font-size="16" font-weight="650" fill="#FFFFFF" text-anchor="middle" letter-spacing="0.25">#495967</text>
+<text x="448" y="796" font-family="Inter" font-size="14" font-weight="500" fill="#54646D" text-anchor="start" letter-spacing="0">7.22∶1 with white</text>
+<g transform="translate(656 640)" clip-path="url(#window)">
+<rect x="0" y="40" width="736" height="152" rx="0" fill="#2A323B"/>
+<rect x="0" y="0" width="736" height="40" rx="0" fill="#E6EAED"/>
+<circle cx="20" cy="20" r="4.5" fill="#A8B3BB"/>
+<circle cx="36" cy="20" r="4.5" fill="#A8B3BB"/>
+<circle cx="52" cy="20" r="4.5" fill="#A8B3BB"/>
+<path fill="#FFFFFF" d="M68 40Q76 40 76 32V16Q76 8 84 8H324Q332 8 332 16V32Q332 40 340 40Z"/>
+<use href="#rook-16" transform="translate(92 16) scale(1)" fill="#495967"/>
+<text x="120" y="29" font-family="Inter" font-size="13" font-weight="500" fill="#18282F" text-anchor="start" letter-spacing="0">Backups · Northwind · Ark</text>
+<path transform="translate(307 20)" d="M0 0L8 8M0 8L8 0" fill="none" stroke="#54646D" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(350 18)" d="M0 6H12M6 0V12" fill="none" stroke="#54646D" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="0" y="40" width="192" height="152" rx="0" fill="#232B33"/>
+<rect x="191" y="40" width="1" height="152" rx="0" fill="#455361"/>
+<use href="#rook-32" transform="translate(20 55) scale(0.8125)" fill="#C1D8E8"/>
+<use href="#ark" transform="translate(52 59) scale(0.25)" fill="#F7FBFC"/>
+<use href="#house" transform="translate(20 100) scale(0.0625)" fill="#C9D2DB"/>
+<text x="46" y="113" font-family="Inter" font-size="13" font-weight="450" fill="#C9D2DB" text-anchor="start" letter-spacing="0">Overview</text>
+<use href="#devices" transform="translate(20 132) scale(0.0625)" fill="#C9D2DB"/>
+<text x="46" y="145" font-family="Inter" font-size="13" font-weight="450" fill="#C9D2DB" text-anchor="start" letter-spacing="0">Protected resources</text>
+<rect x="8" y="158" width="176" height="28" rx="7" fill="#445665"/>
+<use href="#archive-fill" transform="translate(20 164) scale(0.0625)" fill="#C1D8E8"/>
+<text x="46" y="177" font-family="Inter" font-size="13" font-weight="600" fill="#F7FBFC" text-anchor="start" letter-spacing="0">Backups</text>
+<text x="216" y="75" font-family="Inter Display" font-size="20" font-weight="700" fill="#F7FBFC" text-anchor="start" letter-spacing="-0.3">Backups</text>
+<rect x="412.5" y="52.5" width="163" height="31" rx="7.5" fill="none" stroke="#8FA4AA"/>
+<text x="424" y="73" font-family="Inter" font-size="13" font-weight="400" fill="#C9D2DB" text-anchor="start" letter-spacing="0">Filter by resource</text>
+<rect x="592" y="52" width="120" height="32" rx="8" fill="#495967"/><text x="652.0" y="73" font-family="Inter" font-size="13" font-weight="600" fill="#FFFFFF" text-anchor="middle" letter-spacing="0">Back up now</text>
+<rect x="592.5" y="52.5" width="119" height="31" rx="7.5" fill="none" stroke="#C1D8E8"/>
+<rect x="192" y="96" width="544" height="32" rx="0" fill="#343E48"/>
+<text x="216" y="117" font-family="Inter" font-size="12" font-weight="550" fill="#C9D2DB" text-anchor="start" letter-spacing="0">Resource</text>
+<text x="368" y="117" font-family="Inter" font-size="12" font-weight="550" fill="#C9D2DB" text-anchor="start" letter-spacing="0">Point time</text>
+<text x="480" y="117" font-family="Inter" font-size="12" font-weight="550" fill="#C9D2DB" text-anchor="start" letter-spacing="0">Proof</text>
+<rect x="192" y="127" width="544" height="1" rx="0" fill="#455361"/>
+<rect x="216" y="148" width="24" height="24" rx="6" fill="#445665"/>
+<use href="#computer-tower-duotone" transform="translate(220 152) scale(0.0625)" fill="#C1D8E8"/>
+<text x="248" y="165" font-family="Inter" font-size="13" font-weight="550" fill="#F7FBFC" text-anchor="start" letter-spacing="0">nas-archive</text>
+<text x="368" y="165" font-family="Inter" font-size="13" font-weight="400" fill="#C9D2DB" text-anchor="start" letter-spacing="0">3 d ago</text>
+<use href="#failed" transform="translate(478 141) scale(0.75)" fill="#18282F"/>
+<text x="504" y="155" font-family="Inter" font-size="13" font-weight="550" fill="#FFB2AB" text-anchor="start" letter-spacing="0">Restore test failed 27 Dec</text>
+<text x="504" y="175" font-family="Inter" font-size="13" font-weight="400" fill="#C9D2DB" text-anchor="start" letter-spacing="0">Integrity verified 28 Dec</text>
+</g>
+</g>
+<rect x="48" y="856" width="1344" height="1" rx="0" fill="#DAE0E3"/>
+<rect x="0" y="880" width="1440" height="216" rx="0" fill="#F4F6F7"/>
+<text x="48" y="952" font-family="Inter Display" font-size="26" font-weight="700" fill="#18282F" text-anchor="start" letter-spacing="-0.5">Pixel fit</text>
+<text x="48" y="988" font-family="Inter" font-size="16" font-weight="450" fill="#54646D" text-anchor="start" letter-spacing="0">Three equal battlements fit the grid.</text>
+<text x="48" y="1012" font-family="Inter" font-size="16" font-weight="450" fill="#54646D" text-anchor="start" letter-spacing="0">The wider cut clears the arch.</text>
+<text x="416" y="973" font-family="Inter Display" font-size="22" font-weight="650" fill="#18282F" text-anchor="start" letter-spacing="-0.25">16 px</text>
+<text x="416" y="1001" font-family="Inter" font-size="14" font-weight="450" fill="#54646D" text-anchor="start" letter-spacing="0">6× detail</text>
+<image x="536" y="916" width="96" height="96" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAMAAADVRocKAAAAulBMVEUAAAAAAAAeLS0UJycAQEAYJy8YKC8YKC8YKC8YKC8XJi0YKC8YKC4YKC8YKC8bKCgXKC8YKC8WKDAYKDEXKC8XJy4UKTMAAAAYKC8YKC8XKC8YKC8XKDAaJi8WLCwXKS4ZJy8ZKC8YKS8gMDAYJDEXKC4YKC8ZKC8ZKC4YKC4aKi8YKTAYKDAYKC8XJy4aJzAYKC8YKC4YJy4YKTAXKC8YKS8YKC8aMzMXLi4YKC4WJjEZKi4YJy4YKC9WlKPcAAAAPXRSTlMAARENBML39s3lIsp/vekTjus6P+SPGQLZ+LmBWjwXLJxHdxAVTXORu+wxS8H+Qju/wGlrbZfHCgvhLz21SzesugAAASBJREFUaN7t2sdOA0EQRdEmZ0zOyYBNzjnM//8W0q3NQ6UGLLNy1VlOd/XdjGYke8oQhp0iRqCrdkX3+BPs5JKBAIFRNI4Oj0FX7Yru0dVxZCBOwEzgvwKT0NUMRAhMQTdNixnoql3RPbo6iwxEC8yh6ds8WshAtMAC+jl6EUsoXgYCBJbR66ErWMUaSk0GAgTWsQEb3sQWtrGDXezBZvdxAHt9ZiBmwLRxiCMco4MuTnCKM+iNe44MRA6YC1ziCn9//F0jA5EDN/BjlrnFHWrhe2QgcsBejX7sAbrzEX7nEzIQOfAMP/YC3fkKv/MN334Wz0CYwDtqj7DaXddUfCAD0QKfqA30GvB/wGRgsAO1jwZqHxCon6d++SohA4MT+ALc/TTdCA/ElwAAAABJRU5ErkJggg=="/>
+<use href="#rook" transform="translate(548.0 1040.0) scale(0.16)" fill="#18282F"/>
+<text x="580" y="1053" font-family="Inter" font-size="14" font-weight="550" fill="#18282F" text-anchor="start" letter-spacing="0">Before</text>
+<image x="704" y="916" width="96" height="96" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAMAAADVRocKAAAAmVBMVEUAAAAYKC8YKC8YJy8ZJzAYKC8YKC4XJy4AAAAZKS8YKC8YJy8XJy4ZKC8cHDkXIy4YKC8YKDAYKC8WKDAbKCgeLS0YJy8rKysYKC8YKC8YKC8XJy4XKC8YKC8gMDAcKysXKS4XJy4YKC8ZKC8bJC4gICAYKC8aMzMYKC8YKC8cJi8YKTAYJy8ZKS8aLCwYKC8VKTAaJzAYKC9tBjynAAAAMnRSTlMA9urie7PsbgFx6byPUgkW+bFsOhMRogaS935CjvAQEixOk8UcCIEK07QbtmFRHd8lO/bF3WQAAAD6SURBVGje7djJTkJBEEbhRkAQmZxAQQFHcATu+z+cyanNTTpFRIZN/d8SuvvcBakGUuFIJTutUUABBRRQQIGjBCooDuAECkQIVHGIQA0KRAjUsa9DT9FAEwpECJxh24NaOEcbHXRRvkoViBDooY/yEXaVXuASV7hGytxggCEUiBMwt7jDCN5Bxt4d4x4PsIebQIFogSlmsFdsbD3iCc+wS3HzKHyBAtEC5hVv+MtBHhuLCkQLzLFAvuEdH7CP4Ce8wBcUiBb4hrchH14/8NbbcFQgWsC+dnsbksNbv4QCcQIr5D8CdwmYNRSIELDrcPPS/wXs7yoFAgR+ATD2waE1kjtRAAAAAElFTkSuQmCC"/>
+<use href="#rook-16" transform="translate(716.0 1040.0) scale(1)" fill="#18282F"/>
+<text x="748" y="1053" font-family="Inter" font-size="14" font-weight="550" fill="#18282F" text-anchor="start" letter-spacing="0">After</text>
+<text x="936" y="973" font-family="Inter Display" font-size="22" font-weight="650" fill="#18282F" text-anchor="start" letter-spacing="-0.25">32 px</text>
+<text x="936" y="1001" font-family="Inter" font-size="14" font-weight="450" fill="#54646D" text-anchor="start" letter-spacing="0">3× detail</text>
+<image x="1056" y="916" width="96" height="96" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAMAAADVRocKAAABOFBMVEUAAAAAAAAeLS0cHDkUJycXKS4YKC8AMzMAAAAYKC8YKC8YKC8YKC8YKC8ZJy8YKC8ZJzEZKC4YJzAYKC8YKC8ZKTAXKC4ZKDAYKDAWKDAYKDAVKysXLi4YKC8YKC8RIjMYKC8XKS4XJy8YKC8ZKDAXKS4rKysYKC8YKS8XKS8ZKDAZJy8XKTEaKzMYKC8WKDEXKS8XKC8YKC8ZKTEVKTAZKDAYKC8XJzAgMDAYKC8ZKS0bKCgbKzAZKC8YKTAYJy8YKC4ZJzAYKDEYJjASJDcYKC8YKS4YKC8ZKS8XJy8YKC8YKC4XJy4YKTAYKC8ZKC8YKC8ZJzAYJy4XKC8YKC8XKS4YKC8aJjMXKC8XKC4ZJy4XKC4UKTMcJi8XJy4ZKS4YKC8VKzIYJy4aJy4YKzEYKC8YJy8YKC+ANnQlAAAAZ3RSTlMAAREJDYT8BQL+4PS+6HzbNLtVrc6QTWWrOtEMC/ezD7hkYu6mWAbxw6OGaEQefjmD5JIfJYXmTxDlPhMwUnai4Vs/NQ6y1vVRr/l0Qku9h/2bVJi/OPgUeHpIWRkbj7DeJJUnKre8axf5qAAAAnpJREFUaN7tmtdSIkEUhoclgygsOStRyShZyUgGRVSCkkHe/w321FKlU0zPKO7cTK//Hd3/OR81dDg9NEH86Avi8Xi/KCIb+Hw+1QCNZA/VAGmxAQgEgi1F5GChUEg1QCPZs9crEonEYjE2AIlEIpVK2QXIZLKPPu4DQHK5nF3A0dERZgCFQsEu4Pj4GDPAyckJuwClUokZQKVS7Tl+k6RWq6kAaCR7yF0ajeZjM8AFoNVqt+xJp9MRe+I+QK/Xs5XdYDDs/wBYAIxGIyvZTSaT2WwmqOI+wGKxWK3Wf8xus9nsdjuBFPcBoNPT02+nhjLr7OwMCjiCQdwHOByOQ/M6nU6Xy+V2uz0eD/GpuA+AGej1eulyQWV2fn5+cXHh8/n8fn8gEAgGg+RFDc6EoVAoHA5jDABFIhFy0mg0enl5CRXD1dUVQ1QsFovH44lEAkKSySTegFQqlU6n4UAI214mk0HOzOvr65ubm2w2m8vl8vl8oVAgf6disYg3AFQqlcrl8vvHSqUCIxKOK7e3t9VqtVarMc9tGMHYA3aCxaterzcajWaz+cWFb6dWq/U/ANrtNjzug/K+C2Y+9oBOp/O91Dt1u13sAXd3d8jI+/v7Xq/38PAA20O/36cbvrCzYg94fHykhkFlD9sD2fb09PT8/IxkDAYDjAGw+iPDhsMh1TwajZCA8XiMMeDl5QUZ8/r6SjVPJhOkeTqdYgyYzWbIGMTbk7//XSHN8/kc6ccAsFgsRCIRMobukW5ptDftsQEsl0u6gEMBUP3jB1itVgxl6KEA2F/X6zVmgM1ms6XXoQDQ29sbTgDkpQG6CwRkMUd9ciuBU4AfMeoPip8TNQW4CmUAAAAASUVORK5CYII="/>
+<use href="#rook" transform="translate(1060.0 1032.0) scale(0.32)" fill="#18282F"/>
+<text x="1100" y="1053" font-family="Inter" font-size="14" font-weight="550" fill="#18282F" text-anchor="start" letter-spacing="0">Before</text>
+<image x="1224" y="916" width="96" height="96" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAMAAADVRocKAAABF1BMVEUAAAAYKC8YKC8YKC8XKC8YKS8YKDAXKS8XKC8YKC8kJCQXKS8YKC8aJi8YJi0YKC8XJy4eLS0YKC8YKDAYKi8YJy4YKC8YKC8ZKC8AAAAZKS8XJy8ZKC8ZKS4YJy8UJycAMzMYKC8YKC8XKC8YKTAYJy4aKS4WJCwYKC8rKysXJy4YKC8XKS4XJy4YJjAYKC8cKysYKS4YKC8VKTAXKi4YKDAZJzAYKC8aKzMYKC8VKzIXKC4XKC4YKC4YKC8YKC4YKzEXKS4XJy4XJy8YKC8gICAZKS8YKC8XKTEaLCwYKC8YJy8ZKC4aKTAYKC8YKC8YKC8AAAAYJzAZKC0XKS4SJDcZKDAYKC8WJjEYKC4UKTMYKC8YKC9+uLQEAAAAXHRSTlMA8vbZ5KrRV7nXB4P5PEn4ThH8wSu1+qxHAVHv0LCCDQXn46R2VDIjswZu/mMhNZ4S1owlN1+b3h60JE16oMfsKjiPz/0IcdVEHZ/iU1DYyvMCVTMsDoXtL3QZrX+zn7IAAAIdSURBVGje7ZfVkupQEEWDDe4QJLgluLu7u8v/f8d0wcOlGJLhMuGBU6zHVJ+9UjnWwbAPD3C6x68Fj9R8BB/BR/BqAYfDQUbA5XJfIeDxeMgI+Hz+KwQCgQAZwdfX1+kFCIVCZAQikYj1dLFYLJFIkBFIpVJ202UymVwu/7eE31+gUChYTFcqlSqV6nqTIyBQq9UajYaVdK1Wq9PpsBveXwDo9fq/5OI4bjAYjEajyWTC7vL+ArPZ/F+JBEFYLBar1Wqz2SDXbrdjzLy/wOFwOJ1OujiXy+V2uz0ej9fr9fl8sKzvhpAkSVGU3+9HUgAEAoHr0GAwCNsyFAqFw2HsNyKRSDQahWMOBsZiMVQFMA3xePx0PtATiUQymWRIhJRUKpVOpzOZTDabvX6zXC6HqgA73535fL5QKNw8h3VZLBZLpVK5XK5UKtVqlWGT12o1hAU31Ov1RqPRbDZbrdbj5yDMDfKCdrvd6XS63e7jodfAbKEt6PV68HPyXPQFuDYQFvT7/b9EXxgMBggLoGmgGzYcDkejkf3MeDyeTCZ0ldPpFGEB3JR06Te9AtwQ8PBu8Ww2m8/nqAouXcVP4Ov/LF4sFnTTsFwukRSsViu6AXd/YNbrNV099B9ICjabDd0AjAa6emhE0BPAV95ut2wJgN1uh5hgv98zVD8hgEYfJcHhcCAIgl0BjuMkSSIjOB6PJ0aeEAAURSEj+MDIN9vKl6TFTjUeAAAAAElFTkSuQmCC"/>
+<use href="#rook-32" transform="translate(1228.0 1032.0) scale(1)" fill="#18282F"/>
+<text x="1268" y="1053" font-family="Inter" font-size="14" font-weight="550" fill="#18282F" text-anchor="start" letter-spacing="0">After</text>
+<rect x="848" y="916" width="1" height="144" rx="0" fill="#DAE0E3"/>
+</svg>

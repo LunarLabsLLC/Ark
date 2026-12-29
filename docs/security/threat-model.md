@@ -4,7 +4,7 @@ This page lists what can go wrong in Ark, what has to stop it, who owns the work
 
 - Last updated: 2026-12-29, revision 5
 - **Only the skeleton of #7 is implemented.** Every other control below is a requirement, not a description of code.
-- **Reviewed four times by GPT-6.3 Astra.** The first three results were no-go. [Review 4](../design/reviews/astra-threat-model-review-4.md) says **go with conditions** for the Phase 1 baseline. This revision works the conditions into the text. That they are met is the word of the author, and nobody else has checked it yet. #7 can start. Sign-in (#8) and registering a storage (#9) are held to the tests as they stand here now.
+- **Reviewed five times by GPT-6.3 Astra.** The first three results were no-go. [Review 4](../design/reviews/astra-threat-model-review-4.md) said go with conditions for the Phase 1 baseline. [Review 5](../design/reviews/astra-threat-model-review-5.md) found all of them in the text and asked for five more fixes, which are in it now. That those five are met is the word of the author. Sign-in (#8) and registering a storage (#9) are held to the tests as they stand here now.
 - **This page has three parts that count differently:**
 
 | Part | What it is | Who must follow it |
@@ -15,7 +15,7 @@ This page lists what can go wrong in Ark, what has to stop it, who owns the work
 
 - What ran on a real database, and what that does not prove, is in the [data model](../architecture/data-model.md#checked) and the [sketch for later phases](../architecture/data-model-later.md#checked).
 - The architecture is in the [overview](../architecture/overview.md): a Go control plane, agents that only connect outwards with mutual TLS, workers, PostgreSQL, and restic as the only engine. [ADR 0002](../adr/0002-backup-engines.md) chose restic and was accepted by the owner on 2026-12-29. [What ADR 0002 decides](#what-adr-0002-decides) lists the controls that depend on it.
-- What was changed in other pages, and what is still open, is in [agreement with other pages](#conflicts-with-other-pages).
+- What was changed in other pages, and what is still open, is in [agreement with other pages](#agreement-with-other-pages).
 - Numbers marked *proposed* are defaults to confirm when the feature is built. They are collected in [proposed limits](#proposed-limits).
 
 **How to read the status**
@@ -97,7 +97,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 | F6 | Integration calls | API tokens | TLS with a pinned fingerprint or a checked certificate, read-only token by default |
 | F7 | Maintenance: forget, prune, extending locks | Credentials that can delete | Only in the maintenance worker, never on an agent. Never one that can delete versions |
 | F8 | Notifications, metrics, logs, traces | Names of machines and jobs | Only fields from a fixed list: IDs, counts, states. No contents, secrets, keys or file lists. The raw output of programs is stored nowhere |
-| F9 | Delivery of a recovery password, the first time and every later time | Opens every repository of the organization | The only way a secret leaves Ark. Own permission, new sign-in, [approval or waiting period](#3-malicious-administrators), one delivery, not cached, audit event. The one [first delivery](#20-loss-of-keys-or-of-ark-itself) of an organization without any repository has its own rule |
+| F9 | Delivery of a recovery password, the first time and every later time | Opens every repository of the organization | Apart from what [A5](#a5-secrets) shows once, the only way a secret leaves Ark. Own permission, new sign-in, [approval or waiting period](#3-malicious-administrators), one delivery, not cached, audit event. The one [first delivery](#20-loss-of-keys-or-of-ark-itself) of an organization without any repository has its own rule |
 | F10 | Ark's own backup | Database dump with encrypted secrets | Encrypted repository. Its kit is kept outside Ark |
 | F11 | Verification and restore tests | Repository password, plain text on the worker | Reader identity, never one that can delete. Isolated process on a worker, never on the machine that made the backup |
 
@@ -109,7 +109,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 
 - An issue closes only when each of [its tests](#which-issue-writes-which-test) exists under this name and passes in CI. A test that was skipped has not passed. The tests of earlier issues go on passing, and a test of "every route" also takes in the routes of the new issue.
 - A rule that turns out to be wrong is changed here first, then in the code.
-- Database rules are in the [data model](../architecture/data-model.md). The rows marked **DB** ran there already, against the draft schema and not against Ark.
+- Database rules are in the [data model](../architecture/data-model.md). **DB** in a row means that one SQL assertion of it ran there already, as the superuser and against the draft schema. It never covers the rest of the row: not the real database user of the application, not a route or its answer, not a request to a storage, and not the operator command. The whole test is still to be written against Ark.
 
 ### A1. Deny by default
 
@@ -133,6 +133,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 - A statement of a sign-in provider never gives a right by itself.
 - **The first administrator needs the setup secret of the operator.** The operator makes it, with at least 32 characters *(proposed)*, and gives it to the server as a file or from a secret store, like `ARK_SECRET_KEY`. It never comes from a log, an argument or an answer. Ark does not make one. Parcel [makes one and logs it](https://github.com/LunarLabsLLC/Parcel/blob/8b12852a3ac5/backend/internal/app/app.go#L270-L272) when none is set, and its test expects that. Ark must not copy either. Without a setup secret the server runs and nobody can claim it.
 - **One claim wins, once.** The account, its rights and the end of the setup are one transaction. The setup stays closed afterwards, also after a restart with the same secret.
+- **Two refusals, and no third.** While the setup is open, a missing secret, a wrong one and a server that has none get one and the same answer. Once it is closed, the only answer is "Already set up", whatever was sent, also to the claim that lost at the same moment.
 - **HTTPS before any secret.** The server does not start when its public address is not `https`. Over plain HTTP it refuses the setup, every sign-in and every request with a cookie or a key, uses nothing that came with it, and does not redirect. Where a proxy ends HTTPS, only the statement of a proxy on the operator's list counts.
 
 | Test | Safe result |
@@ -141,8 +142,8 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 | `sign-in-limits` | Guessing one account from many addresses, and many accounts from one, is slowed down and then stopped. The answer does not say whether the account exists |
 | `recent-sign-in-every-sensitive-route` | A session that is 61 minutes old is refused on every route in the list above |
 | `totp-and-recovery-code-once` | The second use of a code is refused, also at the same moment |
-| `setup-needs-proof` | The first account without the setup secret, with a wrong one, with one that was already used, after a restart with the same one, and on a server that has none: refused, and no account is made |
-| `setup-two-at-once` | Several valid claims at the same moment: one account, all others are refused |
+| `setup-needs-proof` | The first account without the setup secret, with a wrong one, with one that was already used, after a restart with the same one, and on a server that has none: refused, and no account is made. While the setup is open all these answers are the same. Once it is closed, the right secret and a wrong one both get only "Already set up" |
+| `setup-two-at-once` | Several valid claims at the same moment: one account, all others are refused with "Already set up" |
 | `setup-nothing-in-log` | An empty server starts with and without a setup secret and is claimed, wrongly and rightly. The complete log has neither the secret nor any other way in |
 | `https-before-secrets` | Setup, sign-in, and a request with a cookie or a key, each over plain HTTP, and again with a forwarding header from an address that is not on the list: refused, nothing changes, no cookie is set. A public address without `https`: the server does not start |
 
@@ -154,7 +155,10 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 - The rights of [section 19](#rights-from-section-19) exist separately from the first day, also those that nothing uses yet. "Release contents", "restore" and "delete" are part of no other right.
 - Keys are stored as SHA-256 only, are shown once, and have an end.
 - **The rights are checked again inside the change.** Whoever changes a member, a role, a team or a key first takes the lock of the organization. After that wait, and before anything is stored, Ark looks at the session and calculates the rights again. Parcel does this for the rights in [one transaction](https://github.com/LunarLabsLLC/Parcel/blob/8b12852a3ac5/backend/internal/tenancy/administer.go#L13).
-- **Nobody takes the rights of an administrator away from somebody else** before [G2](#g2-approvals-contacts-and-grants) is open. An administrator is everyone who may manage members or roles, owners too. This covers removal and everything with the same effect: another role, a role that is edited or deleted, a team that gives the role. Administrators can step down themselves, except the last owner. The price in Phase 1: against a stolen administrator account only its holder can act, with a new password.
+- **Nobody takes the rights of an administrator away from somebody else** before [G2](#g2-approvals-contacts-and-grants) is open. An administrator is everyone who may manage members or roles, owners too. **Refused is the removal of another administrator, and any loss of that person's effective rights in any scope,** the organization or a single project, also of rights that have nothing to do with administration. It does not matter whether the change is direct or goes through a role, a team or the access to a project.
+  - Ark compares the effective rights of every other administrator before and after the change, inside the transaction and after the lock. One lost right refuses the whole change, also when the same change adds others. Who counts as an administrator is decided by the state before the change.
+  - A change that only adds rights is not refused by this rule. It needs what every change needs: the right to make it, the recent sign-in where [A2](#a2-sign-in) asks for it, and that nobody gives a right they do not have.
+  - Administrators can step down themselves, except the last owner. The price in Phase 1: against a stolen administrator account only its holder can act, with a new password.
 
 | Test | Safe result |
 | --- | --- |
@@ -163,7 +167,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 | `role-raises-itself` | Refused: own role, new role, team, invitation, service account |
 | `last-owner` | The last owner cannot leave or be removed, also when two do it at the same moment |
 | `authority-lost-while-waiting` | With two connections: a change of a member, a role or a key waits for the lock, and meanwhile the person loses the right, the membership or the session. Refused, nothing is changed |
-| `administrator-stays` | An owner tries every route that changes members, roles or teams against another administrator: refused, the rights of the other are the same as before. Stepping down oneself works |
+| `administrator-stays` | An owner tries every route that changes members, roles, teams or access to projects against another administrator. Removal, and each change that takes a single right in any scope from the other, direct or through a role, a team or a project, also a right without administration, and a change that adds one right and takes another: refused, the effective rights of the other are the same as before. **As the control,** an otherwise allowed change that only adds a right to the other succeeds. Stepping down oneself works, except for the last owner |
 
 ### A4. Audit log
 
@@ -186,14 +190,18 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 - **A secret file** is opened once, and the opened file is checked: a regular file, no right for other users, no right for its group to change it. The group may read it only when Ark belongs to that group, as with secrets that Kubernetes mounts, and every member of the group is then trusted.
 - The connection to PostgreSQL comes from the file of `ARK_DATABASE_URL_FILE` alone. The server does not start while the environment has a variable of libpq, such as `PGPASSWORD`, and it uses no password, service or certificate file of the home directory. It also does not start with a client certificate or its key in the URL (`sslcert`, `sslkey`), because that key would be a secret file without the checks above.
 - An error in a log, and the error of a failed start, is told in fixed words, with the SQLSTATE and the place in the code where Ark has them. The text of a panic, a driver or PostgreSQL gets into neither.
-- **No route returns a secret,** also not to the person who entered it. Shown once, at the moment they are made and only to the person they belong to: an API key, the secret of an authenticator app, recovery codes.
+- **No route returns a secret,** also not to the person who entered it. What Ark makes itself is shown once, in the successful answer that creates it, and to one person:
+  - **To the person it belongs to:** an API key, the secret of an authenticator app, recovery codes.
+  - **To the person who issues it:** the key of a service account, and an invitation link. Only the authorized person with a [recent sign-in](#a2-sign-in) who creates the service-account key or issues the invitation may receive that key or that link, once, in the successful creation response.
+  - No later answer has it again, in no session, also not for its receiver. A list or a detail shows the ID, the end and who made it. When the answer is lost, the remedy is to revoke it and make a new one. Ark keeps an API key, a service-account key and an invitation only as a hash. The answer that carries a secret is `Cache-Control: private, no-store` ([A9](#a9-the-web-app)).
+  - The recovery password is not among them. It has [a path of its own](#20-loss-of-keys-or-of-ark-itself), which does not exist before [G1](#g1-first-repository-and-recovery-kit), and after the first delivery not before [G2](#g2-approvals-contacts-and-grants).
 - A secret has its own type, which prints `[redacted]` in logs, JSON and errors.
 - Answers and errors of a storage are foreign text. Ark keeps a code from a fixed list, and throws the text away.
 - Only [`open_credential`](../architecture/data-model.md#storage) reads a sealed storage credential. **The database enforces that:** its [user for the application](../architecture/data-model.md#rights-of-the-database-users) may run this function and may not read the sealed column. The function does not decide who may use a storage. That stays with [A1](#a1-deny-by-default).
 
 | Test | Safe result |
 | --- | --- |
-| `secret-marked-everywhere` | Marked secrets go through every route and through failing requests. A search in answers, logs, traces, metrics, audit events, the process list and the database finds none |
+| `secret-marked-everywhere` | Marked secrets go through every route and through failing requests. A search in answers, logs, traces, metrics, audit events, the process list and the database finds none. For the five secrets that Ark makes itself, the test takes the value from the one successful creation response, which goes to the receiver named above and is `private, no-store`. The same search finds that value nowhere else: not when the same or another session reads or repeats the request, not in a failed creation, not in plain text in the database |
 | `secret-unknown-in-answer` | A storage answers with a secret that Ark does not know. The same search finds none |
 | `secret-moved-to-other-row` | Does not open |
 | `secret-from-dump` | A database dump without the key file opens nothing |
@@ -214,12 +222,12 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 | --- | --- |
 | `bucket-zero-requests` | Unknown, foreign and PBS buckets, unknown addresses and an access point alias, against a recording server: refused, **0** requests |
 | `bucket-two-at-once` | Two organizations register the same bucket at the same moment: one record. **DB** |
-| `bucket-owner-change` | By route: no such route. By SQL as the application: refused. **DB** |
+| `bucket-owner-change` | By route: no such route. By SQL as the application: refused. **DB** for the ownership trigger alone, which refuses the change also to the superuser |
 | `bucket-conflict-stops` | A storage test is held between two of its requests. A conflict is stored, in a second run the removal of the storage. Then the test goes on, with its repetitions and on the connection that is still open: no credential can be opened, **0** further requests. **DB** for the opening |
 | `credential-ends-while-waiting` | The credential reaches its end while the opening waits for a lock: nothing is opened, 0 requests |
 | `operator-record-as-application` | With the real database user of the application: adding, changing or deleting a provider address or an owner, and clearing a conflict: permission denied. Giving a storage an address that nobody recorded, or one of another provider: refused |
 | `bucket-without-pbs-answer` | No storage can be saved |
-| `operator-conflict-while-serving` | The operator command records a conflict while the server serves and a storage test is held: the command succeeds, the server process never held the operator user, **0** further requests. **DB** |
+| `operator-conflict-while-serving` | The operator command records a conflict while the server serves and a storage test is held: the command succeeds, the server process never held the operator user, **0** further requests |
 
 ### A7. Registering a storage
 
@@ -245,7 +253,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 | `storage-can-delete-versions` | Five storages. **1.** The version has no lock and the credential can delete it: refused. **DB.** **2.** The same credential, and the bucket locks each new object: refused, and the refusal by the lock is not stored as "cannot delete versions". **3.** The version has no lock and the credential has the `Deny`: accepted, as the control. **4.** The storage does not say whether there is a lock: refused. **5.** The storage keeps no versions: refused |
 | `storage-timeout-is-not-refusal` | A time-out, a lost connection or an error of the server in place of the refusal: not accepted |
 | `storage-test-interrupted` | The credential stays untested, what is left is named, and a new test takes a new name |
-| `storage-foreign-credential` | A credential of organization A in a request of B: `404`. **DB** |
+| `storage-foreign-credential` | A credential of organization A in a request of B: `404`. **DB** for the lookup alone: `open_credential` with the foreign organization gives `NULL` |
 
 ### A8. One way out to the network
 
@@ -340,7 +348,7 @@ Each test has one owner, the issue that builds the first thing it can check. #8 
 | | A8: `egress-address-notations`, `egress-name-moves`, `egress-allowed-name-forbidden-address`, `egress-redirect`, `egress-endless-answer`, `egress-plain-http`, `egress-only-one-client` |
 | | A9: `web-foreign-origin` |
 | **#9** Storages | A1, A4, A5: `authz-revoked-before-task`, `audit-crash-after-intent`, `secret-unknown-in-answer`, `credential-as-application` |
-| | A6: `bucket-zero-requests`, `bucket-two-at-once`, `bucket-owner-change`, `bucket-conflict-stops`, `credential-ends-while-waiting`, `operator-record-as-application`, `bucket-without-pbs-answer` |
+| | A6: `bucket-zero-requests`, `bucket-two-at-once`, `bucket-owner-change`, `bucket-conflict-stops`, `credential-ends-while-waiting`, `operator-record-as-application`, `bucket-without-pbs-answer`, `operator-conflict-while-serving` |
 | | A7: `storage-only-own-objects`, `storage-reader-can-delete`, `storage-one-key`, `storage-reader-can-write`, `storage-can-delete-versions`, `storage-timeout-is-not-refusal`, `storage-test-interrupted`, `storage-foreign-credential` |
 | **#10** Web app | `web-hostile-names`, `web-no-claims` |
 
@@ -824,7 +832,7 @@ Access keys, repository passwords or integration tokens leak from Ark, an agent,
 - **Three identities, on Ark's side:** **reader** for browsing, restore and verification, **maintenance** for forget, prune and locks, and an **issuer** that can only make [bounded access](#1-compromised-agents) for one machine. Ark tests what each can really do. A reader that can delete anything is refused, and so is any identity that can delete versions or bypass a lock. A storage where these cannot be separate is refused.
 - **Leaving out a right is not enough.** On the tested MinIO an identity with `DeleteObject` and without `DeleteObjectVersion` could [delete a single version](../adr/spikes/0002-engine-spike.md#replay), although [Amazon documents a separate right][s3-delete]. So the policy of every identity **denies** `s3:DeleteObjectVersion` and `s3:BypassGovernanceRetention` explicitly, and Ark [tests the refusal](#a7-registering-a-storage) on a version that is known to have no lock, where a lock cannot hide the result.
 - Credentials are scoped to one [bucket that belongs to Ark](#9-cross-tenant-access) and one prefix. The guide has a minimal policy for each provider.
-- The API never returns a secret, also not to the person who entered it. The one exception is the [delivery of a recovery password](#20-loss-of-keys-or-of-ark-itself), which is its own path with its own approval. Secrets print as `[redacted]`.
+- The API never returns a stored secret, also not to the person who entered it. What Ark makes itself is shown once, to the receivers that [A5](#a5-secrets) names. The [delivery of a recovery password](#20-loss-of-keys-or-of-ark-itself) is a separate path with its own rules, behind [G1](#g1-first-repository-and-recovery-kit) and [G2](#g2-approvals-contacts-and-grants). Secrets print as `[redacted]`.
 - Programs never get secrets as an argument. restic reads its password from a file descriptor. Access keys go through the environment of this one process, which no other job can read ([ADR 0002](../adr/0002-backup-engines.md#how-restic-is-used)). `proxmox-backup-client` has [variables and descriptors][pbs-env] for this.
 - Rotation is built in: enter the new credential, test it, switch, then remove the old one. Ark shows the age and expiry of each.
 - Both passwords of a repository are made of 256 random bits, because an agent can read the key files and try to guess.
@@ -1516,18 +1524,22 @@ For the release that has the feature. Phase 1 needs points 1 to 3, 5 and 6 (poin
 
 | Where | What does not agree yet |
 | --- | --- |
-| [Brief](../product/brief.md#phase-1--core-platform), Phase 1 | Names "Repositories". The baseline has registered storages only, and the first restic repository waits for [G1](#g1-first-repository-and-recovery-kit) |
-| [Brief](../product/brief.md#7-proxmox-ve-and-proxmox-backup-server), section 7 | Asks for more than the [Proxmox pages](../integrations/proxmox.md) plan. The owner decides |
-| [Design](../design/DESIGN.md), first launch | Lets the server make a setup link at its first start, "as in Parcel". [A2](#a2-sign-in) needs the secret of the operator, and Ark makes none |
-| [Design](../design/DESIGN.md), storage setup | Does not have the new parts of [A7](#a7-registering-a-storage) yet: the two refusals for a storage without versions and for a default retention, the question about the lock, the second `Deny` with its confirmation, and that the versions of the test object stay. It says "removes it again", and that Parcel is a storage like any other |
 | Reviews 1 and 2 | Link to sections of the data model that moved. The old anchors lead on to the sketch. Their responses contain claims that review 3 disproved. The [response to review 3](../design/reviews/astra-threat-model-review-3.md#response-to-review-3) names them |
 
 **Agreement between pages is not evidence.** No gate changes its status with this revision. No provider, no version of Proxmox and no recovery has passed.
 
-**Still open,** and only the owner can decide:
+**Decided.** The owner accepted [ADR 0001](../adr/0001-stack.md) and [ADR 0002](../adr/0002-backup-engines.md#decided-by-the-owner) on 2026-12-29:
 
-- the [three conflicts of ADR 0002](../adr/0002-backup-engines.md#open-conflicts): metadata without rights, a separate worker under Compose, and the smaller Proxmox scope. Each has a proposal there
-- restic and its format for all future data, how the client of PBS is shipped, and the acceptance of the [remaining risks](#threats) on this page
+| Point | Decision |
+| --- | --- |
+| "Repositories" in Phase 1 of the [brief](../product/brief.md#phase-1--core-platform) | The registered storage is the answer, as [A10](#a10-nothing-else-exists-and-everything-has-a-limit) says. The first restic repository waits for [G1](#g1-first-repository-and-recovery-kit) |
+| [Section 7](../product/brief.md#7-proxmox-ve-and-proxmox-backup-server) of the brief, Proxmox | The [smaller scope](../adr/0002-backup-engines.md#open-conflicts) of ADR 0002, with its list of what is deferred. Each privileged operation still waits for [G11](#g11-proxmox-beyond-metadata) |
+| The engine | restic alone, and with it the format of all future backups |
+| The client of PBS | `proxmox-backup-client` is not in the normal image. It comes in a separate worker image with the unmodified package |
+| Metadata of files | The extraction runs without rights, as an experiment for #12. Until it has passed, Ark does not say "restores everything" |
+| The worker under Compose | A container of its own, on the condition that its profile is pinned and tested. Until then the worker is offered only as a system package |
+
+The owner knows the [remaining risks](#threats) on this page. They stay tracked here. **None of these decisions opens a gate.**
 
 ## Keeping this page honest
 

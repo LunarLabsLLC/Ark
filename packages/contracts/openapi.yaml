@@ -1,0 +1,124 @@
+openapi: 3.1.0
+info:
+  title: Ark API
+  version: 1.0.0-alpha.1
+  summary: Control plane API for Ark.
+  license:
+    name: LunarLabs Open Source License 1.0
+    url: https://github.com/LunarLabsLLC/Ark/blob/main/LICENSE
+  description: |
+    **Errors.** Every refused or failed request answers `application/problem+json` with a stable `code`, a `detail` for
+    people and the `request_id` that is also in the header `X-Request-Id` and in the server log. Only a request that is
+    refused before it reaches a path does not. One that is not valid HTTP, or has more than 64 KiB of headers, gets a short
+    plain text. One with an `Expect` other than `100-continue` gets `417` without a body.
+
+    **Limits.** Each client address may send 100 requests in a second, with 400 at once. More answer `429` with
+    `Retry-After`. A body that is larger than its path accepts answers `413`. A path without a documented body accepts none.
+
+    **Lists.** Lists take `limit`, from 1 to 200 and 50 without it, and `cursor`. They return `data` and `next_cursor`.
+    Pass `next_cursor` back as `cursor` until it is null.
+servers:
+  - url: /api/v1
+tags:
+  - name: Instance
+    description: The server itself.
+paths:
+  /openapi.yaml:
+    get:
+      operationId: getOpenAPI
+      summary: Get this document
+      tags: [Instance]
+      security: []
+      responses:
+        "200":
+          description: This document.
+          content:
+            application/yaml:
+              schema:
+                type: string
+        default:
+          $ref: "#/components/responses/Problem"
+  /healthz:
+    servers:
+      - url: /
+    get:
+      operationId: getHealth
+      summary: Check that the server is alive
+      description: Says nothing about the database. Use it to decide about a restart.
+      tags: [Instance]
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Healthy"
+        default:
+          $ref: "#/components/responses/Problem"
+  /readyz:
+    servers:
+      - url: /
+    get:
+      operationId: getReadiness
+      summary: Check that the server can work
+      description: Answers `503` `not_ready` while the database does not answer. Use it to decide about traffic.
+      tags: [Instance]
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Healthy"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+components:
+  responses:
+    Healthy:
+      description: Everything that was checked works.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Health"
+    Problem:
+      description: The request was refused or failed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          examples: [ok]
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [title, status, code, detail, request_id]
+      properties:
+        title:
+          type: string
+          description: The name of the HTTP status.
+        status:
+          type: integer
+        code:
+          type: string
+          description: Stable, for programs.
+          examples: [no_such_route]
+        detail:
+          type: string
+          description: For people. The text can change.
+        request_id:
+          type: string
+        errors:
+          type: array
+          description: The fields that were not valid, with `422`.
+          items:
+            type: object
+            additionalProperties: false
+            required: [field, detail]
+            properties:
+              field:
+                type: string
+              detail:
+                type: string

@@ -1,0 +1,19 @@
+name: ark-test
+
+services:
+  postgres:
+    image: ${ARK_TEST_POSTGRES_IMAGE:-postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579}
+    command: ["-c", "fsync=off", "-c", "max_connections=300"]
+    environment:
+      POSTGRES_DB: ark
+      POSTGRES_USER: ark
+      POSTGRES_PASSWORD: ark
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=ark", "--dbname=ark"]
+      interval: 1s
+      timeout: 5s
+      retries: 60

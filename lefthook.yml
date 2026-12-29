@@ -40,7 +40,7 @@ pre-commit:
 pre-push:
   jobs:
     - name: go-checks
-      run: INSTABOX_BUILD_BOX=ark-build instabox-build 'go vet ./... && go test -short -race ./...'
+      run: scripts/boat.sh 'go vet ./... && go test -short -race ./...'
 
 commit-msg:
   jobs:

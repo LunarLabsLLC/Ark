@@ -294,7 +294,7 @@ Ark never searches a bucket for traces of PBS, because that is already a request
 
 Every identity is **denied** the deletion of versions and the bypass of locks, in the policy and not only by leaving the rights out.
 
-A provider that has only one key for everything cannot be used, and neither can one that keeps no versions. **Parcel** keeps none today, so Ark cannot register it. When it does, one service account for each identity gives the separation, and machines use the gateway until Parcel can limit an access to a prefix with an end.
+A provider that has only one key for everything cannot be used, and neither can one that keeps no versions. **Parcel** keeps none today, so Ark cannot register it. When it does, one service account for each identity gives the separation: Parcel can already limit a key to one bucket and prefix, with an end date.
 
 **How an access ends:** through the gateway with the next request. Directly at its end, or earlier when the provider refuses it, for example after a [revocation of all older sessions](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_revoke-sessions.html) of an AWS role. Ark tries the old one and shows "can still write until …" as long as it is not refused. The entry remembers the bucket, prefix, account and machine it was made for, so moving or removing the storage does not hide it.
 

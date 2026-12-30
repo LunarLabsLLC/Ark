@@ -52,3 +52,12 @@ services:
       interval: 1s
       timeout: 5s
       retries: 60
+
+  floci:
+    image: floci/floci:2.7.0@sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687
+    environment:
+      FLOCI_HOSTNAME: example.com
+      FLOCI_AUTH_VALIDATE_SIGNATURES: "true"
+      FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED: "true"
+    ports:
+      - "127.0.0.1:54566:4566"

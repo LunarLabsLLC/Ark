@@ -37,6 +37,7 @@ func Routes(pool *pgxpool.Pool, organizations *tenancy.Service, places *storages
 	routes := []router.Route{
 		show("", authz.OrgRead, transport.Show(h.show)),
 		change(http.MethodPatch, "", authz.OrgUpdate, "organization.update", transport.Change(http.StatusOK, h.rename)),
+		sensitive(http.MethodPut, "/two-step", authz.MemberManage, "organization.two_step_change", transport.Change(http.StatusOK, h.requireTwoStep)),
 		sensitive(http.MethodDelete, "/membership", authz.OrgRead, "member.leave", transport.Do(h.leave)),
 		filtered(list("/audit-events", authz.AuditRead, transport.Show(h.events))),
 	}
@@ -90,6 +91,14 @@ type named struct {
 
 func (h handlers) rename(rq *transport.Request, body named) (tenancy.Organization, error) {
 	return h.organizations.Rename(rq.Context(), rq.Grant, body.Name)
+}
+
+type twoStepRequirement struct {
+	Required bool `json:"required"`
+}
+
+func (h handlers) requireTwoStep(rq *transport.Request, body twoStepRequirement) (tenancy.Organization, error) {
+	return h.organizations.RequireTwoStep(rq.Context(), rq.Grant, body.Required)
 }
 
 func (h handlers) leave(rq *transport.Request) error {

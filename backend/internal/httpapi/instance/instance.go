@@ -21,6 +21,7 @@ type System struct {
 	Version         string `json:"version"`
 	PublicURL       string `json:"public_url"`
 	DatabaseVersion string `json:"database_version"`
+	SecretKeySource string `json:"secret_key_source"`
 }
 
 type handlers struct {
@@ -62,7 +63,7 @@ func (h handlers) createOrganization(rq *transport.Request, body named) (tenancy
 	return h.organizations.Create(rq.Context(), rq.Principal(), body.Name)
 }
 
-func (h handlers) users(rq *transport.Request) (paging.List[account.Account], error) {
+func (h handlers) users(rq *transport.Request) (paging.List[account.Listed], error) {
 	return account.List(rq.Context(), h.pool, rq.Page)
 }
 

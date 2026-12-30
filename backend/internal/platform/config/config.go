@@ -30,6 +30,8 @@ const (
 
 const shortestKey = 32
 
+const SecretKeySource = "file"
+
 var Settings = []string{
 	configFile, "ARK_DATABASE_URL_FILE", "ARK_DATA_DIR", "ARK_HTTP_ADDR", "ARK_METRICS_ADDR", migrationURL, "ARK_PRIVATE_TARGETS",
 	"ARK_PUBLIC_URL", "ARK_SECRET_KEY_FILE", "ARK_SETUP_SECRET_FILE", "ARK_TRUSTED_PROXIES",

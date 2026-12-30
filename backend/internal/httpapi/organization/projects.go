@@ -18,6 +18,7 @@ func (h handlers) projects() []router.Route {
 		change(http.MethodPost, "/projects", authz.ProjectCreate, "project.create", transport.Change(http.StatusCreated, h.createProject)),
 		show("/projects/{project}", authz.ProjectRead, transport.Show(h.project)),
 		change(http.MethodPatch, "/projects/{project}", authz.ProjectUpdate, "project.update", transport.Change(http.StatusOK, h.updateProject)),
+		sensitive(http.MethodDelete, "/projects/{project}", authz.ProjectDelete, "project.delete", transport.Do(h.deleteProject)),
 		list("/projects/{project}/access", authz.ProjectGrant, page(h.access.ProjectAccess)),
 		sensitive(http.MethodPut, "/projects/{project}/access", authz.ProjectGrant, "project_access.set", transport.Change(http.StatusOK, h.setProjectAccess)),
 		sensitive(http.MethodDelete, "/projects/{project}/access/{access}", authz.ProjectGrant, "project_access.delete", remove("access", h.access.EndProjectAccess)),
@@ -47,6 +48,10 @@ func (h handlers) createProject(rq *transport.Request, body newProject) (access.
 
 func (h handlers) updateProject(rq *transport.Request, label access.Label) (access.Project, error) {
 	return h.access.UpdateProject(rq.Context(), rq.Grant, label)
+}
+
+func (h handlers) deleteProject(rq *transport.Request) error {
+	return h.access.DeleteProject(rq.Context(), rq.Grant)
 }
 
 type givenAccess struct {

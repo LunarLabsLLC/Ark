@@ -251,6 +251,6 @@ func normalEmail(reported string) string {
 
 func displayName(reported string) string {
 	const longest = 100
-	name := []rune(strings.TrimSpace(strings.Map(printed, reported)))
+	name := []rune(strings.TrimSpace(validate.Printed(reported)))
 	return strings.TrimSpace(string(name[:min(len(name), longest)]))
 }

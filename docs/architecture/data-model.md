@@ -2,7 +2,7 @@
 
 The PostgreSQL schema of **Phase 1**: accounts, organizations, audit, and the storages an organization registers. It shows what has to be stored and which rules the database itself enforces. The words are explained in the [architecture overview](overview.md#repositories-and-credentials).
 
-- State: draft, 2026-12-29, for the [Phase 1 baseline](../security/threat-model.md#phase-1-baseline). #7 made the first migration, with `keep_history` alone. #8 made the second, [`0002_accounts.sql`](../../backend/internal/platform/database/migrations/0002_accounts.sql), with the tables of accounts and organizations. #9 made the third, [`0003_storages.sql`](../../backend/internal/platform/database/migrations/0003_storages.sql), with the storages. [What it has beyond this page](#storages-in-the-migration) is listed below
+- State: draft, 2026-12-29, for the [Phase 1 baseline](../security/threat-model.md#phase-1-baseline). #7 made the first migration, with `keep_history` alone. #8 made the second, [`0002_accounts.sql`](../../backend/internal/platform/database/migrations/0002_accounts.sql), with the tables of accounts and organizations. #9 made the third, [`0003_storages.sql`](../../backend/internal/platform/database/migrations/0003_storages.sql), with the storages. [What it has beyond this page](#storages-in-the-migration) is listed below. #22 made the fourth, [`0004_dashboard.sql`](../../backend/internal/platform/database/migrations/0004_dashboard.sql), with two columns
 - **Agents, jobs, repositories, recovery points, approvals, integrations and deletion are not here.** They have no table, no route and no job in Phase 1. A [sketch for later phases](data-model-later.md) collects ideas for them and binds nobody
 - The statements in the two blocks marked `sql` were run on PostgreSQL 16 and 18, together with [checks of the rules](#checked). The [replay](replay/run.sh) takes them from this page, so page and test cannot differ
 - **One function of that draft is not in the migration as it stands here.** [Rights of the database users](#rights-of-the-database-users) has the `open_credential` that is
@@ -39,7 +39,8 @@ What differs from Parcel, all in `0002_accounts.sql`:
 - **Every API key has an end and an issuer.** `expires_at` and `created_by` cannot be empty. The issuer matters for a key of a service account, whose owner is not a person.
 - **`audit_events` can only grow.** A trigger refuses changing, deleting and emptying the table, and the application has no right to do it. `ark-server migrate` gives the application its rights on the tables of Ark only, and refuses a database user that owns them, is a superuser, or is a member of a role that can change them.
 - **`idempotency_keys` is not taken over.** No route of Phase 1 accepts such a key.
-- **Not stored:** the user agent of a browser, and whether an account is disabled. Phase 1 has no page and no route for either.
+- **`sessions.browser` and `organizations.two_step_required` came with `0004_dashboard.sql`.** The first is what the browser calls itself, at most 255 characters, and goes with the session. It proves nothing and is in no event.
+- **Not stored:** whether an account is disabled. Phase 1 has no page and no route for it.
 
 "Infrastructure groups" of the brief are projects: they already have members, roles and service accounts. The replay uses [short stand-ins](replay/stubs.sql) for the four tables that others point to.
 
@@ -165,13 +166,15 @@ The operator makes two users in PostgreSQL. `ark-server migrate` signs in with `
 | Tables | Rights of the application |
 | --- | --- |
 | `audit_events` | Reads, adds |
-| `users`, `organizations`, `projects`, `api_keys` | Reads, adds, changes. **Never deletes** |
+| `users`, `organizations`, `api_keys` | Reads, adds, changes. **Never deletes** |
 | `instance` | Reads, changes |
 | `team_members` | Reads, adds, deletes |
 | `schema_migrations`, `project_permissions` | Reads |
 | `provider_addresses`, `bucket_owners`, `pbs_statement` | Reads |
 | `storages`, `storage_credentials`, `storage_tests` | Only what the next table says. **Never deletes** |
 | All others | Reads, adds, changes, deletes |
+
+Deleting a project takes its `project_access` and `api_keys` with it, through their foreign keys. A later table that points to a project must refuse this with `ON DELETE RESTRICT`.
 
 `ark-server serve` does not start when its user can change the audit log or a record of the operator, can read `sealed_secret`, is a member of the owner of `open_credential`, owns a table or may create objects in the schema `public`. It does not start either when a migration is missing. The test `audit-change-as-application` runs as this user.
 

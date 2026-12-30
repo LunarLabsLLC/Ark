@@ -127,7 +127,7 @@ func (rt *Router) Routes() []Route { return slices.Clone(rt.routes) }
 
 func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
-	info := reqctx.Info{RequestID: strings.ToLower(rand.Text()), ClientIP: rt.clientIP(r)}
+	info := reqctx.Info{RequestID: strings.ToLower(rand.Text()), ClientIP: rt.clientIP(r), Browser: browserOf(r)}
 	r = r.WithContext(reqctx.With(r.Context(), info))
 	answer := &response{ResponseWriter: w}
 	answer.Header().Set("X-Request-Id", info.RequestID)

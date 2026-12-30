@@ -797,6 +797,35 @@ paths:
                 $ref: "#/components/schemas/Organization"
         default:
           $ref: "#/components/responses/Problem"
+  /orgs/{org}/two-step:
+    parameters:
+      - $ref: "#/components/parameters/org"
+    put:
+      operationId: requireTwoStep
+      summary: Say whether everyone in an organization needs two-step sign-in
+      description: >-
+        Needs `member:manage`. The sign-in must be from the last hour. While it is required, a member without a passkey or an authenticator
+        app gets `403` with the code `two_step_required` on every route of the organization, also with an API key of their own. Service
+        accounts go on working. It is refused with `409` and the code `administrator_without_two_step` while somebody who manages members or
+        roles would be shut out, the caller too.
+      tags: [Organizations]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TwoStepRequirement"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        default:
+          $ref: "#/components/responses/Problem"
   /orgs/{org}/membership:
     parameters:
       - $ref: "#/components/parameters/org"
@@ -1340,6 +1369,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Project"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteProject
+      summary: Delete a project
+      description: >-
+        Needs `project:delete`. The sign-in must be from the last hour. It ends every access to the project and every API key that is
+        limited to it, and needs each right that these accesses give. In this release nothing else belongs to a project.
+      tags: [Projects]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
         default:
           $ref: "#/components/responses/Problem"
   /orgs/{org}/projects/{project}/access:
@@ -1940,7 +1983,7 @@ paths:
                   data:
                     type: array
                     items:
-                      $ref: "#/components/schemas/Account"
+                      $ref: "#/components/schemas/InstanceAccount"
                   next_cursor:
                     $ref: "#/components/schemas/Cursor"
         default:
@@ -2382,6 +2425,7 @@ components:
         - project:read
         - project:update
         - project:grant
+        - project:delete
         - backup:read
         - backup:create
         - contents:release
@@ -2633,6 +2677,53 @@ components:
         created_at:
           type: string
           format: date-time
+    InstanceAccount:
+      type: object
+      additionalProperties: false
+      required:
+        [id, email, name, instance_admin, two_step, created_at, sign_in_methods, last_active_at, organizations, organization_count]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        name:
+          type: string
+        instance_admin:
+          type: boolean
+        two_step:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        sign_in_methods:
+          type: array
+          description: The kinds that the account has set up. A provider that is turned off counts too.
+          items:
+            type: string
+            enum: [password, provider, passkey]
+        last_active_at:
+          type: [string, "null"]
+          format: date-time
+          description: When a session of this person was last used, to about a minute. Null when they have no session.
+        organizations:
+          type: array
+          description: The oldest 100 organizations of the person.
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, slug, name]
+            properties:
+              id:
+                type: string
+                format: uuid
+              slug:
+                type: string
+              name:
+                type: string
+        organization_count:
+          type: integer
     OwnAccount:
       type: object
       additionalProperties: false
@@ -2674,7 +2765,7 @@ components:
     Session:
       type: object
       additionalProperties: false
-      required: [id, current, ip, created_at, last_seen_at, expires_at]
+      required: [id, current, ip, browser, created_at, last_seen_at, expires_at]
       properties:
         id:
           type: string
@@ -2683,6 +2774,11 @@ components:
           type: boolean
         ip:
           type: [string, "null"]
+        browser:
+          type: [string, "null"]
+          description: >-
+            What the browser called itself in `User-Agent` when the session began, without control characters and at most 255 characters
+            long. Nobody has checked it.
         created_at:
           type: string
           format: date-time
@@ -2819,7 +2915,7 @@ components:
     Organization:
       type: object
       additionalProperties: false
-      required: [id, slug, name, created_at, role, permissions]
+      required: [id, slug, name, created_at, role, permissions, two_step_required]
       properties:
         id:
           type: string
@@ -2835,8 +2931,18 @@ components:
           $ref: "#/components/schemas/RoleRef"
         permissions:
           type: array
+          description: Empty while the organization requires two-step sign-in and the person does not use it.
           items:
             $ref: "#/components/schemas/Permission"
+        two_step_required:
+          type: boolean
+    TwoStepRequirement:
+      type: object
+      additionalProperties: false
+      required: [required]
+      properties:
+        required:
+          type: boolean
     RoleRef:
       type: object
       additionalProperties: false
@@ -2907,6 +3013,7 @@ components:
         last_active_at:
           type: [string, "null"]
           format: date-time
+          description: When a session of this person was last used, to about a minute. Null when they have no session.
         administrator:
           type: boolean
           description: May manage members or roles.
@@ -3013,7 +3120,7 @@ components:
     Project:
       type: object
       additionalProperties: false
-      required: [id, slug, name, description, created_at]
+      required: [id, slug, name, description, created_at, permissions]
       properties:
         id:
           type: string
@@ -3027,6 +3134,13 @@ components:
         created_at:
           type: string
           format: date-time
+        permissions:
+          type: array
+          description: >-
+            What the caller may do in this project, from the role in the organization and every access to the project together. With an API
+            key only what the key may do too. Rights that count for the whole organization are not in it.
+          items:
+            $ref: "#/components/schemas/Permission"
     NewProject:
       type: object
       additionalProperties: false
@@ -3584,7 +3698,7 @@ components:
     SignInProvider:
       type: object
       additionalProperties: false
-      required: [id, name, issuer, client_id, enabled, redirect_url, account_count, created_at, updated_at]
+      required: [id, name, issuer, client_id, enabled, redirect_url, registration, account_count, created_at, updated_at]
       properties:
         id:
           type: string
@@ -3599,6 +3713,10 @@ components:
           type: boolean
         redirect_url:
           type: string
+        registration:
+          type: string
+          enum: [invitation]
+          description: Who can make an account with this provider. Only somebody with an invitation for their verified email address.
         account_count:
           type: integer
         created_at:
@@ -3638,7 +3756,7 @@ components:
     System:
       type: object
       additionalProperties: false
-      required: [version, public_url, database_version]
+      required: [version, public_url, database_version, secret_key_source]
       properties:
         version:
           type: string
@@ -3646,6 +3764,12 @@ components:
           type: string
         database_version:
           type: string
+        secret_key_source:
+          type: string
+          enum: [file]
+          description: >-
+            The kind of place that `ARK_SECRET_KEY` was read from. A secret store that is mounted as a file is a file here. Neither the path
+            nor the key is ever in an answer.
     AuditActor:
       type: object
       additionalProperties: false

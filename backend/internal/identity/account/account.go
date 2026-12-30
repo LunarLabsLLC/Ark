@@ -32,21 +32,53 @@ func Read(ctx context.Context, db database.Querier, id string) (Account, error) 
 	return database.One(rows, err, pgx.RowToStructByPos[Account], "account")
 }
 
-func List(ctx context.Context, db database.Querier, page paging.Page) (paging.List[Account], error) {
+type Organization struct {
+	ID   string `json:"id"`
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
+type Listed struct {
+	Account
+	SignInMethods     []string       `json:"sign_in_methods"`
+	LastActiveAt      *time.Time     `json:"last_active_at"`
+	Organizations     []Organization `json:"organizations"`
+	OrganizationCount int            `json:"organization_count"`
+}
+
+const selectListed = `
+	SELECT u.id::text, u.email, u.name, u.instance_admin, uses_two_step(u.id), u.created_at, array_remove(ARRAY[
+			CASE WHEN u.password_hash IS NOT NULL THEN 'password' END,
+			CASE WHEN EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id = u.id) THEN 'provider' END,
+			CASE WHEN EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = u.id) THEN 'passkey' END
+		], NULL),
+		(SELECT max(s.last_seen_at) FROM sessions s WHERE s.user_id = u.id),
+		(SELECT coalesce(jsonb_agg(jsonb_build_object('id', o.id, 'slug', o.slug, 'name', o.name) ORDER BY o.created_at, o.id), '[]') FROM (
+			SELECT o.* FROM memberships m JOIN organizations o ON o.id = m.organization_id WHERE m.user_id = u.id ORDER BY o.created_at, o.id LIMIT 100
+		) o),
+		(SELECT count(*) FROM memberships m WHERE m.user_id = u.id)
+	FROM users u `
+
+func scanListed(row pgx.CollectableRow) (Listed, error) {
+	var l Listed
+	return l, row.Scan(&l.ID, &l.Email, &l.Name, &l.InstanceAdmin, &l.UsesTwoStep, &l.CreatedAt, &l.SignInMethods, &l.LastActiveAt, &l.Organizations, &l.OrganizationCount)
+}
+
+func List(ctx context.Context, db database.Querier, page paging.Page) (paging.List[Listed], error) {
 	at, id, err := page.After()
 	if err != nil {
-		return paging.List[Account]{}, err
+		return paging.List[Listed]{}, err
 	}
-	rows, err := db.Query(ctx, selectAccounts+`
-		WHERE $1::timestamptz IS NULL OR (created_at, id) > ($1, $2::uuid) ORDER BY created_at, id LIMIT $3`, at, id, page.Limit+1)
+	rows, err := db.Query(ctx, selectListed+`
+		WHERE $1::timestamptz IS NULL OR (u.created_at, u.id) > ($1, $2::uuid) ORDER BY u.created_at, u.id LIMIT $3`, at, id, page.Limit+1)
 	if err != nil {
-		return paging.List[Account]{}, fault.Wrap("list accounts", err)
+		return paging.List[Listed]{}, fault.Wrap("list accounts", err)
 	}
-	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Account])
+	found, err := pgx.CollectRows(rows, scanListed)
 	if err != nil {
-		return paging.List[Account]{}, fault.Wrap("read accounts", err)
+		return paging.List[Listed]{}, fault.Wrap("read accounts", err)
 	}
-	return paging.Cut(found, page.Limit, func(a Account) paging.TimeCursor { return paging.TimeCursor{At: a.CreatedAt, ID: a.ID} }), nil
+	return paging.Cut(found, page.Limit, func(l Listed) paging.TimeCursor { return paging.TimeCursor{At: l.CreatedAt, ID: l.ID} }), nil
 }
 
 func (a Account) Target() audit.Target {

@@ -38,7 +38,7 @@ function organizationPages(org: Organization, account: Account, projects: Return
     "service-accounts": (read || can("service_account:manage") || can("api_key:read")) && (
       <Services org={org} />
     ),
-    security: read && <Security org={org} />,
+    security: (read || can("member:manage")) && <Security org={org} user={account.id} />,
   };
 }
 

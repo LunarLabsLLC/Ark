@@ -29,21 +29,23 @@ func New(pool *pgxpool.Pool) *Service {
 }
 
 type Organization struct {
-	ID          string    `json:"id"`
-	Slug        string    `json:"slug"`
-	Name        string    `json:"name"`
-	CreatedAt   time.Time `json:"created_at"`
-	Role        RoleRef   `json:"role"`
-	Permissions authz.Set `json:"permissions"`
+	ID              string    `json:"id"`
+	Slug            string    `json:"slug"`
+	Name            string    `json:"name"`
+	CreatedAt       time.Time `json:"created_at"`
+	Role            RoleRef   `json:"role"`
+	Permissions     authz.Set `json:"permissions"`
+	TwoStepRequired bool      `json:"two_step_required"`
 }
 
 const selectOrganizations = `
-	SELECT o.id::text, o.slug, o.name, o.created_at, r.id::text, r.key, r.name, r.permissions
+	SELECT o.id::text, o.slug, o.name, o.created_at, r.id::text, r.key, r.name,
+		CASE WHEN o.two_step_required AND NOT uses_two_step(m.user_id) THEN '{}' ELSE r.permissions END, o.two_step_required
 	FROM organizations o JOIN memberships m ON m.organization_id = o.id JOIN roles r ON r.id = m.role_id `
 
 func scanOrganization(row pgx.CollectableRow) (Organization, error) {
 	var o Organization
-	return o, row.Scan(&o.ID, &o.Slug, &o.Name, &o.CreatedAt, &o.Role.ID, &o.Role.Key, &o.Role.Name, &o.Permissions)
+	return o, row.Scan(&o.ID, &o.Slug, &o.Name, &o.CreatedAt, &o.Role.ID, &o.Role.Key, &o.Role.Name, &o.Permissions, &o.TwoStepRequired)
 }
 
 func (s *Service) OrganizationsOf(ctx context.Context, userID string, page paging.Page) (paging.List[Organization], error) {
@@ -67,12 +69,12 @@ func (s *Service) OrganizationsOf(ctx context.Context, userID string, page pagin
 func (s *Service) Organization(ctx context.Context, grant authz.Grant) (Organization, error) {
 	o := Organization{Permissions: grant.Permissions}
 	err := s.pool.QueryRow(ctx, `
-		SELECT o.id::text, o.slug, o.name, o.created_at, r.id::text, r.key, r.name
+		SELECT o.id::text, o.slug, o.name, o.created_at, r.id::text, r.key, r.name, o.two_step_required
 		FROM organizations o JOIN (
 			SELECT organization_id, role_id FROM memberships WHERE user_id = nullif($2, '')::uuid
 			UNION ALL SELECT organization_id, role_id FROM service_accounts WHERE id = nullif($3, '')::uuid
 		) m ON m.organization_id = o.id JOIN roles r ON r.id = m.role_id WHERE o.id = $1`, grant.OrgID, grant.UserID, grant.ServiceAccountID).
-		Scan(&o.ID, &o.Slug, &o.Name, &o.CreatedAt, &o.Role.ID, &o.Role.Key, &o.Role.Name)
+		Scan(&o.ID, &o.Slug, &o.Name, &o.CreatedAt, &o.Role.ID, &o.Role.Key, &o.Role.Name, &o.TwoStepRequired)
 	return o, fault.Wrap("read the organization", err)
 }
 
@@ -151,6 +153,30 @@ func (s *Service) Rename(ctx context.Context, grant authz.Grant, name string) (O
 			return fault.Wrap("rename the organization", err)
 		}
 		return Record(ctx, tx, grant, "organization.update", "organization", grant.OrgID, name, map[string]any{"from": before})
+	})
+	if err != nil {
+		return Organization{}, err
+	}
+	return s.Organization(ctx, grant)
+}
+
+func (s *Service) RequireTwoStep(ctx context.Context, grant authz.Grant, required bool) (Organization, error) {
+	err := Administer(ctx, s.pool, grant, authz.MemberManage, func(tx pgx.Tx, grant authz.Grant) error {
+		var name string
+		var without, administrators int
+		if err := tx.QueryRow(ctx, `
+			SELECT o.name, count(*) FILTER (WHERE NOT uses_two_step(m.user_id)), count(*) FILTER (WHERE NOT uses_two_step(m.user_id) AND r.permissions && $2)
+			FROM organizations o JOIN memberships m ON m.organization_id = o.id JOIN roles r ON r.id = m.role_id WHERE o.id = $1 GROUP BY o.id`,
+			grant.OrgID, authz.Administrator).Scan(&name, &without, &administrators); err != nil {
+			return fault.Wrap("count the members without two-step sign-in", err)
+		}
+		if required && administrators > 0 {
+			return problem.Conflict("administrator_without_two_step", "At least one administrator does not use two-step sign-in and would be shut out. Everyone who manages members or roles has to add a passkey or an authenticator app first.")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE organizations SET two_step_required = $2 WHERE id = $1`, grant.OrgID, required); err != nil {
+			return fault.Wrap("change whether two-step sign-in is required", err)
+		}
+		return Record(ctx, tx, grant, "organization.two_step_change", "organization", grant.OrgID, name, map[string]any{"required": required, "members_without": without})
 	})
 	if err != nil {
 		return Organization{}, err

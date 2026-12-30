@@ -121,7 +121,7 @@ What exists: the server, sign-in, organizations, roles, teams, projects, service
 | **Overview** | `/o/{org}/overview` | What needs a person: storages and their credentials |
 | **Storage** | `/o/{org}/storages` | The registered storages. [A10][a10]: this is Phase 1's answer to the brief's "Repositories" |
 | **Activity** | `/o/{org}/activity/audit` | The audit log. With one tab there is no tab bar |
-| **Settings** | `/o/{org}/settings/{page}` | General, Members, Teams, Roles, Projects, Service accounts and API keys, Security |
+| **Settings** | `/o/{org}/settings/{page}` | General, Members, Invitations, Teams, Roles, Projects, Service accounts and API keys, Security |
 | **Administration** | `/admin/{page}` | Organizations, Users, Sign-in, System, Audit. Bucket owners [on a condition](#instance-administration). Instance administrators only |
 
 The header has the organization switcher, the command palette and the account menu. Operations, Alerts, the Restore button and the project filter are absent: nothing runs, nothing alerts, nothing can be restored, and nothing in Phase 1 belongs to a project except access.
@@ -139,7 +139,7 @@ The header has the organization switcher, the command palette and the account me
 | 7 | Overview, reduced | A7, A9 | [Overview](#overview) |
 | 8 | Storage list and storage page | A5, A6, A7 | [Storage](#storage) |
 | 9 | Storage setup, five steps | A6, A7, A8 | [Storage setup](#storage-setup) |
-| 10 | Organization settings, seven pages | A2, A3, A5 | [Organization management](#organization-management) |
+| 10 | Organization settings, eight pages | A2, A3, A5 | [Organization management](#organization-management) |
 | 11 | Instance administration, five pages, and Bucket owners [on a condition](#instance-administration) | A2, A5, A6 | [Instance administration](#instance-administration) |
 | 12 | Audit log, for the organization and for the instance | A4 | [Security audit logs](#security-audit-logs) |
 
@@ -198,7 +198,7 @@ The header has the organization switcher, the command palette and the account me
 | [Disaster recovery plans](#disaster-recovery-plans) | Phase 5 · each step [G6][g6], drills [G5][g5] | Absent |
 | [3-2-1-1-0 report](#3-2-1-1-0-report) | Phase 5 · [G5][g5] · the lock column [G9][g9] | Absent |
 | [Alerts](#alerts) | [G3][g3] + [G4][g4] · anomalies Phase 5, ending one [G8][g8] | Absent |
-| [Organization management](#organization-management): General, Members, Teams, Roles, Projects, Service accounts and API keys, Security | Phase 1 · [A2][a2], [A3][a3], [A5][a5] | All seven |
+| [Organization management](#organization-management): General, Members, Invitations, Teams, Roles, Projects, Service accounts and API keys, Security | Phase 1 · [A2][a2], [A3][a3], [A5][a5] | All eight |
 | – removing another administrator, and every change with the same effect | [G2][g2] · [A3][a3] | Absent |
 | – Approvers, Contacts, Unattended grants | [G2][g2] | Absent |
 | – Protection | [G8][g8] | Absent |
@@ -248,7 +248,7 @@ Twelve destinations in five groups, once every gate is open. Groups are separate
 | | **Agents** | Which machines report in? | `/o/{org}/agents` | [G3][g3] |
 | | **Integrations** | Which products are connected, with which rights? | `/o/{org}/integrations` | Phase 3 · [G11][g11] |
 | Observe | **Activity** | What ran, what alerted, what waits for approval, who did what? | `/o/{org}/activity` | Phase 1 for the audit log |
-| Foot | **Settings** | This organization: people, roles, approvers, recovery kit, notifications | `/o/{org}/settings` | Phase 1 for seven pages |
+| Foot | **Settings** | This organization: people, roles, approvers, recovery kit, notifications | `/o/{org}/settings` | Phase 1 for eight pages |
 | | **Administration** | This instance: organizations, sign-in, workers, system | `/admin` | Phase 1 for five pages, and Bucket owners [on a condition](#instance-administration) |
 
 - **The item for storage is called "Storage" while storages are all it holds.** A list named "Repositories" without one repository would name a thing that does not exist. With G1 it takes the brief's name, and the list gets its second level.
@@ -310,7 +310,7 @@ The spellings are a proposal for the web package. The structure is binding: one 
 | --- | --- | --- |
 | First-launch onboarding | `/setup`, before any shell exists | Phase 1, five steps |
 | S3 repository setup | Storage, "Add storage". In Phase 1 it registers and tests the storage. The repository follows with G1 | Phase 1 for the storage |
-| Organization management | Settings | Phase 1, seven pages |
+| Organization management | Settings | Phase 1, eight pages |
 | Instance administration | Administration | Phase 1, five pages, and Bucket owners [on a condition](#instance-administration) |
 | Security audit logs | Activity, tab Audit; Administration, Audit for the instance | Phase 1 |
 | Repository management | Repositories | [G1][g1] |
@@ -1755,19 +1755,20 @@ The page of an anomaly shows what was measured against the machine's history, in
 
 ### Organization management
 
-**Place** `/o/{org}/settings/{page}`. **Ships** Phase 1 with seven pages, by [A2][a2], [A3][a3] and [A5][a5], taken over from Parcel with its rules. Six more pages wait for their gates. **Job** decide who may do what in this organization, and from G2 who is asked when it matters. **Needs** the baseline.
+**Place** `/o/{org}/settings/{page}`. **Ships** Phase 1 with eight pages, by [A2][a2], [A3][a3] and [A5][a5], taken over from Parcel with its rules. Six more pages wait for their gates. **Job** decide who may do what in this organization, and from G2 who is asked when it matters. **Needs** the baseline.
 
-Settings uses a second-level list at the left. In Phase 1: General, Members, Teams, Roles, Projects, Service accounts and API keys, Security. A later page takes its place in the list when its gate opens: Approvers, Contacts, Protection, Unattended grants, Recovery kit, Notifications.
+Settings uses a second-level list at the left. In Phase 1: General, Members, Invitations, Teams, Roles, Projects, Service accounts and API keys, Security. A later page takes its place in the list when its gate opens: Approvers, Contacts, Protection, Unattended grants, Recovery kit, Notifications.
 
 | Page | Content | Ships |
 | --- | --- | --- |
 | **General** | The name of the organization | Phase 1 |
-| **Members** | Person, whether a second step is set, roles by project, last active, state. **Invite** names an address and a role, and is for a signed-in person with the right to it and a sign-in from the last hour. Phase 1 sends no mail, so an invitation is a link, [shown once](#shown-once) to that person by [A5][a5], who passes it on by a way of their own, as in Parcel. The row then reads "Invited, link ends 14 Jan", with "Make a new link", which ends the old one and asks for the same sign-in, and "Revoke". The list never has the link. Nobody invites to a role with a right they do not have themselves. **The last owner cannot leave or be removed**: "This organization needs an owner. Make someone else an owner first." **Another administrator stays.** By [A3][a3] an administrator is everyone who may manage members or roles, owners too, and before G2 nobody takes any right in any scope from another administrator. A change that only adds is allowed. The row of another administrator has no "Remove" and no change that leaves them with fewer rights, and reads "Administrator. Only this person can give these rights up." The own row has "Step down", except for the last owner. Where someone looks for a way to lock another administrator out, the page says what this release has: "If this account may be in the wrong hands, only its holder can act, with a new password. That ends their other sessions." | Phase 1 |
+| **Members** | Person, whether a second step is set, roles by project, last active, state. **The last owner cannot leave or be removed**: "This organization needs an owner. Make someone else an owner first." **Another administrator stays.** By [A3][a3] an administrator is everyone who may manage members or roles, owners too, and before G2 nobody takes any right in any scope from another administrator. A change that only adds is allowed. The row of another administrator has no "Remove" and no change that leaves them with fewer rights, and reads "Administrator. Only this person can give these rights up." The own row has "Step down", except for the last owner. Where someone looks for a way to lock another administrator out, the page says what this release has: "If this account may be in the wrong hands, only its holder can act, with a new password. That ends their other sessions." | Phase 1 |
+| **Invitations** | The invitations that nobody has accepted yet: address, role, who invited, state. **Invite** names an address and a role, and is for a signed-in person with the right to it and a sign-in from the last hour. Phase 1 sends no mail, so an invitation is a link, [shown once](#shown-once) to that person by [A5][a5], who passes it on by a way of their own, as in Parcel. The row then reads "Invited, link ends 14 Jan", with "Make a new link", which ends the old one and asks for the same sign-in, and "Revoke". The list never has the link. Nobody invites to a role with a right they do not have themselves | Phase 1 |
 | **Teams** | Groups of members that roles are given to. A team only narrows or grants inside this organization. A team through which someone else is an administrator cannot be deleted, cannot lose that role and cannot lose that member by another person's hand | Phase 1 |
 | **Roles** | The role editor states **what a role can do in total**, in sentences: "Can add and test storages." "Can read all contents of the project Web." **Every right of section 19 is in the editor from the first day**, as A3 asks, also those that nothing uses yet. They stand in a group of their own, under the line "No function of this release uses these rights", so that nobody reads a right as a feature. A right that the person does not have cannot be given: its box is off, with "You do not have this right yourself". Nobody can raise their own role. A role through which someone else is an administrator cannot be deleted, and the rights that make an administrator cannot be taken out of it: those boxes are off, with "Other people are administrators through this role." No built-in role below owner combines deleting with changing retention | Phase 1 |
-| **Projects** | Projects with their members, roles and service accounts. The brief's "infrastructure groups" are projects. In Phase 1 nothing but access belongs to a project, and the page says so in its empty state | Phase 1 |
+| **Projects** | Projects with their members, roles and service accounts. The brief's "infrastructure groups" are projects. In Phase 1 nothing but access belongs to a project, and the page says so in its empty state. Deleting one asks for a sign-in from the last hour and says how many accesses and keys end with it. The controls of a project follow the rights that the person has in it, not those in the organization | Phase 1 |
 | **Service accounts and API keys** | Service accounts with their roles by project. Keys: name, scopes, owner, last use, end, and "Revoke". **Making a key** is for a signed-in person with a sign-in from the last hour: a name, scopes that the maker has, and an end, which every key has. The key of a service account also needs the right to manage service accounts. The key is then [shown once](#shown-once) to the person who made it, by [A5][a5]. The dialog says: "This key can never do more than its owner. When the owner loses a right, the key loses it at the next request." A key cannot make keys, sign in, change members or roles, or add, change or test a storage, and the list of scopes does not offer these | Phase 1 |
-| **Security** | Second factor for everyone, on or off | Phase 1 |
+| **Security** | Second factor for everyone, on or off, with a sign-in from the last hour. Before it is switched on, the page says how many members have none: they stay members and open nothing here until they add one. While an administrator has none it stays off, and the page names who that is | Phase 1 |
 | **Approvers** | Its own page, not a role: the named list, for each person "May approve from …", who can act right now, and the mode with what each mode protects against. Being an owner does not make someone an approver. With it, Members gains "Freeze account", which ends the person's sessions and keys at once. A frozen approver stays on the list and still counts, and the dialog says so | [G2][g2] |
 | **Contacts** | Who gets a notice of every request, each with the date it was confirmed. The independent contact of single-owner mode is marked and cannot be removed while the mode is on. **A contact is replaced, never edited**, because a changed address is no longer confirmed: the new one is added and confirmed first, and only then exchanged for the old one. The exchange takes the waiting time, with a notice to the old contact | [G2][g2] |
 | **Unattended grants** | One row per grant: the key, the operation (release contents, restore to a new place, enroll listed machines), the exact sources, the exact destinations, uses left or rate, its end after at most 90 days, who created it, and whether that person still has the right. Every grant except one for enrollment releases contents and is created through an approval | [G2][g2], and [G6][g6] or [G3][g3] for what the grant allows |

@@ -2,16 +2,19 @@ import { covers } from "../../access/permissions";
 import { api, type Organization, type Schema } from "../../api/client";
 import { denied, usePages } from "../../api/data";
 import { Field } from "../../auth/Fields";
-import { Results, Time } from "../../storage/Status";
+import { LastActive, Results, Time } from "../../storage/Status";
 import { Change, read, reveal } from "../../ui/Change";
 import { Failure, refusalReason } from "../../ui/Feedback";
 import { Foreign } from "../../ui/Foreign";
 import { Row } from "../../ui/Records";
 import { RoleChoice, useRoles } from "./Roles";
 
-export function useMembers(org: string) {
-  return usePages(["access", org, "members"], (query, signal) =>
-    api.GET("/orgs/{org}/members", { params: { path: { org }, query }, signal }),
+export function useMembers(org: string, enabled = true) {
+  return usePages(
+    ["access", org, "members"],
+    (query, signal) => api.GET("/orgs/{org}/members", { params: { path: { org }, query }, signal }),
+    undefined,
+    enabled,
   );
 }
 
@@ -56,13 +59,7 @@ export function Members({ org, user }: { org: Organization; user: string }) {
                     <Foreign value={person.email} /> · <Foreign value={person.role.name} /> ·{" "}
                     {person.two_step ? "Two-step sign-in" : "No second step"}
                     <div>
-                      {person.last_active_at ? (
-                        <>
-                          Last active <Time at={person.last_active_at} />
-                        </>
-                      ) : (
-                        "No activity yet"
-                      )}
+                      <LastActive at={person.last_active_at} />
                     </div>
                     {otherAdmin && <p>Administrator. Only this person can give these rights up.</p>}
                     {self && onlyOwner && (

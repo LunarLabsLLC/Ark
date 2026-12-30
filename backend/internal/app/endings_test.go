@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/LunarLabsLLC/Ark/backend/internal/app"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/token"
 )
@@ -211,6 +213,89 @@ func TestEveryBeginningHasAnEnd(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestTheEarlierSessionOfABrowserEndsWithTheNextSignIn(t *testing.T) {
+	underEveryIsolation(func(t *testing.T, s *scene) {
+		for _, twoStep := range []bool{false, true} {
+			person := s.person(s.home, "viewer")
+			var codes []string
+			if twoStep {
+				codes = person.addApp()
+			}
+			v := s.visitorIn(s.home, s.route(callback), person)
+			v.connected(person, v.values["provider"])
+			earlier, tab := person.sessionID(), *person
+			is := func(when, want string) {
+				t.Helper()
+				if left := s.value(`SELECT count(*)::text FROM sessions WHERE id = $1`, earlier); left != want {
+					t.Errorf("%s: %s earlier sessions are left, want %s", when, left, want)
+				}
+			}
+			signedIn := event{Action: "session.start", Result: "done", ActorID: person.userID, TargetType: "account", TargetID: person.userID}
+			finish := func() answer { return v.call(http.MethodGet, v.leave(object{}), nil) }
+			if twoStep {
+				s.writes("the return before a second step", finish())
+				is("before the second step", "1")
+				if !tab.hasSession() {
+					t.Error("the return before a second step signs the browser out")
+				}
+				finish = func() answer {
+					return v.call(http.MethodPost, withCode, object{"method": "recovery_code", "code": codes[0]})
+				}
+			}
+			s.auditFails(func() {
+				refused(t, "a sign-in without an event", finish(), http.StatusInternalServerError, "internal_error")
+			})
+			is("after a sign-in without an event", "1")
+			s.writes("the sign-in", finish(), signedIn)
+			is("after the sign-in", "0")
+			if !v.hasSession() || tab.hasSession() {
+				t.Error("the browser does not have the new session alone")
+			}
+		}
+	})(t)
+}
+
+func TestALateSignInIsStoredWhileItsSessionEnds(t *testing.T) {
+	underEveryIsolation(func(t *testing.T, s *scene) {
+		for name, end := range map[string]func(b *browser, provider string) answer{
+			"signing out": func(b *browser, _ string) answer { return b.call(http.MethodPost, "/api/v1/auth/sign-out", nil) },
+			"ending it elsewhere": func(b *browser, _ string) answer {
+				id := b.sessionID()
+				b.signedIn()
+				return b.call(http.MethodDelete, "/api/v1/me/sessions/"+id, nil)
+			},
+			"ending the others": func(b *browser, _ string) answer {
+				b.signedIn()
+				return b.call(http.MethodDelete, "/api/v1/me/sessions", nil)
+			},
+			"a sign-in in the same browser": func(b *browser, _ string) answer { return b.signsIn() },
+			"turning its provider off": func(b *browser, provider string) answer {
+				b.run(`UPDATE sessions SET provider_id = $1 WHERE id = $2`, provider, b.sessionID())
+				return b.operator.call(http.MethodPatch, "/api/v1/admin/sign-in-providers/"+provider, object{"enabled": false})
+			},
+		} {
+			person, own, asked, id := s.person(s.home, "viewer"), s.provider(), s.provider(), unique("request")
+			session := person.sessionID()
+			got, _ := s.whileHeld(`
+				INSERT INTO sign_in_attempts (token_hash, stage, provider_id, session_id, request_id, expires_at)
+				SELECT decode(md5($1::text) || md5($1::text), 'hex'), 'provider', p.id, s.id, r.id, clock_timestamp()
+				FROM (SELECT split_part($1::text, ' ', 1)::uuid AS id) s, (SELECT split_part($1::text, ' ', 2)::uuid AS id) p, (SELECT split_part($1::text, ' ', 3) AS id) r`,
+				session+" "+asked+" "+id, func() answer { return end(person, own) }, func(pgx.Tx) {})
+			if got.StatusCode >= http.StatusBadRequest {
+				t.Errorf("%s = %d %s", name, got.StatusCode, got.body)
+			}
+			if left := s.value(`SELECT count(*)::text FROM sessions WHERE id = $1`, session); left != "0" {
+				t.Errorf("%s leaves the session", name)
+			}
+			s.sweeps()
+			want := event{Action: "session.start", Result: "refused", Reason: "expired", TargetType: "sign_in_provider", TargetID: asked}
+			if ends := s.events(id); len(ends) != 1 || ends[0] != want {
+				t.Errorf("%s ends a late sign-in with %+v, want %+v", name, ends, want)
+			}
+		}
+	})(t)
 }
 
 func TestWhatIsNotAnEvent(t *testing.T) {

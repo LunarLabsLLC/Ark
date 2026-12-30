@@ -15,15 +15,19 @@ type Holder struct {
 	ServiceAccountID string
 }
 
-func (g Grant) ReachedProjects() (everyProject bool, actorID string) {
-	return g.orgRole.Has(ProjectRead), g.actorID()
+func (g Grant) ReachesEveryProject() bool {
+	return g.orgRole.Has(ProjectRead)
+}
+
+func (g Grant) RightsWith(projectAccess Set) Set {
+	return InProject.Intersect(g.with(projectAccess).Permissions)
 }
 
 func (g Grant) In(ctx context.Context, db database.Querier, projectID string) (Grant, error) {
 	var projectAccess Set
 	err := db.QueryRow(ctx, `
 		SELECT ARRAY(SELECT DISTINCT unnest(permissions) FROM project_permissions WHERE organization_id = $1 AND project_id = $2 AND actor_id = $3)`,
-		g.OrgID, projectID, g.actorID()).Scan(&projectAccess)
+		g.OrgID, projectID, g.ActorID()).Scan(&projectAccess)
 	return g.with(projectAccess), fault.Wrap("read project access", err)
 }
 
@@ -34,7 +38,7 @@ func (g Grant) RequireAccessOf(ctx context.Context, db database.Querier, holder 
 		FROM project_access a JOIN roles r ON r.id = a.role_id
 		WHERE a.organization_id = $1 AND (a.team_id = nullif($2, '')::uuid OR a.user_id = nullif($3, '')::uuid OR a.service_account_id = nullif($4, '')::uuid
 			OR a.team_id IN (SELECT t.team_id FROM team_members t WHERE t.organization_id = $1 AND t.user_id = nullif($3, '')::uuid))`,
-		g.OrgID, holder.TeamID, holder.UserID, holder.ServiceAccountID, g.actorID())
+		g.OrgID, holder.TeamID, holder.UserID, holder.ServiceAccountID, g.ActorID())
 	if err != nil {
 		return fault.Wrap("read project access", err)
 	}

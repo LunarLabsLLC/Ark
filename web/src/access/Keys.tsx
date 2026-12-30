@@ -123,14 +123,18 @@ function KeyFields({ org, allowed }: { org: Organization; allowed: Schema["Permi
   );
 }
 
-export function Keys({ org, user }: { org: Organization; user?: string }) {
-  const canRead = org.permissions.includes("api_key:read");
-  const keys = usePages(
+export function useKeys(org: Organization) {
+  return usePages(
     ["access", org.id, "keys"],
     (query, signal) => api.GET("/orgs/{org}/api-keys", { params: { path: { org: org.id }, query }, signal }),
     undefined,
-    canRead,
+    org.permissions.includes("api_key:read"),
   );
+}
+
+export function Keys({ org, user }: { org: Organization; user?: string }) {
+  const canRead = org.permissions.includes("api_key:read");
+  const keys = useKeys(org);
   const rows = keys.rows.filter(({ owner }) =>
     user ? owner.type === "user" && owner.id === user : owner.type === "service_account",
   );

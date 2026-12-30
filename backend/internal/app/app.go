@@ -149,7 +149,7 @@ func Build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network e
 			return err
 		},
 		Web: webapp.Handler(files), Pool: pool, Accounts: accounts, Organizations: tenancy.New(pool), Storages: storages.New(pool, vault, tests),
-		System: instance.System{Version: version, PublicURL: options.PublicURL},
+		System: instance.System{Version: version, PublicURL: options.PublicURL, SecretKeySource: config.SecretKeySource},
 	}), options)
 	if err != nil {
 		return nil, err

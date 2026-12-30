@@ -199,6 +199,136 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       await expect(button(page, "Rename organization")).toHaveCount(0);
     });
 
+    test("project rights control editing, grants and confirmed deletion after sign-in", async ({ page, ark }) => {
+      const { visit, section, click, submit, check, wait, signIn } = ui;
+      const org = page.url().split("/").at(-2);
+      const path = `/orgs/${org}`;
+      await post(page, `${path}/roles`, {
+        name: "Project lead",
+        description: "",
+        permissions: ["org:read", "project:read", "project:grant", "project:update", "project:delete"],
+      });
+      const project = await post(page, `${path}/projects`, { slug: "web", name: "Web", description: "" });
+      await post(page, `${path}/projects`, { slug: "mail", name: "Mail", description: "" });
+      await post(page, `${path}/api-keys`, {
+        name: "Web inventory",
+        project_id: project.id,
+        scopes: ["project:read"],
+        expires_at: new Date(Date.now() + 86400000).toISOString(),
+      });
+      ark.sql(`INSERT INTO project_access (organization_id, project_id, user_id, role_id)
+        SELECT p.organization_id, p.id, u.id, r.id FROM projects p CROSS JOIN users u CROSS JOIN roles r
+        WHERE p.slug = 'web' AND r.name = 'Project lead';
+        UPDATE memberships SET role_id = (SELECT id FROM roles WHERE key = 'operator');
+        INSERT INTO users (name, email) VALUES ('Morgan Lee', 'morgan@example.test');
+        INSERT INTO memberships (organization_id, user_id, role_id)
+        SELECT o.id, u.id, r.id FROM users u CROSS JOIN organizations o CROSS JOIN roles r
+        WHERE r.key = 'owner' AND u.name = 'Morgan Lee'`);
+      await visit("Settings");
+      await section("Projects");
+      const mail = page.locator(".team").filter({ hasText: "Mail" });
+      await expect(mail).toBeVisible();
+      await expect(mail.getByRole("button")).toHaveCount(0);
+      await expect(button(page, "Edit project")).toBeVisible();
+      await click("View access");
+      await expect(button(page, "Change role")).toBeVisible();
+      await check("project-rights");
+      await click("Delete project");
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toContainText("All access to this project ends");
+      await expect(dialog).toContainText("API keys limited to it stop working");
+      await expect(dialog).toContainText("Project role assignments · 1");
+      await expect(dialog).toContainText("Active project keys · 1");
+      await check("project-delete");
+      await submit("Cancel");
+      ark.sql("UPDATE sessions SET authenticated_at = now() - interval '61 minutes'");
+      await click("Delete project");
+      await submit("Delete project");
+      await wait("Sign in again");
+      await signIn();
+      await expect(dialog).toHaveCount(1);
+      await expect(dialog).toContainText("Review the form");
+      await submit("Delete project");
+      await expect(page.locator(".team")).toHaveCount(1);
+      await expect(mail).toBeVisible();
+      await page.reload();
+      await expect(page.locator(".team")).toHaveCount(1);
+    });
+
+    test("two-step policy checks administrators, requires sign-in and links back to security", async ({
+      page,
+      ark,
+    }) => {
+      const { visit, section, check, click, submit, wait, field } = ui;
+      const base = page.url().replace(/overview$/, "");
+      const toggle = page.getByRole("switch", { name: "Require two-step sign-in" });
+      const setup = page.getByRole("link", { name: "Add a second step" });
+      await visit("Settings");
+      await section("Security");
+      await expect(toggle).toBeDisabled();
+      await expect(page.getByText(/Every administrator/)).toBeVisible();
+      await check("security-blocked");
+      await setup.click();
+      await wait("Sign-in methods");
+      await virtualAuthenticator(page);
+      await click("Add passkey");
+      await field("Passkey name").fill("Laptop");
+      await submit("Continue");
+      await wait("Recovery codes");
+      await submit("I have stored it");
+      await expect(button(page, "Remove passkey")).toBeVisible();
+      ark.sql(`INSERT INTO users (name, email) VALUES ('Morgan Lee', 'morgan@example.test');
+        INSERT INTO memberships (organization_id, user_id, role_id)
+        SELECT o.id, u.id, r.id FROM users u CROSS JOIN organizations o CROSS JOIN roles r
+        WHERE r.key = 'viewer' AND u.name = 'Morgan Lee'`);
+      await page.goto(`${base}settings/security`);
+      await expect(toggle).toBeEnabled();
+      await toggle.press("Space");
+      await expect(page.getByRole("dialog")).toContainText("1 member has no second step");
+      await check("security-require");
+      ark.sql(`UPDATE memberships SET role_id = (SELECT id FROM roles WHERE key = 'admin')
+        WHERE user_id = (SELECT id FROM users WHERE name = 'Morgan Lee')`);
+      await submit("Require two-step sign-in");
+      await expect(page.getByRole("alert")).toContainText("Every administrator");
+      await submit("Cancel");
+      await expect(toggle).toBeDisabled();
+      await expect(page.locator(".access-row").filter({ hasText: "Morgan Lee" })).toContainText("Administrator");
+      ark.sql(`UPDATE memberships SET role_id = (SELECT id FROM roles WHERE key = 'viewer')
+        WHERE user_id = (SELECT id FROM users WHERE name = 'Morgan Lee');
+        UPDATE sessions SET authenticated_at = now() - interval '61 minutes'`);
+      await click("Refresh");
+      await expect(toggle).toBeEnabled();
+      await toggle.press("Space");
+      await submit("Require two-step sign-in");
+      await wait("Sign in again");
+      await click("Use a passkey");
+      await expect(page.getByRole("dialog")).toHaveCount(1);
+      await expect(page.getByRole("dialog")).toContainText("Review the form");
+      await submit("Require two-step sign-in");
+      await expect(toggle).toBeChecked();
+      await check("security-required");
+      await page.getByText("Require two-step sign-in", { exact: true }).click();
+      await submit("Stop requiring");
+      await expect(toggle).not.toBeChecked();
+      await toggle.press("Space");
+      await submit("Require two-step sign-in");
+      await expect(toggle).toBeChecked();
+      await visit("Account settings");
+      await click("Remove passkey");
+      await expect(page.getByRole("dialog")).toContainText("last second step");
+      await check("last-passkey");
+      await submit("Remove passkey");
+      await expect(button(page, "Remove passkey")).toHaveCount(0);
+      await page.goto(`${base}storages/new`);
+      await expect(page.getByText(/This organization requires two-step sign-in/)).toBeVisible();
+      await expect(page.getByRole("link", { name: "Storage", exact: true })).toHaveCount(0);
+      await check("security-locked");
+      await setup.click();
+      await wait("Sign-in methods");
+      await expect(button(page, "Set up app")).toBeVisible();
+      await check("security-enroll");
+    });
+
     test("an invitation opens without persisting its token and grants only the selected role", async ({
       page,
       ark,
@@ -234,6 +364,10 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       await expect(page.getByRole("link", { name: "Organizations" })).toHaveCount(0);
       await expect(page.locator("option[value=organizations]")).toHaveCount(0);
       await check("read-only");
+      await section("Security");
+      await wait("Two-step sign-in optional");
+      await expect(page.getByRole("switch")).toHaveCount(0);
+      await section("Members");
       ark.sql(
         "UPDATE memberships SET role_id = (SELECT id FROM roles WHERE name = 'Team creator') WHERE user_id = (SELECT id FROM users WHERE name = 'Taylor')",
       );
@@ -400,6 +534,7 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       await section("Roles");
       await click("Create role");
       await field("Name").fill("Audit reader");
+      await expect(page.getByRole("checkbox", { name: "Delete projects" })).toBeEnabled();
       await check("role-editor");
       await page.getByText("Read audit events", { exact: true }).last().click();
       await submit("Create role");
@@ -437,7 +572,7 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       await expect(page.getByText("Audit reader", { exact: true })).toHaveCount(0);
     });
 
-    test("instance organizations, users, system, audit and provider lifecycle", async ({ page }) => {
+    test("instance organizations, users, system, audit and provider lifecycle", async ({ page, ark }) => {
       const { visit, section, check, click, field, submit, erased } = ui;
       await visit("Administration");
       await section("Organizations");
@@ -448,9 +583,23 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       await check("organizations");
       await section("Users");
       await expect(page.getByText("Instance administrator")).toBeVisible();
+      await expect(page.locator(".access-row")).toContainText("Organizations (2) · Northwind, Southwind");
+      await expect(page.locator(".access-row")).toContainText("Password · No second step");
+      await expect(page.locator(".access-row")).toContainText("Last active");
       await check("users");
+      ark.sql(`INSERT INTO users (name, email) VALUES ('Morgan Lee', 'morgan@example.test');
+        INSERT INTO organizations (slug, name) SELECT 'team-' || i, 'Team ' || i FROM generate_series(1, 101) i;
+        INSERT INTO memberships (organization_id, user_id, role_id)
+        SELECT o.id, u.id, r.id FROM users u CROSS JOIN organizations o CROSS JOIN roles r
+        WHERE r.key = 'owner' AND u.name = 'Morgan Lee' AND o.slug LIKE 'team-%'`);
+      await click("Refresh");
+      const morgan = page.locator(".access-row").filter({ hasText: "Morgan Lee" });
+      await expect(morgan).toContainText("No session activity");
+      await morgan.getByText("101 organizations").click();
+      await expect(morgan).toContainText("+1 more");
       await section("System");
       await expect(page.getByText("Database", { exact: true })).toBeVisible();
+      await expect(page.locator(".access-row").filter({ hasText: "Secret key source" })).toContainText("File");
       await check("system");
       await section("Sign-in providers");
       await click("Add provider");
@@ -462,6 +611,7 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       await field("Client secret").fill(secret);
       await submit("Add provider");
       await expect(page.getByText("Disabled", { exact: true })).toBeVisible();
+      await expect(page.getByText("Registration by invitation only")).toBeVisible();
       await erased(secret);
       await check("providers");
       await click("Edit provider");
@@ -576,10 +726,16 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       ark,
     }) => {
       const { visit, check, click, field, wait, submit, password, signIn, issued, erased, key } = ui;
-      ark.sql(`INSERT INTO sessions (token_hash, user_id, authenticated_at, expires_at)
-        SELECT decode(repeat('aa', 32), 'hex'), id, now(), now() + interval '1 day' FROM users`);
+      ark.sql(`INSERT INTO sessions (token_hash, user_id, authenticated_at, expires_at, browser)
+        SELECT decode(repeat('aa', 32), 'hex'), id, now(), now() + interval '1 day',
+          '<em>Browser</em>' || chr(8238) || repeat('x', 220) FROM users`);
       await visit("Account settings");
       await expect(button(page, "Sign out everywhere else")).toBeVisible();
+      const browser = page.locator(".session-browser").filter({ hasText: "<em>Browser</em>[U+202E]" });
+      await expect(browser).toBeVisible();
+      await expect(browser.locator("em")).toHaveCount(0);
+      await expect(browser).toHaveCSS("text-overflow", "ellipsis");
+      expect(await browser.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
       await check("account-settings");
       await click("Sign out everywhere else");
       await submit("Sign out everywhere else");
@@ -655,10 +811,15 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       await field("Passkey name").fill("Office");
       await submit("Save name");
       await expect(page.locator(".access-row").getByText("Office", { exact: true })).toBeVisible();
+      ark.sql("UPDATE organizations SET two_step_required = true");
+      await page.reload();
       await click("Remove passkey");
+      await expect(page.getByRole("dialog")).not.toContainText("last second step");
       await submit("Remove passkey");
       await expect(button(page, "Remove passkey")).toHaveCount(0);
       await click("Remove app");
+      await expect(page.getByRole("dialog")).toContainText("last second step");
+      await check("last-app");
       await submit("Remove app");
       await expect(button(page, "Set up app")).toBeVisible();
       await page.reload();

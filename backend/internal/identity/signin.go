@@ -6,8 +6,6 @@ import (
 	"net/http"
 	"slices"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -47,6 +45,7 @@ type arrival struct {
 	providerName    string
 	connects        *link
 	replaces        secret.Secret
+	replacesID      *string
 	invitation      []byte
 	authenticatedAt *time.Time
 	start           *limits.Guess
@@ -142,7 +141,7 @@ func (s *Service) arrive(ctx context.Context, tx pgx.Tx, a account.Account, by a
 	if by.authenticatedAt != nil {
 		proved = *by.authenticatedAt
 	}
-	session, err := sessions.Begin(ctx, tx, sessions.Start{UserID: a.ID, ProviderID: by.providerID, AuthenticatedAt: proved, Replaces: by.replaces})
+	session, err := sessions.Begin(ctx, tx, sessions.Start{UserID: a.ID, ProviderID: by.providerID, AuthenticatedAt: proved, Replaces: by.replaces, ReplacesID: by.replacesID})
 	if err != nil {
 		return SignIn{}, err
 	}
@@ -200,11 +199,4 @@ func recordRefusal(ctx context.Context, db database.Querier, action string, a ac
 		target.ID = nil
 	}
 	return audit.Record(ctx, db, audit.Entry{Action: action, Refused: refusal.Code, Target: target})
-}
-
-func printed(r rune) rune {
-	if unicode.IsControl(r) || r == utf8.RuneError {
-		return -1
-	}
-	return r
 }

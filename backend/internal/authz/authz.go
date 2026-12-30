@@ -39,7 +39,7 @@ func (g Grant) with(projectAccess Set) Grant {
 	return g
 }
 
-func (g Grant) actorID() string {
+func (g Grant) ActorID() string {
 	return Principal{UserID: g.UserID, ServiceAccountID: g.ServiceAccountID}.ActorID()
 }
 
@@ -69,7 +69,7 @@ func Authorize(ctx context.Context, db database.Querier, p Principal, target Tar
 	if p.ActorID() == "" || target.Org == "" || len(anyOf) == 0 {
 		return Grant{}, Unauthenticated()
 	}
-	grant, projectAccess, err := resolve(ctx, db, p, target)
+	grant, projectAccess, shutOut, err := resolve(ctx, db, p, target)
 	if err != nil {
 		return Grant{}, err
 	}
@@ -78,6 +78,12 @@ func Authorize(ctx context.Context, db database.Querier, p Principal, target Tar
 			return Grant{}, notFound(target)
 		}
 		grant.keyLimit = key.Scopes.Intersect(Scopes)
+	}
+	if shutOut {
+		return Grant{OrgID: grant.OrgID}, problem.Forbidden("two_step_required", "This organization requires two-step sign-in. Add a passkey or an authenticator app to your account to open it.")
+	}
+	if target.Project != "" && grant.ProjectID == "" {
+		return Grant{}, notFound(target)
 	}
 	if target.AnyProject {
 		grant = grant.with(nil)
@@ -93,33 +99,28 @@ func Authorize(ctx context.Context, db database.Querier, p Principal, target Tar
 	return grant, grant.Require(anyOf...)
 }
 
-func resolve(ctx context.Context, db database.Querier, p Principal, target Target) (grant Grant, projectAccess Set, err error) {
+func resolve(ctx context.Context, db database.Querier, p Principal, target Target) (grant Grant, projectAccess Set, shutOut bool, err error) {
 	orgID, orgSlug := reference(target.Org)
 	projectID, projectSlug := reference(target.Project)
 	grant.UserID, grant.ServiceAccountID = p.UserID, p.ServiceAccountID
 	err = db.QueryRow(ctx, `
 		SELECT o.id::text, coalesce(p.id::text, ''), r.permissions,
-			ARRAY(SELECT DISTINCT unnest(a.permissions) FROM project_permissions a WHERE a.organization_id = o.id AND a.actor_id = m.actor_id AND a.project_id = p.id)
+			ARRAY(SELECT DISTINCT unnest(a.permissions) FROM project_permissions a WHERE a.organization_id = o.id AND a.actor_id = m.actor_id AND a.project_id = p.id),
+			o.two_step_required AND m.person AND NOT uses_two_step(m.actor_id)
 		FROM (
-			SELECT organization_id, role_id, user_id AS actor_id FROM memberships WHERE user_id = nullif($1, '')::uuid
+			SELECT organization_id, role_id, user_id AS actor_id, true AS person FROM memberships WHERE user_id = nullif($1, '')::uuid
 			UNION ALL
-			SELECT organization_id, role_id, id FROM service_accounts WHERE id = nullif($2, '')::uuid AND disabled_at IS NULL
+			SELECT organization_id, role_id, id, false FROM service_accounts WHERE id = nullif($2, '')::uuid AND disabled_at IS NULL
 		) m
 		JOIN organizations o ON o.id = m.organization_id
 		JOIN roles r ON r.id = m.role_id AND (r.organization_id IS NULL OR r.organization_id = o.id)
 		LEFT JOIN projects p ON p.organization_id = o.id AND (p.id = $5 OR p.slug = $6)
 		WHERE o.id = $3 OR o.slug = $4`,
-		p.UserID, p.ServiceAccountID, orgID, orgSlug, projectID, projectSlug).Scan(&grant.OrgID, &grant.ProjectID, &grant.orgRole, &projectAccess)
+		p.UserID, p.ServiceAccountID, orgID, orgSlug, projectID, projectSlug).Scan(&grant.OrgID, &grant.ProjectID, &grant.orgRole, &projectAccess, &shutOut)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Grant{}, nil, notFound(target)
+		return Grant{}, nil, false, notFound(target)
 	}
-	if err != nil {
-		return Grant{}, nil, fault.Wrap("resolve access", err)
-	}
-	if target.Project != "" && grant.ProjectID == "" {
-		return Grant{}, nil, notFound(target)
-	}
-	return grant, projectAccess, nil
+	return grant, projectAccess, shutOut, fault.Wrap("resolve access", err)
 }
 
 func reference(ref string) (id pgtype.UUID, slug pgtype.Text) {

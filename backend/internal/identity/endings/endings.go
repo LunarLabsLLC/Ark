@@ -80,9 +80,17 @@ func Attempts(ctx context.Context, tx pgx.Tx, reason, which string, args ...any)
 }
 
 func Sessions(ctx context.Context, tx pgx.Tx, which string, args ...any) (ended int64, err error) {
-	if err := Attempts(ctx, tx, "", `session_id IN (SELECT id FROM sessions WHERE `+which+`)`, args...); err != nil {
+	rows, err := tx.Query(ctx, `SELECT id::text FROM sessions WHERE `+which+` ORDER BY id FOR UPDATE`, args...)
+	if err != nil {
+		return 0, fault.Wrap("lock the sessions", err)
+	}
+	held, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, fault.Wrap("lock the sessions", err)
+	}
+	if err := Attempts(ctx, tx, "", `session_id = ANY ($1::uuid[])`, held); err != nil {
 		return 0, err
 	}
-	deleted, err := tx.Exec(ctx, `DELETE FROM sessions WHERE `+which, args...)
+	deleted, err := tx.Exec(ctx, `DELETE FROM sessions WHERE id = ANY ($1::uuid[])`, held)
 	return deleted.RowsAffected(), fault.Wrap("end sessions", err)
 }

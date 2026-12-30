@@ -32,6 +32,7 @@ const (
 	maxProviders    = 20
 	maxClientID     = 255
 	maxClientSecret = 1024
+	byInvitation    = "invitation"
 )
 
 type Provider struct {
@@ -41,6 +42,7 @@ type Provider struct {
 	ClientID     string    `json:"client_id"`
 	Enabled      bool      `json:"enabled"`
 	RedirectURL  string    `json:"redirect_url"`
+	Registration string    `json:"registration"`
 	Accounts     int       `json:"account_count"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
@@ -95,7 +97,7 @@ const selectProviders = `
 func (s *Store) scan(row pgx.CollectableRow) (Provider, error) {
 	var p Provider
 	err := row.Scan(&p.ID, &p.Name, &p.Issuer, &p.ClientID, &p.Enabled, &p.Accounts, &p.CreatedAt, &p.UpdatedAt, &p.sealedSecret)
-	p.RedirectURL = s.publicURL + "/api/v1/auth/providers/" + p.ID + "/callback"
+	p.Registration, p.RedirectURL = byInvitation, s.publicURL+"/api/v1/auth/providers/"+p.ID+"/callback"
 	return p, err
 }
 

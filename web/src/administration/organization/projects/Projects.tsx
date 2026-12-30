@@ -1,14 +1,45 @@
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Button } from "react-aria-components";
+import { useKeys } from "../../../access/Keys";
 import type { useProjects } from "../../../access/projects";
 import { api, type Organization, type Schema } from "../../../api/client";
+import type { usePages } from "../../../api/data";
 import { Field } from "../../../auth/Fields";
 import { Results } from "../../../storage/Status";
 import { ReturnDraft, usePageState } from "../../../auth/resume";
 import { Change, read } from "../../../ui/Change";
 import { Foreign } from "../../../ui/Foreign";
 import { LabelFields, Row } from "../../../ui/Records";
-import { ProjectAccess } from "./ProjectAccess";
+import { ProjectAccess, useProjectAccess } from "./ProjectAccess";
+
+function useTotal<T>(query: ReturnType<typeof usePages<T>>, include?: (row: T) => boolean) {
+  const { isEnabled, hasNextPage, isFetching, error, fetchNextPage, rows } = query;
+  useEffect(() => {
+    if (isEnabled && hasNextPage && !isFetching && !error) void fetchNextPage();
+  }, [isEnabled, hasNextPage, isFetching, error, fetchNextPage]);
+  if (!isEnabled || error) return "Count unavailable";
+  if (query.isPending || hasNextPage || isFetching) return "Counting…";
+  return include ? rows.filter(include).length : rows.length;
+}
+
+function DeletionImpact({ org, project }: { org: Organization; project: Schema["Project"] }) {
+  const access = useTotal(useProjectAccess(org.id, project));
+  const keys = useTotal(
+    useKeys(org),
+    (key) => key.project_id === project.id && !key.revoked_at && Date.parse(key.expires_at) > Date.now(),
+  );
+  return (
+    <>
+      <p>
+        All access to this project ends immediately. API keys limited to it stop working. You cannot undo this.
+      </p>
+      <div aria-live="polite">
+        <div>Project role assignments · {access}</div>
+        <div>Active project keys · {keys}</div>
+      </div>
+    </>
+  );
+}
 
 function Editor({ org, item }: { org: string; item?: Schema["Project"] }) {
   return (
@@ -50,7 +81,6 @@ function Editor({ org, item }: { org: string; item?: Schema["Project"] }) {
 export function Projects({ org, projects }: { org: Organization; projects: ReturnType<typeof useProjects> }) {
   const [selected, select] = useState(useContext(ReturnDraft)?.selected ?? "");
   usePageState({ selected });
-  const grant = org.permissions.includes("project:grant");
   return (
     <>
       <div className="storage-row list-tools">
@@ -85,7 +115,7 @@ export function Projects({ org, projects }: { org: Organization; projects: Retur
                   </>
                 }
               >
-                {grant && (
+                {item.permissions.includes("project:grant") && (
                   <Button
                     className="secondary"
                     aria-expanded={selected === item.id}
@@ -94,9 +124,31 @@ export function Projects({ org, projects }: { org: Organization; projects: Retur
                     {selected === item.id ? "Hide access" : "View access"}
                   </Button>
                 )}
-                {org.permissions.includes("project:update") && <Editor org={org.id} item={item} />}
+                {item.permissions.includes("project:update") && <Editor org={org.id} item={item} />}
+                {item.permissions.includes("project:delete") && (
+                  <Change
+                    target={item.id}
+                    label="Delete project"
+                    danger
+                    title={
+                      <>
+                        Delete <Foreign value={item.name} />?
+                      </>
+                    }
+                    save={(_, headers) =>
+                      api.DELETE("/orgs/{org}/projects/{project}", {
+                        params: { path: { org: org.id, project: item.id } },
+                        headers,
+                      })
+                    }
+                  >
+                    <DeletionImpact org={org} project={item} />
+                  </Change>
+                )}
               </Row>
-              {grant && selected === item.id && <ProjectAccess org={org} project={item} />}
+              {selected === item.id && item.permissions.includes("project:grant") && (
+                <ProjectAccess org={org} project={item} />
+              )}
             </div>
           ))
         }

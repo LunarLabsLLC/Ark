@@ -212,13 +212,8 @@ func (r returning) signIn(ctx context.Context) (Return, error) {
 		if used.RowsAffected() == 0 {
 			return errDisconnected
 		}
-		if r.sessionID != nil {
-			if _, err := endings.Sessions(ctx, tx, `id = $1`, r.sessionID); err != nil {
-				return err
-			}
-		}
 		in, err = r.Service.signIn(ctx, tx, userID, arrival{
-			method: methodProvider, providerID: r.providerID, providerName: *r.providerName, authenticatedAt: &r.identity.AuthenticatedAt, start: a.start,
+			method: methodProvider, providerID: r.providerID, providerName: *r.providerName, replacesID: r.sessionID, authenticatedAt: &r.identity.AuthenticatedAt, start: a.start,
 		})
 		if err != nil {
 			return err

@@ -40,7 +40,7 @@ var Rights = map[string]string{
 	"pbs_statement":         readOnly,
 	"project_access":        changing,
 	"project_permissions":   readOnly,
-	"projects":              keeping,
+	"projects":              changing,
 	"provider_addresses":    readOnly,
 	"recovery_codes":        changing,
 	"roles":                 changing,

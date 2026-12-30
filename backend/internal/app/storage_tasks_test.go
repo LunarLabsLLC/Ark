@@ -41,7 +41,10 @@ func TestA1Storages(t *testing.T) {
 				p.run(`UPDATE memberships SET role_id = $2 WHERE user_id = $1`, p.owner.userID, p.roleID("operator"))
 			}, "permission_denied", "stopped"},
 			"the end of the membership": {func(p place) { p.run(`DELETE FROM memberships WHERE user_id = $1`, p.owner.userID) }, "not_found", "stopped"},
-			"the end of the session":    {func(p place) { p.run(`DELETE FROM sessions WHERE user_id = $1`, p.owner.userID) }, "unauthenticated", "stopped"},
+			"a requirement they do not meet": {func(p place) {
+				p.run(`UPDATE organizations SET two_step_required = true WHERE id = $1`, p.org.id)
+			}, "two_step_required", "stopped"},
+			"the end of the session": {func(p place) { p.run(`DELETE FROM sessions WHERE user_id = $1`, p.owner.userID) }, "unauthenticated", "stopped"},
 		} {
 			var held []place
 			for range probe.AtOnce {
@@ -66,6 +69,7 @@ func TestA1Storages(t *testing.T) {
 			close(free)
 			s.tested()
 			s.store.Before(nil)
+			s.run(`UPDATE organizations SET two_step_required = false`)
 			for _, p := range held {
 				told(t, name+": a test before it", p.now(), "tested", "passed", "")
 			}

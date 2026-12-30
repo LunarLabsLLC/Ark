@@ -28,9 +28,11 @@ func (s *Service) EndExpired(ctx context.Context) error {
 			WHERE a.expires_at <= now() OR s.expires_at <= now() FOR UPDATE OF a SKIP LOCKED)`); err != nil {
 			return err
 		}
+		if _, err := endings.Sessions(ctx, tx, `id IN (
+			SELECT id FROM sessions s WHERE expires_at <= now() AND NOT EXISTS (SELECT 1 FROM sign_in_attempts a WHERE a.session_id = s.id) FOR UPDATE SKIP LOCKED)`); err != nil {
+			return err
+		}
 		for _, statement := range []string{
-			`DELETE FROM sessions WHERE id IN (
-				SELECT id FROM sessions s WHERE expires_at <= now() AND NOT EXISTS (SELECT 1 FROM sign_in_attempts a WHERE a.session_id = s.id) FOR UPDATE SKIP LOCKED)`,
 			`DELETE FROM sign_in_method_setups WHERE (session_id, method) IN (
 				SELECT session_id, method FROM sign_in_method_setups WHERE expires_at <= now() FOR UPDATE SKIP LOCKED)`,
 			`DELETE FROM sign_in_guesses WHERE key_hash IN (SELECT key_hash FROM sign_in_guesses WHERE ends_at <= now() FOR UPDATE SKIP LOCKED)`,

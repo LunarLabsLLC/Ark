@@ -47,7 +47,7 @@ func (rt *Router) guard(route Route, w http.ResponseWriter, r *http.Request) err
 	rq := &transport.Request{Request: declaredInput(route, r), W: w, Session: cookie(r, transport.SessionCookie), Attempt: cookie(r, transport.AttemptCookie)}
 	key, sent := strings.CutPrefix(rq.Header.Get("Authorization"), "Bearer ")
 	origin, proof := rq.Header.Get("Origin"), rq.Header.Get("X-Csrf-Token")
-	for _, name := range []string{"Authorization", "Cookie", "Origin", "X-Csrf-Token"} {
+	for _, name := range []string{"Authorization", "Cookie", "Origin", "User-Agent", "X-Csrf-Token"} {
 		rq.Header.Del(name)
 	}
 	if route.Access >= SignedIn {

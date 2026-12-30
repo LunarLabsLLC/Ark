@@ -16,6 +16,7 @@ const projectRights = new Set<Schema["Permission"]>([
   "project:read",
   "project:update",
   "project:grant",
+  "project:delete",
   "backup:read",
   "backup:create",
   "contents:release",
@@ -79,18 +80,26 @@ function HolderChoice({ org, existing }: { org: string; existing: Schema["Projec
   );
 }
 
+export function useProjectAccess(org: string, project: Schema["Project"]) {
+  const path = { org, project: project.id };
+  return usePages(
+    ["access", org, "projects", project.id],
+    (query, signal) => api.GET("/orgs/{org}/projects/{project}/access", { params: { path, query }, signal }),
+    undefined,
+    project.permissions.includes("project:grant"),
+  );
+}
+
 export function ProjectAccess({ org, project }: { org: Organization; project: Schema["Project"] }) {
   const path = { org: org.id, project: project.id };
-  const access = usePages(["access", org.id, "projects", project.id], (query, signal) =>
-    api.GET("/orgs/{org}/projects/{project}/access", { params: { path, query }, signal }),
-  );
+  const access = useProjectAccess(org.id, project);
   const readMembers = org.permissions.includes("member:read");
   const roles = useRoles(org.id, readMembers);
   const options = denied(roles.error)
     ? undefined
     : roles.data?.filter((role) => {
         const rights = role.permissions.filter((p) => projectRights.has(p));
-        return role.key !== "owner" && rights.length && rights.every((p) => org.permissions.includes(p));
+        return role.key !== "owner" && rights.length && rights.every((p) => project.permissions.includes(p));
       });
 
   function editor(entry?: Schema["ProjectAccess"]) {

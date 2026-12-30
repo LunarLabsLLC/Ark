@@ -159,6 +159,7 @@ GET /api/v1/admin/audit-events 200 404 401
 
 GET /api/v1/orgs/{org} 200 200 200 200 200 200 404 404 401
 PATCH /api/v1/orgs/{org} 200 200 403 403 403 403 404 404 401
+PUT /api/v1/orgs/{org}/two-step 200 200 403 403 403 403 404 404 401
 DELETE /api/v1/orgs/{org}/membership 204 204 204 204 204 204 404 404 401
 GET /api/v1/orgs/{org}/audit-events 200 200 403 403 403 403 404 404 401
 GET /api/v1/orgs/{org}/roles 200 200 200 200 403 403 404 404 401
@@ -182,6 +183,7 @@ GET /api/v1/orgs/{org}/projects 200 200 200 200 200 200 404 404 401
 POST /api/v1/orgs/{org}/projects 201 201 403 403 403 403 404 404 401
 GET /api/v1/orgs/{org}/projects/{project} 200 200 200 200 404 200 404 404 401
 PATCH /api/v1/orgs/{org}/projects/{project} 200 200 403 403 404 200 404 404 401
+DELETE /api/v1/orgs/{org}/projects/{project} 204 204 403 403 404 204 404 404 401
 GET /api/v1/orgs/{org}/projects/{project}/access 200 200 403 403 404 200 404 404 401
 PUT /api/v1/orgs/{org}/projects/{project}/access 200 200 403 403 404 200 404 404 401
 DELETE /api/v1/orgs/{org}/projects/{project}/access/{access} 204 204 403 403 404 204 404 404 401
@@ -501,7 +503,7 @@ func TestA3(t *testing.T) {
 		org := "/api/v1/orgs/" + s.home.slug
 		held := []authz.Permission{
 			authz.OrgRead, authz.MemberRead, authz.MemberManage, authz.RoleManage, authz.TeamManage, authz.ServiceAccountManage, authz.APIKeyCreate,
-			authz.ProjectRead, authz.ProjectGrant,
+			authz.ProjectRead, authz.ProjectGrant, authz.ProjectDelete,
 		}
 		more := append(slices.Clone(held), authz.ContentsRelease)
 		own, stronger := s.role(s.home, held...), s.role(s.home, more...)
@@ -526,7 +528,7 @@ func TestA3(t *testing.T) {
 		before := s.rights(person.userID)
 		for name, try := range map[string]struct {
 			method, path string
-			body         object
+			body         any
 		}{
 			"own role":                          {"PATCH", "/members/" + person.userID, object{"role_id": s.roleID(authz.RoleOwner)}},
 			"own role with one more right":      {"PATCH", "/members/" + person.userID, object{"role_id": stronger}},
@@ -538,6 +540,7 @@ func TestA3(t *testing.T) {
 			"more rights for a team":            {"PUT", "/projects/one/access", access("team", empty, stronger)},
 			"more rights for themselves":        {"PUT", "/projects/one/access", access("member", person.userID, stronger)},
 			"more rights for a service account": {"PUT", "/projects/one/access", access("service_account", weak, stronger)},
+			"a project with a stronger team":    {"DELETE", "/projects/one", nil},
 			"invitation":                        {"POST", "/invitations", object{"email": "second@example.com", "role_id": stronger}},
 			"new service account":               {"POST", "/service-accounts", account(stronger)},
 			"other service account":             {"PUT", "/service-accounts/" + weak, account(stronger)},
@@ -681,6 +684,9 @@ func TestA3(t *testing.T) {
 				{"PUT", "/projects/" + name + "/access", "/projects/{project}/access", access("team", team, weaker), 403, "administrator_stays"},
 				{"DELETE", "/projects/" + name + "/access/" + ofMember, "/projects/{project}/access/{access}", nil, 403, "administrator_stays"},
 				{"DELETE", "/projects/" + name + "/access/" + ofTeam, "/projects/{project}/access/{access}", nil, 403, "administrator_stays"},
+				{"PATCH", "/projects/" + name, "/projects/{project}", object{"name": "Renamed", "description": ""}, 200, ""},
+				{"DELETE", "/projects/" + name, "/projects/{project}", nil, 403, "administrator_stays"},
+				{"PUT", "/two-step", "/two-step", object{"required": true}, 409, "administrator_without_two_step"},
 			}
 			covered := map[string]bool{}
 			before := s.rights(another.userID)
@@ -726,7 +732,7 @@ func TestA3(t *testing.T) {
 			refused(t, "what was allowed before the member was an administrator", owner.call(http.MethodPatch, org+"/members/"+member.userID, object{"role_id": viewer}), http.StatusForbidden, "administrator_stays")
 			for _, route := range s.app.API.Routes() {
 				takes := slices.Contains([]string{http.MethodPut, http.MethodPatch, http.MethodDelete}, route.Method)
-				about := slices.ContainsFunc([]string{"{member}", "{role}", "{team}", "/access"}, func(part string) bool { return strings.Contains(route.Path, part) })
+				about := slices.ContainsFunc([]string{"{member}", "{role}", "{team}", "{project}", "/two-step"}, func(part string) bool { return strings.Contains(route.Path, part) })
 				if route.Access == router.Member && takes && about && !covered[route.Pattern()] {
 					t.Errorf("nobody tried %s against another administrator", route.Pattern())
 				}
@@ -780,6 +786,23 @@ func TestA3(t *testing.T) {
 		refused(t, "the last owner steps down", last.call(http.MethodPatch, "/api/v1/orgs/"+alone.slug+"/members/"+last.userID, object{"role_id": viewer}), http.StatusConflict, "last_owner")
 		refused(t, "the last owner leaves", last.call(http.MethodDelete, "/api/v1/orgs/"+alone.slug+"/membership", nil), http.StatusConflict, "last_owner")
 	})
+}
+
+func TestRightsLostWhileADeletionOfAProjectWaits(t *testing.T) {
+	underEveryIsolation(func(t *testing.T, s *scene) {
+		const name = "deleting a project after the loss of project:delete alone"
+		route := s.route("DELETE /api/v1/orgs/{org}/projects/{project}")
+		v := s.visitor(route, authz.RoleOwner)
+		reader := s.role(s.home, authz.OrgRead, authz.ProjectRead)
+		r, before := s.duringALock("organizations", s.home.id, func() answer { return v.ready(route).perform() }, func(tx pgx.Tx) {
+			if _, err := tx.Exec(t.Context(), `UPDATE memberships SET role_id = $2 WHERE user_id = $1`, v.userID, reader); err != nil {
+				t.Fatal(err)
+			}
+		})
+		refused(t, name, r, http.StatusForbidden, "permission_denied")
+		s.writes(name, r, event{Action: "project.delete", Result: "refused", Reason: "permission_denied", OrganizationID: s.home.id, ActorID: v.userID, TargetType: "project", TargetID: v.values["project"]})
+		s.stillIs(name, before)
+	})(t)
 }
 
 func full(s *scene) string {

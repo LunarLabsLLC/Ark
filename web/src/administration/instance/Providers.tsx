@@ -90,6 +90,7 @@ export function Providers() {
                         {item.enabled ? "Enabled" : "Disabled"}
                       </Status>{" "}
                       · {item.account_count} connected
+                      {item.registration === "invitation" && <div>Registration by invitation only</div>}
                       <div>
                         <Foreign value={item.issuer} />
                       </div>

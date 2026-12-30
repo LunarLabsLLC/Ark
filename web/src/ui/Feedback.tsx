@@ -1,6 +1,8 @@
+import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Button } from "react-aria-components";
 import { Problem, type Schema } from "../api/client";
+import { accountPath } from "../shell/pages";
 import { Foreign } from "./Foreign";
 import { Icon } from "./Icon";
 
@@ -32,6 +34,10 @@ export function refusalReason(reason: Schema["AuditEvent"]["reason"]) {
       return "Setup expired. Close this dialog and start again.";
     case "two_step_off":
       return "Add a passkey or authenticator app first.";
+    case "two_step_required":
+      return "This organization requires two-step sign-in. Add a passkey or an authenticator app to regain access.";
+    case "administrator_without_two_step":
+      return "Every administrator must add a passkey or an authenticator app before you can require two-step sign-in.";
     case "provider_exists":
       return "A provider with this issuer already exists.";
     case "provider_already_connected":
@@ -193,6 +199,14 @@ export function Copy({ value, label }: { value: string; label: string }) {
   );
 }
 
+export function SecurityLink({ org }: { org?: string }) {
+  return (
+    <Link to={accountPath} search={{ org }} hash="security">
+      Add a second step
+    </Link>
+  );
+}
+
 export function Failure({
   error,
   retry,
@@ -213,6 +227,12 @@ export function Failure({
       <div>
         {partial && <strong>{partial} </strong>}
         {explain(error)}
+        {error instanceof Problem && error.code === "two_step_required" && (
+          <>
+            {" "}
+            <SecurityLink />
+          </>
+        )}
         {hint && ` ${hint}`}
         {id && (
           <div className="request">

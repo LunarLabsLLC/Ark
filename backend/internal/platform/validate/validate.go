@@ -38,6 +38,15 @@ func (f *Fields) Name(field, value string) string {
 	return value
 }
 
+func Printed(value string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == utf8.RuneError {
+			return -1
+		}
+		return r
+	}, value)
+}
+
 func (f *Fields) Description(field, value string) string {
 	value = strings.TrimSpace(value)
 	if utf8.RuneCountInString(value) > 500 {

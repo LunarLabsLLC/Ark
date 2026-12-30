@@ -5,11 +5,14 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
+
+	"github.com/LunarLabsLLC/Ark/backend/internal/platform/validate"
 )
 
 var Headers = []string{
 	"Accept", "Accept-Encoding", "Authorization", "Content-Type", "Cookie", "If-Match", "If-Modified-Since", "If-None-Match", "If-Range",
-	"If-Unmodified-Since", "Origin", "Range", "X-Csrf-Token",
+	"If-Unmodified-Since", "Origin", "Range", "User-Agent", "X-Csrf-Token",
 }
 
 func (r Route) QueryNames() []string {
@@ -17,6 +20,12 @@ func (r Route) QueryNames() []string {
 		return append([]string{"cursor", "limit"}, r.Query...)
 	}
 	return r.Query
+}
+
+func browserOf(r *http.Request) string {
+	const longest = 255
+	named := []rune(strings.TrimSpace(validate.Printed(r.UserAgent())))
+	return strings.TrimSpace(string(named[:min(len(named), longest)]))
 }
 
 func declaredInput(route Route, r *http.Request) *http.Request {

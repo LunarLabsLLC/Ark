@@ -118,6 +118,7 @@ var requests = map[string]func(v *visitor) any{
 	},
 
 	"PATCH /api/v1/orgs/{org}":                  func(*visitor) any { return object{"name": "Another"} },
+	"PUT /api/v1/orgs/{org}/two-step":           func(*visitor) any { return object{"required": false} },
 	"POST /api/v1/orgs/{org}/roles":             func(v *visitor) any { return v.role(authz.OrgRead, authz.BackupRead) },
 	"PUT /api/v1/orgs/{org}/roles/{role}":       func(v *visitor) any { return v.role(authz.OrgRead) },
 	"PATCH /api/v1/orgs/{org}/members/{member}": func(v *visitor) any { return object{"role_id": v.roleID("operator")} },

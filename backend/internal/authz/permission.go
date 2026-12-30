@@ -23,6 +23,7 @@ const (
 	ProjectRead          Permission = "project:read"
 	ProjectUpdate        Permission = "project:update"
 	ProjectGrant         Permission = "project:grant"
+	ProjectDelete        Permission = "project:delete"
 
 	BackupRead       Permission = "backup:read"
 	BackupCreate     Permission = "backup:create"
@@ -41,13 +42,13 @@ const (
 
 var All = Set{
 	OrgRead, OrgUpdate, MemberRead, MemberManage, RoleManage, TeamManage, ServiceAccountManage,
-	APIKeyRead, APIKeyCreate, APIKeyRevoke, AuditRead, ProjectCreate, ProjectRead, ProjectUpdate, ProjectGrant,
+	APIKeyRead, APIKeyCreate, APIKeyRevoke, AuditRead, ProjectCreate, ProjectRead, ProjectUpdate, ProjectGrant, ProjectDelete,
 	BackupRead, BackupCreate, ContentsRelease, RestoreNew, RestoreOverwrite, RepositoryManage, BackupDelete, RetentionChange,
 	EncryptionManage, AgentManage, HookManage, ApprovalDecide, ApproverManage,
 }
 
 var InProject = Set{
-	ProjectRead, ProjectUpdate, ProjectGrant,
+	ProjectRead, ProjectUpdate, ProjectGrant, ProjectDelete,
 	BackupRead, BackupCreate, ContentsRelease, RestoreNew, RestoreOverwrite, RepositoryManage, BackupDelete, RetentionChange, AgentManage, HookManage,
 }
 

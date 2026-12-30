@@ -1,6 +1,6 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Button, Dialog, DialogTrigger, Form, Heading, Modal, ModalOverlay } from "react-aria-components";
+import { Button, Dialog, DialogTrigger, Form, Heading, Modal, ModalOverlay, Switch } from "react-aria-components";
 import {
   type Account,
   api,
@@ -51,6 +51,7 @@ type Props = {
   children?: ReactNode;
   danger?: boolean;
   primary?: boolean;
+  toggle?: { selected: boolean; disabled: boolean };
   delivery?: string;
   done?: string;
   save: (
@@ -220,9 +221,21 @@ export function Change(props: Props) {
         else close();
       }}
     >
-      <Button ref={trigger} className={danger ? "quiet danger" : primary ? "primary" : "secondary"}>
-        {label}
-      </Button>
+      {props.toggle ? (
+        <Switch
+          className="consent"
+          isSelected={props.toggle.selected}
+          isDisabled={props.toggle.disabled}
+          onChange={() => setOpen(true)}
+        >
+          <span className="track" aria-hidden="true" />
+          {label}
+        </Switch>
+      ) : (
+        <Button ref={trigger} className={danger ? "quiet danger" : primary ? "primary" : "secondary"}>
+          {label}
+        </Button>
+      )}
       <ModalOverlay isDismissable={!busy} isKeyboardDismissDisabled={busy}>
         <Modal>
           <Dialog>

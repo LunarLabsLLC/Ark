@@ -12,7 +12,7 @@ import { StoragePage } from "../storage/detail/StoragePage";
 import { StorageList } from "../storage/list/StorageList";
 import { Setup } from "../storage/setup/Setup";
 import "../storage/storage.css";
-import { Failure, missing, Waiting } from "../ui/Feedback";
+import { Failure, missing, refusalReason, SecurityLink, Waiting } from "../ui/Feedback";
 import { Foreign, pageTitle } from "../ui/Foreign";
 import { Icon } from "../ui/Icon";
 import { Stage } from "../ui/Stage";
@@ -43,7 +43,7 @@ type Props = { account: Account; leave: () => Promise<void>; sessionError: Error
 
 export default function Workspace({ account, leave, sessionError, home }: Props) {
   const { pathname: path, search } = useLocation();
-  const { org: id, storage } = useParams({ strict: false });
+  const { org: id, storage: storageId } = useParams({ strict: false });
   const [lastOrg, remember] = useState<string>();
   useEffect(() => {
     if (id) remember(id);
@@ -78,6 +78,8 @@ export default function Workspace({ account, leave, sessionError, home }: Props)
   }
   const { items, partial } = orgs.data ?? { items: [] };
   const org = items.find((item) => item.id === scope) ?? (id ? undefined : items[0]);
+  const needsSecondStep = id && org?.two_step_required && !org.permissions.length;
+  const storage = needsSecondStep ? undefined : storageId;
   const section = path.split("/").at(-1) ?? "";
   const instanceArea = path === `/admin/${section}` && Object.hasOwn(instance, section);
   const organizationArea = path === `/o/${id}/settings/${section}` && Object.hasOwn(settings, section);
@@ -93,13 +95,14 @@ export default function Workspace({ account, leave, sessionError, home }: Props)
     }
   }
   const allowed = pages.filter((p) => {
-    if (p.name === "settings") return true;
+    if (p.name === "settings") return !needsSecondStep;
     if (p.name === "administration") return account.instance_admin;
     if (p.name === "activity") return org?.permissions.includes("audit:read");
     if (p.name === "storage") return org?.permissions.includes("backup:read");
     return !!org;
   });
   const current = allowed.find((p) => {
+    if (needsSecondStep) return p.name === "overview";
     if (accountPage || organizationArea) return p.name === "settings";
     if (instanceArea) return p.name === "administration";
     return storage ? p.name === "storage" : p.path.replace("$org", id) === path;
@@ -132,7 +135,7 @@ export default function Workspace({ account, leave, sessionError, home }: Props)
   if (org && storage === "new") return <Setup key={org.id} org={org} account={account} />;
   const title = instanceArea
     ? instance[section as keyof typeof instance]
-    : organizationArea
+    : organizationArea && !needsSecondStep
       ? settings[section as keyof typeof settings]
       : accountPage
         ? "Account"
@@ -198,18 +201,27 @@ export default function Workspace({ account, leave, sessionError, home }: Props)
               {orgs.isFetching ? <span className="spinner" /> : <Icon name="refresh" />}
             </Button>
           </div>
-          {current.name === "storage" && storage && org ? (
+          {needsSecondStep ? (
+            <p>
+              {refusalReason("two_step_required")} <SecurityLink org={id} />
+            </p>
+          ) : current.name === "storage" && storage && org ? (
             <StoragePage key={`${id}/${storage}`} org={org} id={storage} account={account} />
           ) : (current.name === "overview" || current.name === "storage") && org ? (
             <StorageList key={path} org={org} overview={current.name === "overview"} />
           ) : current.name === "activity" && org ? (
             <Activity key={path} org={org} />
           ) : accountPage ? (
-            <Settings key={org?.id} org={org} account={account} />
+            <Settings
+              key={org?.id}
+              org={org}
+              account={account}
+              requiresTwoStep={items.some((item) => item.two_step_required)}
+            />
           ) : organizationArea || instanceArea ? (
             <Administration section={section} account={account} org={instanceArea ? undefined : org} />
           ) : null}
-          {org && !storage && current.name !== "administration" && current.name !== "settings" && (
+          {org && !needsSecondStep && !storage && current.name !== "administration" && current.name !== "settings" && (
             <dl>
               <div>
                 <dt>Organization</dt>

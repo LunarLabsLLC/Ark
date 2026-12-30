@@ -17,6 +17,15 @@ export function Time({ at, seconds = false }: { at: string; seconds?: boolean })
   );
 }
 
+export function LastActive({ at }: { at: string | null }) {
+  if (!at) return "No session activity";
+  return (
+    <>
+      Last active <Time at={at} />
+    </>
+  );
+}
+
 type Mark = "normal" | "untested" | "failed" | "caution" | "unknown" | "testing";
 export function Status({ mark, children }: { mark: Mark; children: ReactNode }) {
   return (

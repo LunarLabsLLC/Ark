@@ -129,7 +129,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 
 - Accounts, sessions, passkeys, TOTP, recovery codes and sign-in providers come from Parcel, with its limits, hashes and tests.
 - Changing a password, a second factor or a provider ends all other sessions. Signing out ends the session on the server.
-- **Recent sign-in,** at most one hour old, for: storages and their credentials, members, roles, service accounts, keys, sign-in providers and the own sign-in methods.
+- **Recent sign-in,** at most one hour old, for: storages and their credentials, members, roles, deleting a project, two-step sign-in for a whole organization, service accounts, keys, sign-in providers and the own sign-in methods.
 - A statement of a sign-in provider never gives a right by itself.
 - **The first administrator needs the setup secret of the operator.** The operator makes it, with at least 32 characters *(proposed)*, and gives it to the server as a file or from a secret store, like `ARK_SECRET_KEY`. It never comes from a log, an argument or an answer. Ark does not make one. Parcel [makes one and logs it](https://github.com/LunarLabsLLC/Parcel/blob/8b12852a3ac5/backend/internal/app/app.go#L270-L272) when none is set, and its test expects that. Ark must not copy either. Without a setup secret the server runs and nobody can claim it.
 - **One claim wins, once.** The account, its rights and the end of the setup are one transaction. The setup stays closed afterwards, also after a restart with the same secret.
@@ -154,6 +154,8 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 - A key or service account cannot make keys, sign in, change members or roles, or register, change or test a storage. Those are for people.
 - The rights of [section 19](#rights-from-section-19) exist separately from the first day, also those that nothing uses yet. "Release contents", "restore" and "delete" are part of no other right.
 - Keys are stored as SHA-256 only, are shown once, and have an end.
+- **An organization can require two-step sign-in.** Whoever has no second step then gets `403` on every route of it, also with a personal key, and learns nothing about what is in it. A provider's statement that it checked a second step does not count. Service accounts do not sign in and are not affected. It cannot be switched on while an administrator has no second step, because that would take every right from them. Someone who removes their own last second step shuts only themselves out, until they add one again.
+- **Deleting a project ends every access and every key that belongs to it,** in one transaction. It needs the right to delete projects and every right that these accesses give. In Phase 1 nothing else belongs to a project. A later phase that lets something belong to one must refuse the deletion while it does, because deleting backups is behind [G7](#g7-deletion).
 - **The rights are checked again inside the change.** Whoever changes a member, a role, a team or a key first takes the lock of the organization. After that wait, and before anything is stored, Ark looks at the session and calculates the rights again. Parcel does this for the rights in [one transaction](https://github.com/LunarLabsLLC/Parcel/blob/8b12852a3ac5/backend/internal/tenancy/administer.go#L13).
 - **Nobody takes the rights of an administrator away from somebody else** before [G2](#g2-approvals-contacts-and-grants) is open. An administrator is everyone who may manage members or roles, owners too. **Refused is the removal of another administrator, and any loss of that person's effective rights in any scope,** the organization or a single project, also of rights that have nothing to do with administration. It does not matter whether the change is direct or goes through a role, a team or the access to a project.
   - Ark compares the effective rights of every other administrator before and after the change, inside the transaction and after the lock. One lost right refuses the whole change, also when the same change adds others. Who counts as an administrator is decided by the state before the change.
@@ -343,6 +345,7 @@ header If-Range
 header If-Unmodified-Since
 header Origin
 header Range
+header User-Agent
 header X-Csrf-Token
 query GET /api/v1/admin/audit-events action
 query GET /api/v1/admin/audit-events actor
@@ -410,6 +413,7 @@ route api DELETE /api/v1/orgs/{org}/api-keys/{api_key}
 route api DELETE /api/v1/orgs/{org}/invitations/{invitation}
 route api DELETE /api/v1/orgs/{org}/members/{member}
 route api DELETE /api/v1/orgs/{org}/membership
+route api DELETE /api/v1/orgs/{org}/projects/{project}
 route api DELETE /api/v1/orgs/{org}/projects/{project}/access/{access}
 route api DELETE /api/v1/orgs/{org}/roles/{role}
 route api DELETE /api/v1/orgs/{org}/service-accounts/{service_account}
@@ -493,6 +497,7 @@ route api PUT /api/v1/me/password
 route api PUT /api/v1/orgs/{org}/projects/{project}/access
 route api PUT /api/v1/orgs/{org}/roles/{role}
 route api PUT /api/v1/orgs/{org}/service-accounts/{service_account}
+route api PUT /api/v1/orgs/{org}/two-step
 route metrics GET /metrics
 setting ARK_CONFIG_FILE
 setting ARK_DATABASE_URL_FILE
@@ -556,13 +561,17 @@ value contract/components/schemas/BucketCheck/properties/usable boolean
 value contract/components/schemas/Connection/properties/enabled boolean
 value contract/components/schemas/CredentialReplacement/properties/bypass_denied boolean
 value contract/components/schemas/HolderType [team member service_account]
+value contract/components/schemas/InstanceAccount/properties/instance_admin boolean
+value contract/components/schemas/InstanceAccount/properties/sign_in_methods/items [password provider passkey]
+value contract/components/schemas/InstanceAccount/properties/two_step boolean
 value contract/components/schemas/KeyOwner/properties/type [user service_account]
 value contract/components/schemas/Member/properties/administrator boolean
 value contract/components/schemas/Member/properties/two_step boolean
 value contract/components/schemas/NewStorage/properties/bypass_denied boolean
+value contract/components/schemas/Organization/properties/two_step_required boolean
 value contract/components/schemas/OwnAccount/properties/instance_admin boolean
 value contract/components/schemas/OwnAccount/properties/two_step boolean
-value contract/components/schemas/Permission [org:read org:update member:read member:manage role:manage team:manage service_account:manage api_key:read api_key:create api_key:revoke audit:read project:create project:read project:update project:grant backup:read backup:create contents:release restore:new restore:overwrite repository:manage backup:delete retention:change encryption:manage agent:manage hook:manage approval:decide approver:manage]
+value contract/components/schemas/Permission [org:read org:update member:read member:manage role:manage team:manage service_account:manage api_key:read api_key:create api_key:revoke audit:read project:create project:read project:update project:grant project:delete backup:read backup:create contents:release restore:new restore:overwrite repository:manage backup:delete retention:change encryption:manage agent:manage hook:manage approval:decide approver:manage]
 value contract/components/schemas/ProviderChange/properties/enabled boolean
 value contract/components/schemas/Role/properties/built_in boolean
 value contract/components/schemas/SecondStepCode/properties/method [authenticator_app recovery_code]
@@ -577,6 +586,7 @@ value contract/components/schemas/SignInConfig/properties/passkeys boolean
 value contract/components/schemas/SignInConfig/properties/setup_open boolean
 value contract/components/schemas/SignInMethods/properties/passkeys_available boolean
 value contract/components/schemas/SignInProvider/properties/enabled boolean
+value contract/components/schemas/SignInProvider/properties/registration [invitation]
 value contract/components/schemas/StorageCredential/properties/state [untested current previous failed]
 value contract/components/schemas/StorageIdentity [reader maintenance]
 value contract/components/schemas/StorageState [not_tested testing tested test_failed test_unknown stopped removed]
@@ -585,6 +595,8 @@ value contract/components/schemas/StorageTest/properties/problem [reader_can_wri
 value contract/components/schemas/StorageTest/properties/state [running passed failed stopped unknown]
 value contract/components/schemas/StorageTest/properties/steps/items/properties/outcome [done refused no_answer <nil>]
 value contract/components/schemas/StorageTest/properties/steps/items/properties/step [maintenance_writes maintenance_reads maintenance_asks_for_lock maintenance_overwrites maintenance_reads_first_version reader_reads_first_version reader_writes reader_deletes maintenance_deletes_first_version reader_deletes_first_version first_version_remains maintenance_deletes]
+value contract/components/schemas/System/properties/secret_key_source [file]
+value contract/components/schemas/TwoStepRequirement/properties/required boolean
 value identity_providers CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
 value instance CHECK (only_row)
 value invitations CHECK ((email = lower(btrim(email))))
@@ -604,6 +616,7 @@ value roles CHECK ((char_length(description) <= 500))
 value roles CHECK ((key ~ '^[a-z][a-z0-9-]{1,46}$'::text))
 value service_accounts CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
 value service_accounts CHECK ((char_length(description) <= 500))
+value sessions CHECK (((char_length(browser) >= 1) AND (char_length(browser) <= 255)))
 value sessions CHECK ((octet_length(token_hash) = 32))
 value sign_in_attempts CHECK (((NOT connecting) OR (session_id IS NOT NULL)))
 value sign_in_attempts CHECK (((provider_id IS NOT NULL) OR (stage = ANY (ARRAY['second_step'::text, 'passkey'::text]))))

@@ -8,6 +8,7 @@ import (
 type Info struct {
 	RequestID string
 	ClientIP  netip.Addr
+	Browser   string
 }
 
 type key struct{}

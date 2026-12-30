@@ -21,25 +21,36 @@ type Project struct {
 	Name        string    `json:"name"`
 	Description string    `json:"description"`
 	CreatedAt   time.Time `json:"created_at"`
+	Permissions authz.Set `json:"permissions"`
 }
 
-const selectProjects = `SELECT p.id::text, p.slug, p.name, p.description, p.created_at FROM projects p WHERE p.organization_id = $1 `
+const selectProjects = `
+	SELECT p.id::text, p.slug, p.name, p.description, p.created_at,
+		ARRAY(SELECT unnest(a.permissions) FROM project_permissions a WHERE a.organization_id = p.organization_id AND a.project_id = p.id AND a.actor_id = $2)
+	FROM projects p WHERE p.organization_id = $1 `
+
+func scanProject(grant authz.Grant) pgx.RowToFunc[Project] {
+	return func(row pgx.CollectableRow) (Project, error) {
+		p, err := pgx.RowToStructByPos[Project](row)
+		p.Permissions = grant.RightsWith(p.Permissions)
+		return p, err
+	}
+}
 
 func (s *Service) Projects(ctx context.Context, grant authz.Grant, onlyProjectID string, page paging.Page) (paging.List[Project], error) {
 	at, id, err := page.After()
 	if err != nil {
 		return paging.List[Project]{}, err
 	}
-	every, actorID := grant.ReachedProjects()
 	rows, err := s.pool.Query(ctx, selectProjects+`
-		AND ($5 OR EXISTS (SELECT 1 FROM project_permissions a WHERE a.organization_id = $1 AND a.project_id = p.id AND a.actor_id = $6 AND $7 = ANY (a.permissions)))
+		AND ($6 OR EXISTS (SELECT 1 FROM project_permissions a WHERE a.organization_id = $1 AND a.project_id = p.id AND a.actor_id = $2 AND $7 = ANY (a.permissions)))
 		AND ($8 = '' OR p.id = nullif($8, '')::uuid)
-		AND ($2::timestamptz IS NULL OR (p.created_at, p.id) > ($2, $3::uuid)) ORDER BY p.created_at, p.id LIMIT $4`,
-		grant.OrgID, at, id, page.Limit+1, every, actorID, authz.ProjectRead, onlyProjectID)
+		AND ($3::timestamptz IS NULL OR (p.created_at, p.id) > ($3, $4::uuid)) ORDER BY p.created_at, p.id LIMIT $5`,
+		grant.OrgID, grant.ActorID(), at, id, page.Limit+1, grant.ReachesEveryProject(), authz.ProjectRead, onlyProjectID)
 	if err != nil {
 		return paging.List[Project]{}, fault.Wrap("list projects", err)
 	}
-	projects, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Project])
+	projects, err := pgx.CollectRows(rows, scanProject(grant))
 	if err != nil {
 		return paging.List[Project]{}, fault.Wrap("read projects", err)
 	}
@@ -47,12 +58,12 @@ func (s *Service) Projects(ctx context.Context, grant authz.Grant, onlyProjectID
 }
 
 func (s *Service) Project(ctx context.Context, grant authz.Grant) (Project, error) {
-	return findProject(ctx, s.pool, grant.OrgID, grant.ProjectID)
+	return findProject(ctx, s.pool, grant)
 }
 
-func findProject(ctx context.Context, db database.Querier, orgID, projectID string) (Project, error) {
-	rows, err := db.Query(ctx, selectProjects+`AND p.id = $2`, orgID, projectID)
-	return database.One(rows, err, pgx.RowToStructByPos[Project], "project")
+func findProject(ctx context.Context, db database.Querier, grant authz.Grant) (Project, error) {
+	rows, err := db.Query(ctx, selectProjects+`AND p.id = $3`, grant.OrgID, grant.ActorID(), grant.ProjectID)
+	return database.One(rows, err, scanProject(grant), "project")
 }
 
 func (s *Service) CreateProject(ctx context.Context, grant authz.Grant, slug string, label Label) (project Project, err error) {
@@ -65,17 +76,15 @@ func (s *Service) CreateProject(ctx context.Context, grant authz.Grant, slug str
 		if err := tenancy.RequireRoom(ctx, tx, maxProjects, "projects in an organization", `projects WHERE organization_id = $1`, grant.OrgID); err != nil {
 			return err
 		}
-		var id string
 		err := tx.QueryRow(ctx, `INSERT INTO projects (organization_id, slug, name, description) VALUES ($1, $2, $3, $4) RETURNING id::text`,
-			grant.OrgID, slug, label.Name, label.Description).Scan(&id)
+			grant.OrgID, slug, label.Name, label.Description).Scan(&grant.ProjectID)
 		if err != nil {
 			return fault.Wrap("create the project", err)
 		}
-		if project, err = findProject(ctx, tx, grant.OrgID, id); err != nil {
+		if project, err = findProject(ctx, tx, grant); err != nil {
 			return err
 		}
-		grant.ProjectID = id
-		return tenancy.Record(ctx, tx, grant, "project.create", "project", id, project.Name, map[string]any{"slug": slug})
+		return tenancy.Record(ctx, tx, grant, "project.create", "project", project.ID, project.Name, map[string]any{"slug": slug})
 	})
 	if constraint, _ := database.UniqueViolation(err); constraint == "projects_slug_key" {
 		return Project{}, problem.Conflict("slug_taken", "This short name is already in use in the organization.")
@@ -88,19 +97,51 @@ func (s *Service) UpdateProject(ctx context.Context, grant authz.Grant, label La
 		return Project{}, err
 	}
 	err = tenancy.Administer(ctx, s.pool, grant, authz.ProjectUpdate, func(tx pgx.Tx, grant authz.Grant) error {
-		before, err := findProject(ctx, tx, grant.OrgID, grant.ProjectID)
+		before, err := findProject(ctx, tx, grant)
 		if err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE projects SET name = $2, description = $3 WHERE id = $1`, before.ID, label.Name, label.Description); err != nil {
 			return fault.Wrap("change the project", err)
 		}
-		if after, err = findProject(ctx, tx, grant.OrgID, before.ID); err != nil {
+		if after, err = findProject(ctx, tx, grant); err != nil {
 			return err
 		}
 		return tenancy.Record(ctx, tx, grant, "project.update", "project", after.ID, after.Name, map[string]any{"from": before.Name})
 	})
 	return after, err
+}
+
+func (s *Service) DeleteProject(ctx context.Context, grant authz.Grant) error {
+	return tenancy.Administer(ctx, s.pool, grant, authz.ProjectDelete, func(tx pgx.Tx, grant authz.Grant) error {
+		project, err := findProject(ctx, tx, grant)
+		if err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, selectAccess, grant.OrgID, project.ID)
+		if err != nil {
+			return fault.Wrap("read project access", err)
+		}
+		given, err := pgx.CollectRows(rows, scanAccess)
+		if err != nil {
+			return fault.Wrap("read project access", err)
+		}
+		for _, access := range given {
+			if err := grant.RequireAll(access.permissions.Intersect(authz.InProject)); err != nil {
+				return err
+			}
+		}
+		var keys int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM api_keys WHERE project_id = $1 AND revoked_at IS NULL AND expires_at > now()`, project.ID).Scan(&keys); err != nil {
+			return fault.Wrap("count the keys of the project", err)
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM projects WHERE id = $1`, project.ID); err != nil {
+			return fault.Wrap("delete the project", err)
+		}
+		return tenancy.Record(ctx, tx, grant, "project.delete", "project", project.ID, project.Name, map[string]any{
+			"slug": project.Slug, "access": len(given), "working_keys": keys,
+		})
+	})
 }
 
 type HolderType string

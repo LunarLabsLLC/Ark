@@ -14,7 +14,15 @@ import { RecordView, Row, useRecord } from "../ui/Records";
 const lostCodes = "If you lose the codes, replace them here.";
 const saveCodes = "Save any recovery codes that follow.";
 
-export function Settings({ account, org }: { account: Account; org?: Organization }) {
+export function Settings({
+  account,
+  org,
+  requiresTwoStep,
+}: {
+  account: Account;
+  org?: Organization;
+  requiresTwoStep: boolean;
+}) {
   const methods = useRecord(["methods"], (signal) =>
     api.GET("/me/sign-in-methods", { signal }).then(payload),
   );
@@ -39,22 +47,34 @@ export function Settings({ account, org }: { account: Account; org?: Organizatio
         </Row>
       </section>
       <section className="block">
-        <h2>Sign-in methods</h2>
+        <h2 id="security" tabIndex={-1}>
+          Sign-in methods
+        </h2>
         {attempt.data?.step === "refused" && (
           <Failure error={new Problem(403, attempt.data.reason ?? "provider_failed")} />
         )}
-        <RecordView query={methods}>{(data) => <Methods methods={data} />}</RecordView>
+        <RecordView query={methods}>
+          {(data) => <Methods methods={data} requiresTwoStep={requiresTwoStep} />}
+        </RecordView>
       </section>
       <Sessions />
       <section className="block">
         <h2>Personal API keys</h2>
-        {org ? <Keys org={org} user={account.id} /> : <p>Join an organization to use API keys.</p>}
+        {org?.two_step_required && !org.permissions.length ? (
+          <p>
+            Add a second step to use your keys in <Foreign value={org.name} />.
+          </p>
+        ) : org ? (
+          <Keys org={org} user={account.id} />
+        ) : (
+          <p>Join an organization to use API keys.</p>
+        )}
       </section>
     </div>
   );
 }
 
-function Methods({ methods }: { methods: Schema["SignInMethods"] }) {
+function Methods({ methods, requiresTwoStep }: { methods: Schema["SignInMethods"]; requiresTwoStep: boolean }) {
   const {
     password_changed_at: password,
     authenticator_app: app,
@@ -63,6 +83,12 @@ function Methods({ methods }: { methods: Schema["SignInMethods"] }) {
     recovery_codes_left: left,
   } = methods;
   const second = !!app || !!passkeys.length;
+  const warning = requiresTwoStep && passkeys.length + Number(!!app) === 1 && (
+    <Status mark="caution">
+      This is your last second step. You and your personal API keys will lose access to organizations that
+      require two-step sign-in until you add another.
+    </Status>
+  );
   const supported =
     supportsPasskeys() && typeof PublicKeyCredential.parseCreationOptionsFromJSON === "function";
   return (
@@ -186,6 +212,7 @@ function Methods({ methods }: { methods: Schema["SignInMethods"] }) {
               save={(_, headers) => api.DELETE("/me/passkeys/{passkey}", { params, headers })}
             >
               <p>You won’t be able to sign in with this passkey. {endsSessions}</p>
+              {warning}
             </Change>
           </Row>
         );
@@ -220,6 +247,7 @@ function Methods({ methods }: { methods: Schema["SignInMethods"] }) {
             save={(_, headers) => api.DELETE("/me/authenticator-app", { headers })}
           >
             <p>Codes from this app will stop working. {endsSessions}</p>
+            {warning}
           </Change>
         )}
       </Row>
@@ -312,6 +340,9 @@ function Sessions() {
                   <>
                     <Foreign value={session.ip ?? "Unknown address"} /> · Last active{" "}
                     <Time at={session.last_seen_at} />
+                    <div className="session-browser">
+                      <Foreign value={session.browser ?? "Unknown browser"} />
+                    </div>
                   </>
                 }
               >

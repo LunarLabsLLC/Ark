@@ -29,6 +29,7 @@ type Session struct {
 	ID         string    `json:"id"`
 	Current    bool      `json:"current"`
 	IP         *string   `json:"ip"`
+	Browser    *string   `json:"browser"`
 	CreatedAt  time.Time `json:"created_at"`
 	LastSeenAt time.Time `json:"last_seen_at"`
 	ExpiresAt  time.Time `json:"expires_at"`
@@ -44,6 +45,7 @@ type Start struct {
 	ProviderID      *string
 	AuthenticatedAt time.Time
 	Replaces        secret.Secret
+	ReplacesID      *string
 }
 
 type Store struct {
@@ -55,12 +57,12 @@ func NewStore(pool *pgxpool.Pool) *Store {
 }
 
 func Begin(ctx context.Context, tx pgx.Tx, start Start) (New, error) {
-	if _, err := endings.Sessions(ctx, tx, `token_hash = $1`, token.Hash(start.Replaces.Reveal())); err != nil {
+	if _, err := endings.Sessions(ctx, tx, `token_hash = $1 OR id = $2`, token.Hash(start.Replaces.Reveal()), start.ReplacesID); err != nil {
 		return New{}, err
 	}
 	created := New{Token: secret.New(token.New()), ExpiresAt: time.Now().Add(lifetime)}
-	_, err := tx.Exec(ctx, `INSERT INTO sessions (token_hash, user_id, provider_id, ip, authenticated_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6)`,
-		token.Hash(created.Token.Reveal()), start.UserID, start.ProviderID, reqctx.From(ctx).IP(), start.AuthenticatedAt, created.ExpiresAt)
+	_, err := tx.Exec(ctx, `INSERT INTO sessions (token_hash, user_id, provider_id, ip, browser, authenticated_at, expires_at) VALUES ($1, $2, $3, $4, nullif($5, ''), $6, $7)`,
+		token.Hash(created.Token.Reveal()), start.UserID, start.ProviderID, reqctx.From(ctx).IP(), reqctx.From(ctx).Browser, start.AuthenticatedAt, created.ExpiresAt)
 	return created, fault.Wrap("start the session", err)
 }
 
@@ -110,7 +112,7 @@ func (s *Store) List(ctx context.Context, principal authz.Principal, page paging
 		return paging.List[Session]{}, err
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT s.id::text, s.id = $2, s.ip, s.created_at, s.last_seen_at, s.expires_at FROM sessions s
+		SELECT s.id::text, s.id = $2, s.ip, s.browser, s.created_at, s.last_seen_at, s.expires_at FROM sessions s
 		WHERE s.user_id = $1 AND `+authz.LiveSession+` AND ($3::timestamptz IS NULL OR (s.created_at, s.id) < ($3, $4::uuid))
 		ORDER BY s.created_at DESC, s.id DESC LIMIT $5`, principal.UserID, principal.SessionID, at, id, page.Limit+1)
 	if err != nil {
@@ -119,7 +121,7 @@ func (s *Store) List(ctx context.Context, principal authz.Principal, page paging
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Session, error) {
 		var session Session
 		var ip *netip.Addr
-		err := row.Scan(&session.ID, &session.Current, &ip, &session.CreatedAt, &session.LastSeenAt, &session.ExpiresAt)
+		err := row.Scan(&session.ID, &session.Current, &ip, &session.Browser, &session.CreatedAt, &session.LastSeenAt, &session.ExpiresAt)
 		if ip != nil {
 			text := ip.String()
 			session.IP = &text

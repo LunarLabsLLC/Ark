@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Button } from "react-aria-components";
 import { api, type Organization, type Schema } from "../../api/client";
 import { denied, usePages } from "../../api/data";
 import { Results, Time } from "../../storage/Status";
+import { ReturnDraft, usePageState, useSaved } from "../../auth/resume";
 import { Change, read } from "../../ui/Change";
 import { Foreign, visible } from "../../ui/Foreign";
 import { LabelFields, Row } from "../../ui/Records";
@@ -11,6 +12,7 @@ import { useMembers } from "./Members";
 function TeamForm({ org, team }: { org: string; team?: Schema["Team"] }) {
   return (
     <Change
+      target={team?.id}
       label={team ? "Edit team" : "Create team"}
       primary={!team}
       submit={team ? "Save changes" : "Create team"}
@@ -28,11 +30,15 @@ function TeamForm({ org, team }: { org: string; team?: Schema["Team"] }) {
 
 function MemberChoice({ org, existing }: { org: string; existing: Schema["TeamMember"][] }) {
   const members = useMembers(org);
+  const saved = useSaved(
+    "member",
+    members.rows.map((member) => member.user_id),
+  );
   return (
     <>
       <label className="field">
         <span>Member</span>
-        <select name="member" required defaultValue="">
+        <select name="member" key={saved} required defaultValue={saved}>
           <option value="" disabled>
             Choose a member
           </option>
@@ -64,6 +70,7 @@ function Roster({ org, team, manage }: { org: string; team: Schema["Team"]; mana
         <h3>Team members</h3>
         {manage && !roster.isPending && !roster.error && (
           <Change
+            target={team.id}
             label="Add member"
             title={
               <>
@@ -118,15 +125,20 @@ function Roster({ org, team, manage }: { org: string; team: Schema["Team"]; mana
   );
 }
 
-export function Teams({ org }: { org: Organization }) {
-  const [selected, select] = useState("");
-  const canRead = org.permissions.includes("member:read");
-  const teams = usePages(
-    ["access", org.id, "teams"],
-    (query, signal) => api.GET("/orgs/{org}/teams", { params: { path: { org: org.id }, query }, signal }),
+export function useTeams(org: string, enabled = true) {
+  return usePages(
+    ["access", org, "teams"],
+    (query, signal) => api.GET("/orgs/{org}/teams", { params: { path: { org }, query }, signal }),
     undefined,
-    canRead,
+    enabled,
   );
+}
+
+export function Teams({ org }: { org: Organization }) {
+  const [selected, select] = useState(useContext(ReturnDraft)?.selected ?? "");
+  usePageState({ selected });
+  const canRead = org.permissions.includes("member:read");
+  const teams = useTeams(org.id, canRead);
   const manage = org.permissions.includes("team:manage");
   return (
     <>

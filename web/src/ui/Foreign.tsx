@@ -8,3 +8,9 @@ export function visible(value: string) {
 export function Foreign({ value }: { value: string }) {
   return <bdi>{visible(value)}</bdi>;
 }
+
+export function pageTitle(section: string, organization?: string) {
+  return [section, organization && visible(organization).replaceAll("|", "·"), "Ark"]
+    .filter(Boolean)
+    .join(" · ");
+}

@@ -122,7 +122,11 @@ for (const [width, height] of dimensions) {
           await page.getByRole("link", { name: title, exact: true }).press("Enter");
           if (width < 768) await expect(page.locator(".drawer")).toHaveCount(0);
           await wait(title);
-          await expect(page).toHaveTitle(`${title} · Ark`);
+          await expect(page).toHaveTitle(
+            title === "Administration"
+              ? "Organizations · Ark"
+              : `${title === "Settings" ? "General" : title} · ${name} · Ark`,
+          );
           if (title !== "Administration") await expect(page.locator("main")).toContainText(name);
           if (capturePages) await check(title.toLowerCase());
         }
@@ -506,10 +510,16 @@ test("Phase 1 web surface and build language", () => {
     "/o/$org/storages",
     "/o/$org/activity/audit",
     "/o/$org/settings/general",
+    "/admin/organizations",
+    ...["members", "invitations", "teams", "roles", "projects", "service-accounts", "security"].map(
+      (page) => `/o/$org/settings/${page}`,
+    ),
+    ...["users", "providers", "system", "audit"].map((page) => `/admin/${page}`),
     "/o/$org/administration",
     "/account",
-    "/admin/organizations",
     "/o/$org/storages/$storage",
+    "/o/$org/storages/$storage/credentials",
+    "/o/$org/storages/$storage/history",
   ]);
   const assets = "../backend/internal/webapp/bundle/dist/assets";
   for (const name of readdirSync(assets).filter((item) => item.endsWith(".js"))) {

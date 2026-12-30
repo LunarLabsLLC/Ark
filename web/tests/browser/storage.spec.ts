@@ -132,6 +132,8 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       await page.keyboard.press("ArrowRight");
       await expect(button(page, "Replace reader")).toBeVisible();
       await expect(page.locator(".key-record")).toHaveCount(2);
+      await expect(page).toHaveURL(`${list}/${storage.id}/credentials`);
+      await expect(page).toHaveTitle("Credentials · Northwind · Ark");
       await check("keys");
       await click("Replace reader");
       await expect(heading(page, "Replace reader")).toBeFocused();
@@ -174,7 +176,15 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       await expect(page.locator(".entry .status")).toHaveText(outcomes);
       await expect(page.locator(".entry").getByText("Requested")).toHaveCount(3);
       await expect(main).toContainText("Delete marker");
+      await expect(page).toHaveURL(`${list}/${storage.id}/history`);
+      await page.reload();
+      await expect(tab("History")).toHaveAttribute("aria-selected", "true");
+      await expect(page.locator(".entry .status")).toHaveText(outcomes);
       await check("history");
+      await page.goBack();
+      await expect(tab("Credentials")).toHaveAttribute("aria-selected", "true");
+      await page.goForward();
+      await expect(tab("History")).toHaveAttribute("aria-selected", "true");
       await click("Change");
       await field("Name").fill("Offsite archive");
       await check("change");

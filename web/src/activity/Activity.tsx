@@ -4,6 +4,7 @@ import { Button, Dialog, DialogTrigger, Form, Heading, Modal, ModalOverlay } fro
 import { api, type Organization, type Schema } from "../api/client";
 import { usePages } from "../api/data";
 import { Field } from "../auth/Fields";
+import { FormFields, useEntries } from "../auth/resume";
 import { storagePath } from "../shell/pages";
 import { auditRows, results } from "../storage/detail/History";
 import { Results, Status, Time } from "../storage/Status";
@@ -21,8 +22,8 @@ type Filters = {
   until?: string;
 };
 
-function filters(data: FormData): Filters {
-  const read = (name: string) => String(data.get(name) ?? "").trim() || undefined;
+function filters(field: (name: string) => unknown): Filters {
+  const read = (name: string) => String(field(name) ?? "").trim() || undefined;
   const date = (name: string) => {
     const value = read(name);
     return value && new Date(value).toISOString();
@@ -38,7 +39,8 @@ function filters(data: FormData): Filters {
 }
 
 export function Activity({ org }: { org?: Organization }) {
-  const [filter, apply] = useState<Filters>({});
+  const [restored, reset] = useEntries("activity");
+  const [filter, apply] = useState(() => filters((name) => restored?.[name]?.[0]));
   const events = usePages<Schema["AuditEvent"]>(["access", "events", org?.id, filter], (page, signal) => {
     const query = { ...page, ...filter };
     return org
@@ -49,52 +51,60 @@ export function Activity({ org }: { org?: Organization }) {
     <section className="activity">
       <h2>{org ? "Audit log" : "Instance audit log"}</h2>
       <p>Nobody can change or remove audit events in Ark. The operator of the server can.</p>
-      <Form
-        autoComplete="off"
-        onSubmit={(e) => {
-          e.preventDefault();
-          apply(filters(new FormData(e.currentTarget)));
-        }}
-        onReset={() => apply({})}
-      >
-        <Field label="Actor ID" name="actor" isRequired={false} />
-        <Field label="Action" name="action" isRequired={false} />
-        <Field label="Target ID" name="target" isRequired={false} />
-        <label className="field">
-          <span>Result</span>
-          <select name="result">
-            <option value="">All results</option>
-            {(["done", "refused", "failed", "unknown"] as const).map((key) => (
-              <option value={key} key={key}>
-                {results[key][1]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <details>
-          <summary>Time range</summary>
-          <div className="pair">
-            <label className="field">
-              <span>From (local time)</span>
-              <input type="datetime-local" name="since" />
-            </label>
-            <label className="field">
-              <span>Before (local time)</span>
-              <input type="datetime-local" name="until" />
-            </label>
+      <FormFields value={restored ?? {}}>
+        <Form
+          key={String(!!restored)}
+          data-resume="activity"
+          autoComplete="off"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const data = new FormData(e.currentTarget);
+            apply(filters((name) => data.get(name)));
+          }}
+          onReset={() => {
+            reset(undefined);
+            apply({});
+          }}
+        >
+          <Field label="Actor ID" name="actor" isRequired={false} />
+          <Field label="Action" name="action" isRequired={false} />
+          <Field label="Target ID" name="target" isRequired={false} />
+          <label className="field">
+            <span>Result</span>
+            <select name="result" defaultValue={restored?.result?.[0]}>
+              <option value="">All results</option>
+              {(["done", "refused", "failed", "unknown"] as const).map((key) => (
+                <option value={key} key={key}>
+                  {results[key][1]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <details open={!!(restored?.since?.[0] || restored?.until?.[0])}>
+            <summary>Time range</summary>
+            <div className="pair">
+              <label className="field">
+                <span>From (local time)</span>
+                <input type="datetime-local" name="since" defaultValue={restored?.since?.[0]} />
+              </label>
+              <label className="field">
+                <span>Before (local time)</span>
+                <input type="datetime-local" name="until" defaultValue={restored?.until?.[0]} />
+              </label>
+            </div>
+          </details>
+          <div className="storage-row end">
+            <Button type="reset">Clear</Button>
+            <Button
+              type="submit"
+              className="secondary"
+              isPending={events.isFetching && !events.isFetchingNextPage}
+            >
+              Apply filters{events.isFetching && !events.isFetchingNextPage && <span className="spinner" />}
+            </Button>
           </div>
-        </details>
-        <div className="storage-row end">
-          <Button type="reset">Clear</Button>
-          <Button
-            type="submit"
-            className="secondary"
-            isPending={events.isFetching && !events.isFetchingNextPage}
-          >
-            Apply filters{events.isFetching && !events.isFetchingNextPage && <span className="spinner" />}
-          </Button>
-        </div>
-      </Form>
+        </Form>
+      </FormFields>
       <Results
         query={events}
         empty={

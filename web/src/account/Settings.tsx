@@ -157,6 +157,7 @@ function Methods({ methods }: { methods: Schema["SignInMethods"] }) {
             }
           >
             <Change
+              target={key.id}
               label="Rename"
               title={
                 <>

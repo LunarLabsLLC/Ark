@@ -1,9 +1,10 @@
 import { Activity } from "../activity/Activity";
-import { Administration, canAdminister, instanceSection } from "../administration/Administration";
+import { Administration } from "../administration/Administration";
 import { Settings } from "../account/Settings";
 import "../ui/access.css";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Link, Navigate, useLocation, useParams, useSearch } from "@tanstack/react-router";
+import { Link, Navigate, useLocation, useParams } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { Button } from "react-aria-components";
 import { type Account, api, client, type Organization, payload, Problem } from "../api/client";
 import { FirstOrganization } from "../auth/Organization";
@@ -12,12 +13,12 @@ import { StorageList } from "../storage/list/StorageList";
 import { Setup } from "../storage/setup/Setup";
 import "../storage/storage.css";
 import { Failure, missing, Waiting } from "../ui/Feedback";
-import { Foreign } from "../ui/Foreign";
+import { Foreign, pageTitle } from "../ui/Foreign";
 import { Icon } from "../ui/Icon";
 import { Stage } from "../ui/Stage";
 import { AccountMenu } from "./AccountMenu";
 import { MobileNav, Navigation, Palette, Switcher } from "./Navigation";
-import { accountPath, instancePath, pages } from "./pages";
+import { accountPath, instance, legacyPath, pages, settings } from "./pages";
 import "./shell.css";
 
 async function memberships(signal: AbortSignal) {
@@ -41,9 +42,12 @@ async function memberships(signal: AbortSignal) {
 type Props = { account: Account; leave: () => Promise<void>; sessionError: Error | null; home: () => void };
 
 export default function Workspace({ account, leave, sessionError, home }: Props) {
-  const path = useLocation({ select: (location) => location.pathname });
-  const { section } = useSearch({ strict: false });
+  const { pathname: path, search } = useLocation();
   const { org: id, storage } = useParams({ strict: false });
+  const [lastOrg, remember] = useState<string>();
+  useEffect(() => {
+    if (id) remember(id);
+  }, [id]);
   const orgs = useQuery({
     queryKey: ["orgs", account.id, path],
     placeholderData: keepPreviousData,
@@ -55,7 +59,9 @@ export default function Workspace({ account, leave, sessionError, home }: Props)
     void client.invalidateQueries({ queryKey: ["access"] });
     if (id) void client.invalidateQueries({ queryKey: ["storages", id] });
   };
-  const accountMenu = <AccountMenu account={account} leave={leave} />;
+  const accountPage = path === accountPath;
+  const scope = id ?? (accountPage ? search.org : lastOrg);
+  const accountMenu = <AccountMenu account={account} org={scope} leave={leave} />;
   if (orgs.isPending || (orgs.isPlaceholderData && id && !orgs.data.items.some((item) => item.id === id)))
     return (
       <Stage tools={accountMenu}>
@@ -71,25 +77,42 @@ export default function Workspace({ account, leave, sessionError, home }: Props)
     );
   }
   const { items, partial } = orgs.data ?? { items: [] };
-  const org = id ? items.find((item) => item.id === id) : items[0];
+  const org = items.find((item) => item.id === scope) ?? (id ? undefined : items[0]);
+  const section = path.split("/").at(-1) ?? "";
+  const instanceArea = path === `/admin/${section}` && Object.hasOwn(instance, section);
+  const organizationArea = path === `/o/${id}/settings/${section}` && Object.hasOwn(settings, section);
+  if ((id && org && path === legacyPath.replace("$org", id)) || (instanceArea && search.section)) {
+    const previous = search.section === "services" ? "service-accounts" : search.section;
+    if (typeof previous === "string" && Object.hasOwn(instance, previous))
+      return <Navigate to={`/admin/${previous}`} replace />;
+    if (org && typeof previous === "string" && Object.hasOwn(settings, previous))
+      return <Navigate to={`/o/${org.id}/settings/${previous}`} replace />;
+    if (!previous && org) {
+      const first = org.permissions.includes("member:read") ? "members" : "general";
+      return <Navigate to={`/o/${org.id}/settings/${first}`} replace />;
+    }
+  }
   const allowed = pages.filter((p) => {
     if (p.name === "settings") return true;
-    if (p.name === "administration") return account.instance_admin || canAdminister(org);
+    if (p.name === "administration") return account.instance_admin;
     if (p.name === "activity") return org?.permissions.includes("audit:read");
     if (p.name === "storage") return org?.permissions.includes("backup:read");
     return !!org;
   });
-  const instance = path === instancePath;
   const current = allowed.find((p) => {
-    if (path === accountPath) return p.name === "settings";
-    if (instance) return account.instance_admin && p.name === "administration";
+    if (accountPage || organizationArea) return p.name === "settings";
+    if (instanceArea) return p.name === "administration";
     return storage ? p.name === "storage" : p.path.replace("$org", id) === path;
   });
   if (["/", "/sign-in", "/setup"].includes(path)) {
     if (!org) return <FirstOrganization account={account} leave={leave} />;
     return <Navigate to="/o/$org/overview" params={{ org: org.id }} replace />;
   }
-  if (!current || (id && !org) || (storage === "new" && !org?.permissions.includes("repository:manage")))
+  if (
+    !current ||
+    (id && !org) ||
+    (storage === "new" && (section !== "new" || !org?.permissions.includes("repository:manage")))
+  )
     return (
       <Stage tools={accountMenu}>
         <title>Page not found · Ark</title>
@@ -107,8 +130,19 @@ export default function Workspace({ account, leave, sessionError, home }: Props)
       </Stage>
     );
   if (org && storage === "new") return <Setup key={org.id} org={org} account={account} />;
-  const instanceArea =
-    instance || (current.name === "administration" && (!canAdminister(org) || instanceSection(section)));
+  const title = instanceArea
+    ? instance[section as keyof typeof instance]
+    : organizationArea
+      ? settings[section as keyof typeof settings]
+      : accountPage
+        ? "Account"
+        : storage
+          ? section === "credentials"
+            ? "Credentials"
+            : section === "history"
+              ? "History"
+              : "Summary"
+          : current.title;
   const nav = { pages: allowed, current, org };
   const switcher = org && <Switcher items={items} org={org} />;
   const error =
@@ -117,7 +151,7 @@ export default function Workspace({ account, leave, sessionError, home }: Props)
     partial;
   return (
     <div className="workspace">
-      <title>{`${current.title} · Ark`}</title>
+      <title>{pageTitle(title, instanceArea ? undefined : org?.name)}</title>
       <Button className="skip" onPress={() => document.querySelector("main")?.focus()}>
         Skip to content
       </Button>
@@ -135,9 +169,7 @@ export default function Workspace({ account, leave, sessionError, home }: Props)
           <MobileNav {...nav} />
           <div className="small-scope">{switcher}</div>
           <div className="breadcrumb">
-            <span>
-              {instanceArea ? "Instance" : current.name === "settings" ? "Account" : "Organization"}
-            </span>
+            <span>{instanceArea ? "Instance" : accountPage ? "Account" : "Organization"}</span>
             <span aria-hidden="true">/</span>
             {current.title}
           </div>
@@ -167,15 +199,15 @@ export default function Workspace({ account, leave, sessionError, home }: Props)
             </Button>
           </div>
           {current.name === "storage" && storage && org ? (
-            <StoragePage key={path} org={org} id={storage} account={account} />
+            <StoragePage key={`${id}/${storage}`} org={org} id={storage} account={account} />
           ) : (current.name === "overview" || current.name === "storage") && org ? (
             <StorageList key={path} org={org} overview={current.name === "overview"} />
           ) : current.name === "activity" && org ? (
             <Activity key={path} org={org} />
-          ) : current.name === "settings" ? (
+          ) : accountPage ? (
             <Settings key={org?.id} org={org} account={account} />
-          ) : current.name === "administration" ? (
-            <Administration key={path} account={account} org={instance ? undefined : org} />
+          ) : organizationArea || instanceArea ? (
+            <Administration section={section} account={account} org={instanceArea ? undefined : org} />
           ) : null}
           {org && !storage && current.name !== "administration" && current.name !== "settings" && (
             <dl>

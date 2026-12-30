@@ -1,4 +1,6 @@
-import { useRef, useState } from "react";
+import { Navigate, useLocation, useNavigate } from "@tanstack/react-router";
+import { storageTabs } from "../../shell/pages";
+import { useRef } from "react";
 import { Button, Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import type { Account, Organization } from "../../api/client";
 import { Failure, stopped, Waiting } from "../../ui/Feedback";
@@ -45,7 +47,10 @@ function Detail({
   access: Access;
   test: ReturnType<typeof useStorage>["test"];
 }) {
-  const [tab, select] = useState("summary");
+  const navigate = useNavigate();
+  const tab = useLocation({ select: ({ pathname }) => pathname.split("/")[5] ?? "summary" });
+  const select = (key: keyof typeof storageTabs) =>
+    void navigate({ to: storageTabs[key], params: access.path, resetScroll: false });
   const summary = useRef<HTMLDivElement>(null);
   const manage = org.permissions.includes("repository:manage");
   const canTest = manage && !["removed", "stopped"].includes(item.state);
@@ -53,6 +58,8 @@ function Detail({
   const history = org.permissions.includes("audit:read");
   const keys = useKeys(access.path, item, manage);
   const run = item.last_test;
+  if (tab === "credentials" && !manage)
+    return <Navigate to={storageTabs.summary} params={access.path} replace />;
   return (
     <>
       <div className="storage-row">
@@ -116,13 +123,12 @@ function Detail({
       </dl>
       {item.state === "stopped" && <p className="caution">{stopped}</p>}
       {item.state === "removed" && <p>Ark no longer uses this storage. Its record and the bucket remain.</p>}
-      <Tabs
-        selectedKey={tab === "keys" && !manage ? "summary" : tab}
-        onSelectionChange={(key) => select(String(key))}
-      >
+      <Tabs selectedKey={tab} onSelectionChange={(key) => select(key as keyof typeof storageTabs)}>
         <TabList aria-label="Storage">
-          <Tab id="summary" ref={summary}>Summary</Tab>
-          {manage && <Tab id="keys">Credentials</Tab>}
+          <Tab id="summary" ref={summary}>
+            Summary
+          </Tab>
+          {manage && <Tab id="credentials">Credentials</Tab>}
           <Tab id="history">History</Tab>
         </TabList>
         <TabPanel id="summary">
@@ -154,7 +160,7 @@ function Detail({
           {run?.state !== "running" && <LeftByTests key={run?.id} path={access.path} />}
         </TabPanel>
         {manage && (
-          <TabPanel id="keys">
+          <TabPanel id="credentials">
             <Keys
               access={access}
               item={item}

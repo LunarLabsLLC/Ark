@@ -30,7 +30,8 @@
 .settings .block + .block {
   margin-top: var(--ark-space-5);
 }
-.settings h2 + .failure {
+.settings h2 + .failure,
+.admin-panel .block > p + .failure {
   margin-top: var(--ark-space-3);
 }
 .access-row {
@@ -170,7 +171,8 @@ form canvas {
   margin-bottom: 0;
   border-bottom: var(--line);
 }
-.admin-panel .list-tools + p {
+.admin-panel .list-tools + p,
+.admin-panel .list-tools + .block {
   margin-top: var(--ark-space-4);
 }
 .roster {

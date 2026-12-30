@@ -21,6 +21,7 @@ function Editor({
 }) {
   return (
     <Change
+      target={item?.id}
       label={item ? "Edit account" : "Create service account"}
       primary={!item}
       submit={item ? "Save changes" : "Create account"}
@@ -49,15 +50,18 @@ function Editor({
   );
 }
 
+export function useServices(org: string, enabled = true) {
+  return usePages(
+    ["access", org, "services"],
+    (query, signal) => api.GET("/orgs/{org}/service-accounts", { params: { path: { org }, query }, signal }),
+    undefined,
+    enabled,
+  );
+}
+
 export function Services({ org }: { org: Organization }) {
   const canRead = org.permissions.includes("member:read");
-  const accounts = usePages(
-    ["access", org.id, "services"],
-    (query, signal) =>
-      api.GET("/orgs/{org}/service-accounts", { params: { path: { org: org.id }, query }, signal }),
-    undefined,
-    canRead,
-  );
+  const accounts = useServices(org.id, canRead);
   const manage = org.permissions.includes("service_account:manage");
   const roles = useRoles(org.id, manage && canRead);
   const options =

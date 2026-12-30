@@ -1,119 +1,104 @@
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useProjects } from "../access/projects";
+import { denied } from "../api/data";
 import { Activity } from "../activity/Activity";
 import { type Account, type Organization, Problem } from "../api/client";
+import { instance, settings } from "../shell/pages";
 import { Failure } from "../ui/Feedback";
-import { Foreign, visible } from "../ui/Foreign";
+import { Foreign } from "../ui/Foreign";
 import { Organizations, System, Users } from "./instance/Instance";
 import { Providers } from "./instance/Providers";
+import { General, Security } from "./organization/Organization";
 import { Invitations, Members } from "./organization/Members";
+import { Projects } from "./organization/projects/Projects";
 import { Roles } from "./organization/Roles";
 import { Services } from "./organization/Services";
 import { Teams } from "./organization/Teams";
 
-const instancePages = [
-  { id: "organizations", name: "Organizations", panel: <Organizations /> },
-  { id: "users", name: "Users", panel: <Users /> },
-  { id: "providers", name: "Sign-in providers", panel: <Providers /> },
-  { id: "system", name: "System", panel: <System /> },
-  { id: "audit", name: "Audit log", panel: <Activity /> },
-];
+const instancePages = {
+  organizations: <Organizations />,
+  users: <Users />,
+  providers: <Providers />,
+  system: <System />,
+  audit: <Activity />,
+};
 
-export const instanceSection = (id: unknown) => instancePages.some((page) => page.id === id);
-
-export function canAdminister(org?: Organization) {
-  return org?.permissions.some((p) =>
-    [
-      "member:read",
-      "member:manage",
-      "role:manage",
-      "team:manage",
-      "service_account:manage",
-      "api_key:read",
-    ].includes(p),
-  );
+function organizationPages(org: Organization, account: Account, projects: ReturnType<typeof useProjects>) {
+  const can = (permission: Organization["permissions"][number]) => org.permissions.includes(permission);
+  const read = can("member:read");
+  return {
+    general: can("org:read") && <General org={org} />,
+    members: read && <Members org={org} user={account.id} />,
+    invitations: can("member:manage") && <Invitations org={org} />,
+    teams: (read || can("team:manage")) && <Teams org={org} />,
+    roles: (read || can("role:manage")) && <Roles org={org} />,
+    projects: (can("project:read") ||
+      can("project:create") ||
+      (projects.rows.length > 0 && !denied(projects.error))) && <Projects org={org} projects={projects} />,
+    "service-accounts": (read || can("service_account:manage") || can("api_key:read")) && (
+      <Services org={org} />
+    ),
+    security: read && <Security org={org} />,
+  };
 }
 
-export function Administration({ org, account }: { org?: Organization; account: Account }) {
-  const read = org?.permissions.includes("member:read");
-  const groups = [
-    {
-      name: org?.name,
-      pages: [
-        { id: "members", name: "Members", panel: org && read && <Members org={org} user={account.id} /> },
-        {
-          id: "invitations",
-          name: "Invitations",
-          panel: org?.permissions.includes("member:manage") && <Invitations org={org} />,
-        },
-        {
-          id: "roles",
-          name: "Roles",
-          panel: org && (read || org.permissions.includes("role:manage")) && <Roles org={org} />,
-        },
-        {
-          id: "teams",
-          name: "Teams",
-          panel: org && (read || org.permissions.includes("team:manage")) && <Teams org={org} />,
-        },
-        {
-          id: "services",
-          name: "Service accounts",
-          panel: org &&
-            (read ||
-              org.permissions.includes("service_account:manage") ||
-              org.permissions.includes("api_key:read")) && <Services org={org} />,
-        },
-      ].filter((page) => page.panel),
-    },
-    { name: "Instance", pages: account.instance_admin ? instancePages : [] },
-  ].filter((group) => group.pages.length);
+export function Administration({
+  org,
+  account,
+  section,
+}: {
+  org?: Organization;
+  account: Account;
+  section: string;
+}) {
   const navigate = useNavigate();
-  const { section } = useSearch({ strict: false });
-  const pages = groups.flatMap((group) => group.pages);
-  const current = section ? pages.find((page) => page.id === section) : pages[0];
+  const scoped =
+    org && !org.permissions.includes("project:read") && !org.permissions.includes("project:create");
+  const projects = useProjects(org?.id ?? "", !!org && (section === "projects" || !!scoped));
+  const panels: Record<string, React.ReactNode> = org
+    ? organizationPages(org, account, projects)
+    : instancePages;
+  const pages = Object.entries(org ? settings : instance).filter(([id]) => panels[id]);
+  const label = org ? "Organization settings" : "Instance administration";
+  const path = (id: string) => (org ? `/o/${org.id}/settings/${id}` : `/admin/${id}`);
+  const current = pages.find(([id]) => id === section);
   return (
     <div className="administration">
-      <nav aria-label="Administration">
-        {groups.map((group) => (
-          <div className="admin-group" key={group.pages[0].id}>
-            <strong>
-              <Foreign value={group.name ?? ""} />
-            </strong>
-            {group.pages.map((page) => (
-              <Link
-                key={page.id}
-                to="."
-                search={{ section: page.id }}
-                aria-current={current === page ? "page" : undefined}
-              >
-                {page.name}
-              </Link>
-            ))}
-          </div>
-        ))}
+      <nav aria-label={label}>
+        <div className="admin-group">
+          <strong>
+            <Foreign value={org?.name ?? "Instance"} />
+          </strong>
+          {pages.map(([id, name]) => (
+            <Link key={id} to={path(id)} aria-current={section === id ? "page" : undefined}>
+              {name}
+            </Link>
+          ))}
+        </div>
       </nav>
       <label className="field phone">
-        <span>
-          {instanceSection(current?.id) ? "Instance administration" : "Organization administration"}
-        </span>
-        <select
-          value={current?.id ?? ""}
-          onChange={(e) => void navigate({ to: ".", search: { section: e.target.value } })}
-        >
-          {!current && <option value="">Choose a page</option>}
-          {groups.map((group) => (
-            <optgroup key={group.pages[0].id} label={visible(group.name ?? "")}>
-              {group.pages.map((page) => (
-                <option key={page.id} value={page.id}>
-                  {page.name}
-                </option>
-              ))}
-            </optgroup>
+        <span>{label}</span>
+        <select value={current?.[0] ?? ""} onChange={(e) => void navigate({ to: path(e.target.value) })}>
+          {!current && (
+            <option value="" disabled>
+              Choose a page
+            </option>
+          )}
+          {pages.map(([id, name]) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
           ))}
         </select>
       </label>
-      <section key={current?.id} className="admin-panel">
-        {current?.panel ?? <Failure error={new Problem(403, "permission_denied")} />}
+      <section key={`${org?.id}/${section}`} className="admin-panel">
+        {current ? (
+          panels[section]
+        ) : scoped && section === "projects" && (projects.isPending || projects.error) ? (
+          <Projects org={org} projects={projects} />
+        ) : (
+          <Failure error={new Problem(403, "permission_denied")} />
+        )}
       </section>
     </div>
   );

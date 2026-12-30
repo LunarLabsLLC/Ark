@@ -86,6 +86,8 @@ export function refusalReason(reason: Schema["AuditEvent"]["reason"]) {
       return "This bucket cannot be used. Ask the operator of this Ark.";
     case "bucket_in_use":
       return "Another storage already uses this bucket. Check the bucket again.";
+    case "slug_taken":
+      return "That short name is already in use. Choose another short name.";
     case "name_taken":
       return "That name is already in use. Choose another name.";
     case "test_running":
@@ -111,6 +113,9 @@ function explain(error: unknown) {
   if (reason) return reason;
   if (error.status === 422 || error.code === "validation_failed") {
     const field = error.fields?.[0]?.field;
+    if (field === "slug")
+      return "Use 2–48 lowercase letters, digits or inner hyphens. A short name cannot be a UUID.";
+    if (field === "role_id") return "Choose a role that grants access in this scope.";
     if (field === "name") return "Enter a name of 1 to 100 characters without control characters.";
     if (field === "current_password")
       return "Your current password did not match. Enter both passwords again.";

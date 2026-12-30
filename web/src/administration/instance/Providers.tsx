@@ -9,6 +9,7 @@ import { RecordView, Row, useRecord } from "../../ui/Records";
 function Editor({ item }: { item?: Schema["SignInProvider"] }) {
   return (
     <Change
+      target={item?.id}
       label={item ? "Edit provider" : "Add provider"}
       primary={!item}
       submit={item ? "Save changes" : "Add provider"}

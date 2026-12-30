@@ -77,6 +77,7 @@ export function Members({ org, user }: { org: Organization; user: string }) {
               >
                 {options && options.length > 0 && (
                   <Change
+                    target={person.user_id}
                     label={self && person.administrator ? "Step down" : "Change role"}
                     danger={self && person.administrator}
                     title={
@@ -150,6 +151,7 @@ function Invite({
 }) {
   return (
     <Change
+      target={previous?.id}
       label={previous ? "Make a new link" : "Invite member"}
       primary={!previous}
       submit="Create invitation"

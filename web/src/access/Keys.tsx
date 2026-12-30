@@ -1,22 +1,24 @@
+import { useContext } from "react";
 import { CheckboxGroup, FieldError, Label } from "react-aria-components";
 import { api, type Organization, type Schema } from "../api/client";
 import { denied, usePages } from "../api/data";
 import { Check, Field } from "../auth/Fields";
 import { Results, Status, Time } from "../storage/Status";
+import { FormFields, useSaved } from "../auth/resume";
 import { Change, read, reveal } from "../ui/Change";
 import { Foreign, visible } from "../ui/Foreign";
 import { Row } from "../ui/Records";
 import { names, scopes } from "./permissions";
+import { useProjects } from "./projects";
 
 function Project({ org }: { org: string }) {
-  const projects = usePages(["access", org, "projects"], (query, signal) =>
-    api.GET("/orgs/{org}/projects", { params: { path: { org }, query }, signal }),
-  );
+  const projects = useProjects(org);
+  const saved = useSaved("project", ["all", ...projects.rows.map((project) => project.id)]);
   return (
     <>
       <label className="field">
         <span>Access</span>
-        <select name="project" defaultValue="" required>
+        <select name="project" key={saved} defaultValue={saved} required>
           <option value="" disabled>
             Choose access
           </option>
@@ -51,6 +53,7 @@ export function NewKey({
   const path = { org: org.id };
   return (
     <Change
+      target={service?.id ?? org.id}
       label="Create API key"
       title={
         <>
@@ -78,15 +81,35 @@ export function NewKey({
           : api.POST("/orgs/{org}/api-keys", { params: { path }, headers, body }).then(reveal);
       }}
     >
+      <KeyFields org={org} allowed={allowed} />
+      <p>
+        This key can never do more than its owner. When the owner loses a right, the key loses it at the next
+        request.
+      </p>
+    </Change>
+  );
+}
+
+function KeyFields({ org, allowed }: { org: Organization; allowed: Schema["Permission"][] }) {
+  const fields = useContext(FormFields);
+  return (
+    <>
       <div className="pair key-lifetime">
         <Field label="Key name" name="name" maxLength={100} autoFocus />
         <label className="field">
           <span>Expires in (days)</span>
-          <input type="number" name="days" min="1" max="365" defaultValue="30" required />
+          <input
+            type="number"
+            name="days"
+            min="1"
+            max="365"
+            defaultValue={fields.days?.[0] ?? "30"}
+            required
+          />
         </label>
       </div>
       {org.permissions.includes("project:read") && <Project org={org.id} />}
-      <CheckboxGroup name="scopes" isRequired>
+      <CheckboxGroup name="scopes" defaultValue={fields.scopes} isRequired>
         <Label>Scopes</Label>
         {allowed.map((p) => (
           <Check key={p} value={p}>
@@ -96,11 +119,7 @@ export function NewKey({
         ))}
         <FieldError>Select at least one scope.</FieldError>
       </CheckboxGroup>
-      <p>
-        This key can never do more than its owner. When the owner loses a right, the key loses it at the next
-        request.
-      </p>
-    </Change>
+    </>
   );
 }
 

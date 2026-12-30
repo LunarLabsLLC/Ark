@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import { covers, names } from "../../access/permissions";
 import { api, type Organization, payload, type Schema } from "../../api/client";
 import { Check, Field } from "../../auth/Fields";
+import { useSaved } from "../../auth/resume";
 import { Change, read } from "../../ui/Change";
 import { Foreign, visible } from "../../ui/Foreign";
 import { LabelFields, RecordView, Row, useRecord } from "../../ui/Records";
@@ -23,11 +24,12 @@ export function useRoles(org: string, enabled = true) {
 }
 
 export function RoleChoice({ roles, selected }: { roles?: Role[]; selected?: string }) {
+  const saved = useSaved("role", roles?.map((role) => role.id) ?? []);
   if (!roles) return <Field name="role" label="Role ID" />;
   return (
     <label className="field">
       <span>Role</span>
-      <select name="role" required defaultValue={selected ?? ""}>
+      <select name="role" required defaultValue={saved || selected || ""}>
         <option value="" disabled>
           Choose a role
         </option>
@@ -47,6 +49,7 @@ function Editor({ org, role }: { org: Organization; role?: Role }) {
   const preserve = admin && role && role.assigned > Number(org.role.id === role.id);
   return (
     <Change
+      target={role?.id}
       label={role ? "Edit role" : "Create role"}
       primary={!role}
       submit={role ? "Save role" : "Create role"}

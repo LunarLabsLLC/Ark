@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { type Account, api, type Organization, payload, Problem, type Schema } from "../../api/client";
+import { ReturnDraft, usePageState } from "../../auth/resume";
 import { storagePath } from "../../shell/pages";
 import { Copy, Failure, stopped, Waiting } from "../../ui/Feedback";
-import { Foreign, visible } from "../../ui/Foreign";
+import { Foreign, pageTitle, visible } from "../../ui/Foreign";
 import { Stage } from "../../ui/Stage";
 import { CredentialForm, type Place } from "../credentials/CredentialForm";
 import { behindSignIn, denied, identities, names, type Storage, useStorage } from "../data";
@@ -25,17 +26,20 @@ const titles = {
 };
 
 export function Setup({ org, account }: { org: Organization; account: Account }) {
-  const [step, go] = useState<Step>("Where");
-  const [place, setPlace] = useState<Place>();
+  const draft = useContext(ReturnDraft);
+  const [step, go] = useState<Step>(() => steps.find((item) => item === draft?.step) ?? "Where");
+  const [place, setPlace] = useState<Place | undefined>(draft?.place);
   const [policies, setPolicies] = useState<Schema["BucketCheck"]["policies"]>();
   const [saved, save] = useState<Storage>();
+  const storage = saved?.id ?? draft?.saved;
+  usePageState({ step, place, saved: storage });
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (step !== "Where") heading.current?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }, [step]);
-  const back = saved
-    ? { to: storagePath, params: { org: org.id, storage: saved.id } }
+  const back = storage
+    ? { to: storagePath, params: { org: org.id, storage } }
     : { to: "/o/$org/storages", params: { org: org.id } };
   return (
     <Stage
@@ -46,13 +50,13 @@ export function Setup({ org, account }: { org: Organization; account: Account })
         </Link>
       }
     >
-      <title>{`${titles[step]} · Ark`}</title>
+      <title>{pageTitle(titles[step], org.name)}</title>
       <ol className="steps" aria-label="Add storage">
         {steps.map((s, i) => {
           const done = i < steps.indexOf(step);
           return (
             <li key={s} aria-current={step === s ? "step" : undefined} data-done={done}>
-              {done && (!saved || s === "Test") ? <Button onPress={() => go(s)}>{s}</Button> : s}
+              {done && (!storage || s === "Test") ? <Button onPress={() => go(s)}>{s}</Button> : s}
             </li>
           );
         })}
@@ -81,8 +85,9 @@ export function Setup({ org, account }: { org: Organization; account: Account })
           }}
         />
       )}
-      {step === "Owner" && place && (
+      {(step === "Owner" || (step === "Credentials" && !policies)) && place && (
         <Owner
+          resume={step === "Credentials"}
           org={org.id}
           place={place}
           next={(value) => {
@@ -103,8 +108,9 @@ export function Setup({ org, account }: { org: Organization; account: Account })
           }}
         />
       )}
-      {saved && (
+      {storage && (
         <TestStep
+          storage={storage}
           org={org.id}
           token={account.csrf_token}
           saved={saved}
@@ -118,10 +124,12 @@ export function Setup({ org, account }: { org: Organization; account: Account })
 }
 
 function Owner({
+  resume,
   org,
   place,
   next,
 }: {
+  resume: boolean;
   org: string;
   place: Place;
   next: (value: Schema["BucketCheck"]["policies"]) => void;
@@ -140,6 +148,9 @@ function Owner({
       },
     }),
   );
+  useEffect(() => {
+    if (resume && check.data?.usable && !check.error) next(check.data.policies);
+  }, [resume, check.data, check.error, next]);
   if (check.error)
     return (
       <Failure
@@ -239,6 +250,7 @@ function Policies({ policies, provider }: { policies: Schema["BucketCheck"]["pol
 }
 
 function TestStep({
+  storage,
   org,
   token,
   saved,
@@ -248,13 +260,15 @@ function TestStep({
 }: {
   org: string;
   token: string;
-  saved: Storage;
+  storage: string;
+  saved?: Storage;
   summary: boolean;
   started: () => void;
   next: () => void;
 }) {
-  const path = { org, storage: saved.id };
+  const path = { org, storage };
   const { record, test } = useStorage({ path, token }, saved);
+  if (record.isPending) return <Waiting retry={record.refetch} />;
   if (denied(record.error) || !record.data) return <Failure error={record.error} retry={record.refetch} />;
   const item = record.data;
   const run = item.last_test;
@@ -281,7 +295,11 @@ function TestStep({
         !run && (
           <>
             <TestNotice />
-            <Button className="primary" isPending={test.isPending} onPress={() => test.mutate(undefined, { onSuccess: started })}>
+            <Button
+              className="primary"
+              isPending={test.isPending}
+              onPress={() => test.mutate(undefined, { onSuccess: started })}
+            >
               Start test{test.isPending && <span className="spinner" />}
             </Button>
           </>

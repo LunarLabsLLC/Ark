@@ -13,13 +13,20 @@ function access(page: Page, width: number) {
   page.on("console", (message) => messages.push(message.text()));
   page.on("request", (request) => messages.push(request.url()));
   async function visit(name: string) {
+    if (name === "Account settings") {
+      await click("Account");
+      await click(name);
+      return wait("Settings");
+    }
     if (width < 768) await click("Open navigation");
     await page.getByRole("link", { name, exact: true }).press("Enter");
     await wait(name);
   }
   async function section(name: string) {
     if (width < 1024)
-      await page.getByRole("combobox", { name: /administration$/ }).selectOption({ label: name });
+      await page
+        .getByRole("combobox", { name: /administration$|Organization settings/ })
+        .selectOption({ label: name });
     else await page.getByRole("link", { name, exact: true }).press("Enter");
     await wait(name === "Audit log" ? "Instance audit log" : name);
   }
@@ -92,18 +99,119 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       await wait("Overview");
     });
 
+    test("general, project access, security and section bookmarks", async ({ page, ark }) => {
+      const { visit, section, check, click, field, submit, wait } = ui;
+      const base = page.url().replace(/overview$/, "");
+      await visit("Settings");
+      await expect(page).toHaveURL(`${base}settings/general`);
+      await expect(page).toHaveTitle("General · Northwind · Ark");
+      await expect(button(page, "Rename organization")).toBeVisible();
+      await check("general");
+      await click("Rename organization");
+      await field("Organization name").fill("Workshop");
+      await check("rename-organization");
+      await submit("Save name");
+      await expect(page).toHaveTitle("General · Workshop · Ark");
+      await expect(page.getByRole("button", { name: "Switch organization, Workshop" })).toBeVisible();
+      await section("Projects");
+      await expect(page).toHaveURL(`${base}settings/projects`);
+      await expect(page.getByText(/holds access/)).toBeVisible();
+      await check("projects-empty");
+      await click("Create project");
+      await field("Name").fill("Facilities");
+      await field("Description (optional)").fill("Access for the operations team");
+      await field("Short name").fill("facilities");
+      await check("project-editor");
+      await submit("Create project");
+      await click("Edit project");
+      await field("Name").fill("Operations");
+      await submit("Save changes");
+      await expect(page.getByText("Operations", { exact: true })).toBeVisible();
+      await click("View access");
+      await expect(page.getByText(/No roles assigned/)).toBeVisible();
+      await click("Grant access");
+      await page
+        .getByRole("combobox", { name: "Member, team or service account" })
+        .selectOption({ label: "Ada Vale · ada@example.test" });
+      await page.getByRole("combobox", { name: "Role", exact: true }).selectOption({ label: "Viewer" });
+      await expect(page.locator('select[name="role"] option', { hasText: "Owner" })).toHaveCount(0);
+      await check("project-grant");
+      await submit("Grant access");
+      const roster = page.locator(".roster");
+      await expect(roster).toContainText("Member · Viewer");
+      await check("projects");
+      await click("Change role");
+      await page.getByRole("combobox", { name: "Role", exact: true }).selectOption({ label: "Operator" });
+      await submit("Change role");
+      await expect(roster).toContainText("Member · Operator");
+      ark.sql("UPDATE memberships SET role_id = (SELECT id FROM roles WHERE key = 'project-member')");
+      await page.reload();
+      await expect(page.getByText("Operations", { exact: true })).toBeVisible();
+      await expect(button(page, "Create project")).toHaveCount(0);
+      await expect(button(page, "Edit project")).toHaveCount(0);
+      await expect(button(page, "View access")).toHaveCount(0);
+      await check("project-only");
+      ark.sql("UPDATE memberships SET role_id = (SELECT id FROM roles WHERE key = 'owner')");
+      await page.reload();
+      await click("View access");
+      await click("Remove access");
+      await check("project-remove");
+      await submit("Remove access");
+      await expect(roster).toContainText("No roles assigned");
+      await section("Security");
+      await expect(page).toHaveURL(`${base}settings/security`);
+      await page.reload();
+      await expect(page).toHaveTitle("Security · Workshop · Ark");
+      await expect(page.getByText("No second step", { exact: true })).toBeVisible();
+      await check("security");
+      await page.goBack();
+      await wait("Projects");
+      await expect(page.getByText("Operations", { exact: true })).toBeVisible();
+      await page.goto(`${base}administration?section=services`);
+      await expect(page).toHaveURL(`${base}settings/service-accounts`);
+      await wait("Service accounts");
+      await page.goto(`${base}administration?section=users`);
+      await expect(page).toHaveURL(`${ark.url}/#/admin/users`);
+      await wait("Users");
+    });
+
+    test("settings keep previous rows on a failed refresh and close on lost permission", async ({
+      page,
+      ark,
+    }) => {
+      const { visit, section, check, click } = ui;
+      await visit("Settings");
+      await section("Security");
+      await expect(page.getByText("No second step", { exact: true })).toBeVisible();
+      await page.route("**/members?**", (route) => route.abort(), { times: 1 });
+      await click("Refresh");
+      await expect(page.getByRole("alert")).toContainText("Only previously loaded rows");
+      await check("security-partial");
+      await click("Try again");
+      await expect(page.getByRole("alert")).toHaveCount(0);
+      ark.sql("UPDATE memberships SET role_id = (SELECT id FROM roles WHERE key = 'project-member')");
+      await click("Refresh");
+      await expect(page.getByRole("alert")).toContainText("permission");
+      await expect(page.getByText("No second step", { exact: true })).toHaveCount(0);
+      await check("security-denied");
+      await section("General");
+      await expect(page.locator(".access-row")).toContainText(["Northwind", "Project Member"]);
+      await expect(button(page, "Rename organization")).toHaveCount(0);
+    });
+
     test("an invitation opens without persisting its token and grants only the selected role", async ({
       page,
       ark,
     }) => {
-      const { visit, check, click, field, submit, issued, erased, signOut, wait } = ui;
+      const { visit, section, check, click, field, submit, issued, erased, signOut, wait } = ui;
       const org = page.url().split("/").at(-2);
       await post(page, `/orgs/${org}/roles`, {
         name: "Team creator",
         description: "",
-        permissions: ["org:read", "team:manage"],
+        permissions: ["org:read", "team:manage", "project:create"],
       });
-      await visit("Administration");
+      await visit("Settings");
+      await section("Members");
       await click("Invite member");
       await field("Email address").fill("viewer@example.test");
       await page.getByRole("combobox", { name: "Role", exact: true }).selectOption({ label: "Viewer" });
@@ -119,7 +227,8 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       await field("Password").fill(randomBytes(24).toString("hex"));
       await click("Create account and join");
       await wait("Overview");
-      await visit("Administration");
+      await visit("Settings");
+      await section("Members");
       await expect(page.getByText("Taylor (you)", { exact: true })).toBeVisible();
       await expect(button(page, "Invite member")).toHaveCount(0);
       await expect(page.getByRole("link", { name: "Organizations" })).toHaveCount(0);
@@ -129,10 +238,15 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
         "UPDATE memberships SET role_id = (SELECT id FROM roles WHERE name = 'Team creator') WHERE user_id = (SELECT id FROM users WHERE name = 'Taylor')",
       );
       await page.reload();
-      await wait("Teams");
+      await expect(page.getByRole("alert")).toContainText("permission");
+      await section("Teams");
       await expect(button(page, "Create team")).toBeVisible();
       await expect(page.getByText("You do not have permission to list teams.")).toBeVisible();
       await check("create-only");
+      await section("Projects");
+      await expect(button(page, "Create project")).toBeVisible();
+      await expect(page.getByText("You do not have permission to list projects.")).toBeVisible();
+      await check("project-create-only");
       await page.evaluate((url) => location.assign(url), link);
       await wait("This invitation no longer works.");
       await check("spent");
@@ -141,7 +255,8 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       );
       await page.getByRole("link", { name: "Return to Ark" }).click();
       await wait("Overview");
-      await visit("Administration");
+      await visit("Settings");
+      await section("Members");
       await click("Leave organization");
       await submit("Leave organization");
       await wait("No organization");
@@ -186,7 +301,8 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
         ark.sql("UPDATE sessions SET expires_at = clock_timestamp()");
         await focusWindow();
       };
-      await visit("Administration");
+      await visit("Settings");
+      await section("Members");
       await click("Invite member");
       await field("Email address").fill("other@example.test");
       await page.getByRole("combobox", { name: "Role", exact: true }).selectOption({ label: "Viewer" });
@@ -209,7 +325,9 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       await field("Email address").fill("lost@example.test");
       await page.getByRole("combobox", { name: "Role", exact: true }).selectOption({ label: "Viewer" });
       await submit("Create invitation");
-      await expect(page.getByText(/cleared for sign-in.+ If you lose the link, make a new one/)).toBeVisible();
+      await expect(
+        page.getByText(/cleared for sign-in.+ If you lose the link, make a new one/),
+      ).toBeVisible();
       await expect(page.locator(".one-time")).toHaveCount(0);
       await signIn();
       await click("Close");
@@ -233,7 +351,8 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
         INSERT INTO memberships (organization_id, user_id, role_id)
         SELECT o.id, u.id, r.id FROM users u CROSS JOIN organizations o CROSS JOIN roles r WHERE r.key =
           CASE WHEN u.name = 'Morgan Lee' THEN 'admin' ELSE 'viewer' END AND u.name <> 'Ada Vale'`);
-      await visit("Administration");
+      await visit("Settings");
+      await section("Members");
       await expect(page.getByText(/This organization needs an owner/)).toBeVisible();
       const morgan = page.locator(".access-row").filter({ hasText: "Morgan Lee" });
       await expect(morgan).toContainText("Only this person");
@@ -311,7 +430,7 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       await click("Delete account");
       await submit("Delete account");
       await expect(page.getByText("No service accounts.")).toBeVisible();
-      await expect(page.getByRole("heading", { name: "Administration", exact: true })).toBeFocused();
+      await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeFocused();
       await section("Roles");
       await click("Delete role");
       await submit("Delete role");
@@ -447,7 +566,7 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       await expect(button(page, "Connect")).toBeVisible();
       await check("provider-refused");
       await visit("Overview");
-      await visit("Settings");
+      await visit("Account settings");
       await expect(button(page, "Connect")).toBeVisible();
       await expect(page.getByRole("alert")).toHaveCount(0);
     });
@@ -459,9 +578,9 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       const { visit, check, click, field, wait, submit, password, signIn, issued, erased, key } = ui;
       ark.sql(`INSERT INTO sessions (token_hash, user_id, authenticated_at, expires_at)
         SELECT decode(repeat('aa', 32), 'hex'), id, now(), now() + interval '1 day' FROM users`);
-      await visit("Settings");
+      await visit("Account settings");
       await expect(button(page, "Sign out everywhere else")).toBeVisible();
-      await check("settings");
+      await check("account-settings");
       await click("Sign out everywhere else");
       await submit("Sign out everywhere else");
       await expect(page.getByText("No other sessions.")).toBeVisible();
@@ -535,7 +654,7 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       await click("Rename");
       await field("Passkey name").fill("Office");
       await submit("Save name");
-      await expect(page.getByText("Office", { exact: true })).toBeVisible();
+      await expect(page.locator(".access-row").getByText("Office", { exact: true })).toBeVisible();
       await click("Remove passkey");
       await submit("Remove passkey");
       await expect(button(page, "Remove passkey")).toHaveCount(0);

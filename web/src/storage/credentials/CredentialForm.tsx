@@ -1,8 +1,9 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { Fragment, useState, type ReactNode } from "react";
 import { Form } from "react-aria-components";
-import { api, csrf, payload, type Prompt, type Schema } from "../../api/client";
+import { api, csrf, payload, requiresSignIn, type Prompt, type Schema } from "../../api/client";
 import { Check, Field, Submit } from "../../auth/Fields";
+import { useEntries } from "../../auth/resume";
 import { Failure } from "../../ui/Feedback";
 import { identities, names, type Storage } from "../data";
 
@@ -29,6 +30,7 @@ export function CredentialForm(props: Props) {
   const [busy, pending] = useState(false);
   const { data: prompt } = useQuery<Prompt | null>({ queryKey: ["prompt"], queryFn: skipToken });
   const { org, identity, token } = props;
+  const [restored] = useEntries("credentials");
   async function submit(data: FormData) {
     if (busy) return;
     pending(true);
@@ -67,6 +69,7 @@ export function CredentialForm(props: Props) {
   }
   return (
     <Form
+      data-resume="credentials"
       autoComplete="off"
       onSubmit={(event) => {
         event.preventDefault();
@@ -102,12 +105,16 @@ export function CredentialForm(props: Props) {
             </Fragment>
             <label className="field">
               <span>End date (optional, local time)</span>
-              <input name={`${role}.expires_at`} type="datetime-local" />
+              <input
+                name={`${role}.expires_at`}
+                defaultValue={restored?.[`${role}.expires_at`]?.[0]}
+                type="datetime-local"
+              />
             </label>
           </fieldset>
         ))}
       </div>
-      <Check isRequired name="bypass_denied">
+      <Check isRequired name="bypass_denied" defaultSelected={!!restored?.bypass_denied?.length}>
         {({ isInvalid }) => (
           <>
             Both policies deny <code>s3:BypassGovernanceRetention</code>. Ark cannot test this.
@@ -115,7 +122,11 @@ export function CredentialForm(props: Props) {
           </>
         )}
       </Check>
-      {error != null && <Failure error={error} hint="Enter the credentials again before saving." />}
+      {requiresSignIn(error) ? (
+        <p role="status">Enter the credentials again before saving.</p>
+      ) : (
+        error != null && <Failure error={error} hint="Enter the credentials again before saving." />
+      )}
       <Submit busy={busy} label={identity ? "Save replacement" : "Register storage"} />
     </Form>
   );

@@ -23,6 +23,9 @@ export class Problem extends Error {
   }
 }
 
+export const requiresSignIn = (error: unknown) =>
+  error instanceof Problem && (error.status === 401 || error.code === "recent_sign_in_required");
+
 const csrfHeader = "X-Csrf-Token";
 export const csrf = (token: string) => ({ [csrfHeader]: token });
 
@@ -46,7 +49,7 @@ export const api = createClient<paths>({
     );
     const path = new URL(request.url).pathname.slice("/api/v1".length);
     if (client.getQueryData(["me"]) && !path.startsWith("/auth/")) {
-      if (error.status === 401 || error.code === "recent_sign_in_required") {
+      if (requiresSignIn(error)) {
         client.setQueryData<Prompt>(["prompt"], error.status === 401 ? "expired" : "recent");
       } else if (error.status === 403 && path !== "/me") {
         void client.invalidateQueries({ queryKey: ["me"] });

@@ -2,12 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useLocation } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Button, Form } from "react-aria-components";
-import { api, client, csrf, payload, Problem, type Prompt, type Schema } from "../api/client";
+import { api, client, csrf, payload, Problem, type Prompt, type Schema, type Account } from "../api/client";
 import { Failure, refusalReason, Waiting } from "../ui/Feedback";
 import { Foreign } from "../ui/Foreign";
 import { Icon } from "../ui/Icon";
 import { Field, Submit } from "./Fields";
 import { passkey, supportsPasskeys } from "./passkey";
+import { rememberPage } from "./resume";
 
 const providerSession = "ark.providerSession";
 const returningWithSession = location.pathname === "/sign-in" && sessionStorage.getItem(providerSession);
@@ -17,7 +18,10 @@ export function leaveForProvider(address: string, expired = false) {
   const target = new URL(address);
   if (target.protocol !== "https:" || target.username || target.password)
     throw new Problem(502, "provider_failed");
-  if (!expired && client.getQueryData(["me"])) sessionStorage.setItem(providerSession, "1");
+  const account = client.getQueryData<Account>(["me"]);
+  if (!expired && account) sessionStorage.setItem(providerSession, "1");
+  const prompt = client.getQueryData<Prompt>(["prompt"]);
+  if (!account || prompt) rememberPage(account?.id, prompt === "recent");
   location.assign(target);
 }
 
@@ -189,7 +193,7 @@ function Credentials({
   if (failure?.error instanceof Problem && failure.error.code === "already_set_up") return <Closed />;
   return (
     <>
-      <title>{`${title} · Ark`}</title>
+      {!prompt && <title>{`${title} · Ark`}</title>}
       <h1>{title}</h1>
       {returningWithSession && initial?.step === "none" && generation === 0 && (
         <p role="status">{refusalReason("signed_out")}</p>

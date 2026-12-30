@@ -1,7 +1,8 @@
 import { usePages } from "../../api/data";
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { api, client, type Schema } from "../../api/client";
+import { ReturnDraft, usePageState } from "../../auth/resume";
 import { Foreign } from "../../ui/Foreign";
 import { type Access, type Credential, identities, names, type Storage, storageKey } from "../data";
 import { KeyState, Results, Time } from "../Status";
@@ -61,7 +62,11 @@ export function Keys({
   query: ReturnType<typeof useKeys>;
   ready: () => void;
 }) {
-  const [editing, edit] = useState<Schema["StorageIdentity"]>();
+  const resumed = useContext(ReturnDraft)?.selected;
+  const [editing, edit] = useState<Schema["StorageIdentity"] | undefined>(
+    identities.find((id) => id === resumed),
+  );
+  usePageState({ selected: editing });
   const cancelled = useRef<Schema["StorageIdentity"]>(undefined);
   const allowed = !["testing", "stopped", "removed"].includes(item.state);
   if (allowed && editing)

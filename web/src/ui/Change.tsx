@@ -1,8 +1,19 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Dialog, DialogTrigger, Form, Heading, Modal, ModalOverlay } from "react-aria-components";
-import { type Account, api, client, csrf, payload, Problem, type Prompt, type Schema } from "../api/client";
+import {
+  type Account,
+  api,
+  client,
+  csrf,
+  payload,
+  Problem,
+  requiresSignIn,
+  type Prompt,
+  type Schema,
+} from "../api/client";
 import { Field, SecretGeneration, Submit } from "../auth/Fields";
+import { FormFields, ReturnDraft, useEntries } from "../auth/resume";
 import { Time } from "../storage/Status";
 import { Copy, Failure } from "./Feedback";
 
@@ -34,6 +45,7 @@ const once = "Ark shows this one time. It cannot be shown again.";
 
 type Props = {
   label: string;
+  target?: string;
   submit?: string;
   title?: ReactNode;
   children?: ReactNode;
@@ -67,11 +79,15 @@ function QR({ png }: { png: string }) {
 }
 
 export function Change(props: Props) {
-  const [open, setOpen] = useState(false);
+  const key = `${props.label}:${props.target ?? ""}`;
+  const [restored, reset] = useEntries(key);
+  const cleared = useContext(ReturnDraft)?.cleared === key;
+  const [open, setOpen] = useState(!!restored || cleared);
   const [busy, pending] = useState(false);
   const [secret, show] = useState<Delivery>();
   const [confirm, ask] = useState(false);
-  const [message, say] = useState("");
+  const clearedMessage = `The secret was cleared for sign-in. It cannot be shown again. ${props.delivery ?? ""}`;
+  const [message, say] = useState(cleared ? clearedMessage : "");
   const [error, fail] = useState<unknown>();
   const controller = useRef<AbortController | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -106,6 +122,7 @@ export function Change(props: Props) {
 
   function close() {
     setOpen(false);
+    reset(undefined);
     show(undefined);
     ask(false);
     say("");
@@ -120,9 +137,9 @@ export function Change(props: Props) {
     if (secret) {
       show(undefined);
       ask(false);
-      say(`The secret was cleared for sign-in. It cannot be shown again. ${delivery}`);
+      say(clearedMessage);
     }
-  }, [open, prompt, secret, delivery]);
+  }, [open, prompt, secret, clearedMessage]);
 
   useEffect(() => {
     if (!open) return;
@@ -223,7 +240,9 @@ export function Change(props: Props) {
               </div>
             ) : message ? (
               <>
-                <p role="status">{message}</p>
+                <p role="status" data-cleared={message === clearedMessage ? key : undefined}>
+                  {message}
+                </p>
                 <Button className="secondary" onPress={close}>
                   Close
                 </Button>
@@ -232,11 +251,12 @@ export function Change(props: Props) {
               <SecretGeneration value={generation}>
                 <Form
                   ref={mount}
+                  data-resume={secret || !props.children ? undefined : key}
                   autoComplete="off"
                   onSubmit={(event) => {
                     event.preventDefault();
                     const filled = entries(event.currentTarget);
-                    if (filled !== "[]" && filled === initial.current) return close();
+                    if (!restored && filled !== "[]" && filled === initial.current) return close();
                     void send(new FormData(event.currentTarget));
                   }}
                 >
@@ -265,14 +285,18 @@ export function Change(props: Props) {
                       )}
                     </>
                   ) : (
-                    props.children
+                    <FormFields value={restored ?? {}}>{props.children}</FormFields>
                   )}
                   {delivery && (
                     <p>
                       {once} {setup ? endsSessions : delivery}
                     </p>
                   )}
-                  {error != null && <Failure error={error} />}
+                  {requiresSignIn(error) ? (
+                    <p role="status">The change was not saved. Review the form and submit it again.</p>
+                  ) : (
+                    error != null && <Failure error={error} />
+                  )}
                   <div className="storage-row end">
                     {secret && !setup ? (
                       <Button className="primary" onPress={close}>

@@ -1,10 +1,11 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { Navigate, useLocation, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useLayoutEffect, useState } from "react";
 import { Button, Dialog, Modal, ModalOverlay } from "react-aria-components";
 import { api, client, csrf, payload, Problem, type Prompt, session } from "../api/client";
 import { Invitation } from "../auth/Invitation";
 import { SignIn } from "../auth/SignIn";
+import { ReturnDraft, takeReturn } from "../auth/resume";
 import { Failure, Waiting } from "../ui/Feedback";
 import { Stage } from "../ui/Stage";
 
@@ -32,6 +33,14 @@ export function App() {
   const me = useQuery({ queryKey: ["me"], queryFn: ({ signal }) => session(signal), enabled: !prompt });
   const account = me.data;
   const providerReturn = location.pathname === "/sign-in";
+  const [draft, discard] = useState(takeReturn);
+  const [returning, setReturning] = useState(!!draft);
+  const resume = account && draft && (draft.user ?? account.id) === account.id ? draft : undefined;
+  useLayoutEffect(() => {
+    if (!draft || !account) return;
+    if (path === draft.path) setReturning(false);
+    if (!resume || (path !== draft.path && (!returning || path !== "/"))) discard(undefined);
+  }, [draft, resume, path, returning, account]);
 
   async function leave() {
     if (account) {
@@ -87,6 +96,10 @@ export function App() {
         {account && <a href="/">Return to Ark</a>}
       </Stage>
     );
+  if (returning && resume && path === "/" && resume.path !== "/")
+    return (
+      <Navigate to={resume.path} search={{ org: resume.org, removed: resume.removed || undefined }} replace />
+    );
   const dismiss = () => {
     if (prompt === "recent") client.setQueryData(["prompt"], null);
   };
@@ -98,15 +111,17 @@ export function App() {
         </Stage>
       ) : (
         account && (
-          <Suspense fallback={<Stage />}>
-            <Workspace
-              key={account.id}
-              account={account}
-              leave={leave}
-              sessionError={prompt ? null : me.error}
-              home={() => navigate({ to: "/", replace: true })}
-            />
-          </Suspense>
+          <ReturnDraft value={resume?.path === path ? resume : undefined}>
+            <Suspense fallback={<Stage />}>
+              <Workspace
+                key={account.id}
+                account={account}
+                leave={leave}
+                sessionError={prompt ? null : me.error}
+                home={() => navigate({ to: "/", replace: true })}
+              />
+            </Suspense>
+          </ReturnDraft>
         )
       )}
       {prompt && account && (

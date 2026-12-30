@@ -11,6 +11,7 @@ import {
   type TextFieldProps,
 } from "react-aria-components";
 import { Icon } from "../ui/Icon";
+import { FormFields } from "./resume";
 
 export const SecretGeneration = createContext(0);
 
@@ -21,12 +22,18 @@ export function Field({
   ...props
 }: TextFieldProps & { label: string; help?: string }) {
   const generation = useContext(SecretGeneration);
+  const fields = useContext(FormFields);
   return (
     <TextField
       key={props.type === "password" ? generation : undefined}
       autoFocus={autoFocus && matchMedia("(pointer: fine)").matches}
       isRequired
       {...props}
+      defaultValue={
+        props.type !== "password" && props.name
+          ? (fields[props.name]?.[0] ?? props.defaultValue)
+          : props.defaultValue
+      }
       className="field"
     >
       <Label>{label}</Label>
@@ -47,8 +54,14 @@ export function Submit({ label, busy, danger }: { label: string; busy: boolean; 
 }
 
 export function Check({ children, ...props }: CheckboxProps) {
+  const fields = useContext(FormFields);
+  const values = props.name && !props.isDisabled ? fields[props.name] : undefined;
   return (
-    <Checkbox className="consent" {...props}>
+    <Checkbox
+      className="consent"
+      {...props}
+      defaultSelected={values ? values.length > 0 : props.defaultSelected}
+    >
       {(state) => (
         <>
           <span className="check" aria-hidden="true">

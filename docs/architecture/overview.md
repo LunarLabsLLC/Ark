@@ -2,7 +2,7 @@
 
 Ark plans backups of machines, virtual machines, clusters and databases, runs them, proves that they can be restored, and restores them. This page explains the parts, how they talk, and in which order they are built. The reasons are in the [decision records](../adr/0001-stack.md), the tables of Phase 1 in the [data model](data-model.md), a [sketch of later tables](data-model-later.md) beside it, the attacks in the [threat model](../security/threat-model.md).
 
-**Of `ark-server`, only the skeleton (#7) and the accounts, organizations and permissions (#8) are implemented.** The [readiness page](../readiness.md) says what works. Values marked *(proposed)* are settled in the phase that builds them.
+**Of `ark-server`, only the skeleton (#7), the accounts, organizations and permissions (#8) and the registration of S3 storages (#9) are implemented.** The [readiness page](../readiness.md) says what works. Values marked *(proposed)* are settled in the phase that builds them.
 
 **This page shows the whole product, so most of it is a plan.** What the code of Phase 1 must keep is the [Phase 1 baseline](../security/threat-model.md#phase-1-baseline). Agents, jobs, the gateway, repositories, restores, deletion, locks and every change in Proxmox do not exist in Phase 1. Each stays off until its [gate](../security/threat-model.md#later-phase-gates) is open, and where this page and a gate differ, the gate is right.
 
@@ -267,13 +267,13 @@ A person adds a storage once. From Phase 2 Ark then creates one repository for e
 
 This is Phase 1, with the rules [A6 and A7](../security/threat-model.md#a6-one-owner-for-each-bucket) of the baseline.
 
-1. **The operator records the bucket first,** in the configuration or with a command on the server: which provider is behind an address, to whom the real bucket belongs, and which buckets a PBS uses, or that none does. No page of the web app can do this. The wizard shows the command.
+1. **The operator records the bucket first,** with [commands on the server](../integrations/s3.md#what-the-operator-does-first): which provider is behind an address, to whom the real bucket belongs, and which buckets a PBS uses, or that none does. No page of the web app can do this. The wizard shows the command.
 2. A person enters address, bucket and two credentials, reader and maintenance. **Ark sends nothing yet.**
 3. **Ark looks up the owner.** Unknown, another organization, reserved or in conflict means refused, with zero requests to the bucket. The person does not learn which of these it was.
-4. The person names who can sign in to the storage account when Ark is gone.
+4. From Phase 2 the person names who can sign in to the storage account when Ark is gone. That belongs to the [recovery kit](../security/threat-model.md#g1-first-repository-and-recovery-kit), and Phase 1 does not ask for it.
 5. Ark connects through the one client that [checks the address](../security/threat-model.md#a8-one-way-out-to-the-network) at each connection.
-6. **Ark tests with objects that it has just made itself,** below a random name in the prefix: write, read, overwrite, delete, multipart, addressing style and versioning. It does not list the bucket and sets no lock. It tests each identity on these objects. A reader that can write or delete, any identity that can delete versions, and one key for everything are **refused**. The test of deleting versions needs a version that is known to have no lock, so a storage without versions and a bucket with a default retention are [refused too](../security/threat-model.md#a7-registering-a-storage).
-7. The result is saved as the abilities of this storage. The compatibility matrix in the documentation comes from the same test. **It is no statement about backups or locks.**
+6. **Ark tests with objects that it has just made itself,** below a random name in the prefix: write, read, overwrite, delete, multipart and versioning. It does not list the bucket and sets no lock. It tests each identity on these objects. A reader that can write or delete, any identity that can delete versions, and one key for everything are **refused**. The test of deleting versions needs a version that is known to have no lock, so a storage without versions and a bucket with a default retention are [refused too](../security/threat-model.md#a7-registering-a-storage).
+7. The result is saved as the abilities of this storage. The [list of tested providers](../integrations/s3.md#what-was-tried) comes from the same test. **It is no statement about backups or locks.**
 
 **Later, each behind its gate:** the access of machines with its refusals outside its prefix, for a deletion, for overwriting and after its end ([G3](../security/threat-model.md#g3-agents-and-their-access)), and a real deletion that a lock refuses ([G9](../security/threat-model.md#g9-immutability)). Where a provider cannot limit a machine in this way, machines use the [gateway](#gateway).
 

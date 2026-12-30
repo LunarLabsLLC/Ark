@@ -23,6 +23,7 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/identity/openid/openidtest"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/egress"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/secret"
+	"github.com/LunarLabsLLC/Ark/backend/internal/storages/s3"
 )
 
 const (
@@ -53,7 +54,7 @@ var (
 
 func TestA8(t *testing.T) {
 	t.Parallel()
-	for name, test := range map[string]func(*testing.T){
+	for name, test := range map[string]func(*testing.T, reader){
 		"egress-address-notations":              addressNotations,
 		"egress-name-moves":                     nameMoves,
 		"egress-allowed-name-forbidden-address": allowedNameForbiddenAddress,
@@ -63,9 +64,25 @@ func TestA8(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			test(t)
+			test(t, read)
+			t.Run("storage", func(t *testing.T) { test(t, readStorage) })
 		})
 	}
+}
+
+type reader = func(t *testing.T, client *http.Client, address string) (string, error)
+
+func readStorage(t *testing.T, client *http.Client, address string) (string, error) {
+	t.Helper()
+	at, err := url.Parse(address)
+	if err != nil {
+		t.Fatalf("%s: %v", address, err)
+	}
+	bucket := strings.Trim(at.Path, "/")
+	at.Path = ""
+	place := s3.Place{Address: at.String(), Bucket: bucket, Region: "us-east-1", Addressing: s3.PathStyle}
+	answer, err := s3.New(client).Send(t.Context(), place, s3.Key{}, s3.Request{Method: http.MethodGet, Object: "object"})
+	return string(answer.Body), err
 }
 
 type world struct {
@@ -173,7 +190,7 @@ func read(t *testing.T, client *http.Client, address string) (string, error) {
 	return string(body), err
 }
 
-func addressNotations(t *testing.T) {
+func addressNotations(t *testing.T, read reader) {
 	asked := func(address string, listed bool, leads ...string) []string {
 		w := unreachable()
 		at, err := url.Parse(address)
@@ -286,7 +303,7 @@ func spelled(t *testing.T, host string, listed bool, leads string) (lookups int,
 	return w.lookups, w.connections()
 }
 
-func nameMoves(t *testing.T) {
+func nameMoves(t *testing.T, read reader) {
 	for _, moved := range []string{"127.0.0.1", "169.254.169.254", "::1", "10.0.0.1", machine} {
 		w := answers(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "hello") })
 		w.leads("storage.example.com", []string{public}, []string{moved})
@@ -306,7 +323,7 @@ func nameMoves(t *testing.T) {
 	}
 }
 
-func allowedNameForbiddenAddress(t *testing.T) {
+func allowedNameForbiddenAddress(t *testing.T, read reader) {
 	const database, internal = "10.0.0.5", "10.0.0.6"
 	rules := egress.Rules{
 		Private: []string{
@@ -415,7 +432,7 @@ func allowedNameForbiddenAddress(t *testing.T) {
 	}
 }
 
-func redirect(t *testing.T) {
+func redirect(t *testing.T, read reader) {
 	for _, status := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
 		for _, target := range []string{"https://other.example.com/", "/again", "http://127.0.0.1/", "https://169.254.169.254/"} {
 			requests := 0
@@ -444,6 +461,14 @@ func redirect(t *testing.T) {
 			}
 		}
 	}
+	w := answers(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "https://other.example.com/")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	})
+	w.leads(anyName, []string{public})
+	if body, err := read(t, egress.NewClient(w.Network, egress.Rules{}), site); body != "" || err != nil || len(w.connections()) != 1 {
+		t.Errorf("a redirect: %q %v", body, err)
+	}
 	idp, reached := openidtest.Start(t), openidtest.Start(t)
 	idp.RedirectEverything(reached.Issuer)
 	client := openid.New(egress.NewClient(idp.Network(), egress.Rules{}))
@@ -452,11 +477,11 @@ func redirect(t *testing.T) {
 	}
 }
 
-func endlessAnswer(t *testing.T) {
+func endlessAnswer(t *testing.T, read reader) {
 	const limit = 1 << 20
 	chunk := bytes.Repeat([]byte("x"), 32<<10)
 	w := answers(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
+		switch strings.TrimSuffix(r.URL.Path, "/object") {
 		case "/body":
 			for {
 				if _, err := w.Write(chunk); err != nil {
@@ -487,10 +512,10 @@ func endlessAnswer(t *testing.T) {
 		t.Errorf("a body at the limit: %d bytes, %v", len(body), err)
 	}
 	body, err := read(t, client, site+"/body")
-	if _, limited := errors.AsType[*http.MaxBytesError](err); !limited || len(body) != limit {
+	if _, limited := errors.AsType[*http.MaxBytesError](err); !limited || len(body) > limit {
 		t.Errorf("an endless body: %d bytes, %v", len(body), err)
 	}
-	if _, err := read(t, client, site+"/headers"); err == nil || !strings.Contains(err.Error(), "headers exceeded") {
+	if _, err := read(t, client, site+"/headers"); err == nil || !strings.Contains(errors.Unwrap(err).Error(), "headers exceeded") {
 		t.Errorf("endless headers: %v", err)
 	}
 
@@ -513,7 +538,7 @@ func endlessAnswer(t *testing.T) {
 	})
 }
 
-func plainHTTP(t *testing.T) {
+func plainHTTP(t *testing.T, read reader) {
 	w := answers(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "hello") })
 	w.leads("storage.example.com", []string{public})
 	w.leads("other.example.org", []string{public})

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/LunarLabsLLC/Ark/backend/internal/app"
+	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database/databasetest"
 )
 
@@ -43,6 +44,14 @@ func TestMigrateRefusesAnApplicationWithTooManyRights(t *testing.T) {
 			execute(t, owner, "GRANT CREATE ON SCHEMA public TO "+quoted(spare))
 			databasetest.Administer(t, "GRANT "+quoted(spare)+" TO "+quoted(db.application)+" WITH INHERIT FALSE")
 		},
+		"a member of a role that may write what the operator records": func(t *testing.T, owner *pgxpool.Pool, db *databases, spare *url.URL) {
+			execute(t, owner, "ALTER DEFAULT PRIVILEGES GRANT INSERT ON TABLES TO "+quoted(spare))
+			databasetest.Administer(t, "GRANT "+quoted(spare)+" TO "+quoted(db.application))
+		},
+		"a member of a role that may read every table": func(t *testing.T, owner *pgxpool.Pool, db *databases, spare *url.URL) {
+			execute(t, owner, "ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO "+quoted(spare))
+			databasetest.Administer(t, "GRANT "+quoted(spare)+" TO "+quoted(db.application))
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -72,11 +81,70 @@ func TestMigrateRefusesAnApplicationWithTooManyRights(t *testing.T) {
 		if err := starts(); err != nil {
 			t.Fatal(err)
 		}
-		databasetest.Administer(t, "GRANT "+quoted(db.owner)+" TO "+quoted(db.application))
-		if err := starts(); err == nil || !strings.Contains(err.Error(), tooManyRights) {
-			t.Errorf("the server starts as a member of the owner: %v", err)
+		for _, role := range []string{database.OpenerOf(db.owner.User.Username()), quoted(db.owner)} {
+			databasetest.Administer(t, "GRANT "+role+" TO "+quoted(db.application))
+			if err := starts(); err == nil || !strings.Contains(err.Error(), tooManyRights) {
+				t.Errorf("the server starts as a member of %s: %v", role, err)
+			}
+			databasetest.Administer(t, "REVOKE "+role+" FROM "+quoted(db.application))
 		}
 	})
+}
+
+func TestMigrateGivesTheCredentialsToAnotherRole(t *testing.T) {
+	t.Parallel()
+	var db databases
+	db.owner, db.application = databasetest.URLs(t)
+	owner := connect(t, db.owner.String())
+	opener := database.OpenerOf(db.owner.User.Username())
+	refuses := func(what, reason string) {
+		t.Helper()
+		if err := migrate(t, db); err == nil || !strings.Contains(err.Error(), reason) {
+			t.Errorf("%s: the migration = %v", what, err)
+		}
+	}
+
+	databasetest.Administer(t, "ALTER ROLE "+opener+" LOGIN")
+	refuses("an owner that can sign in", "can sign in")
+	databasetest.Administer(t, "ALTER ROLE "+opener+" NOLOGIN CREATEDB")
+	refuses("an owner with a right of an administrator", "can sign in")
+	databasetest.Administer(t, "ALTER ROLE "+opener+" NOCREATEDB")
+	administrator, other := databasetest.URLs(t)
+	databasetest.Administer(t, "ALTER ROLE "+quoted(administrator)+" CREATEROLE")
+	for what, c := range map[string]struct{ role, member, options string }{
+		"the application as a member":        {opener, quoted(db.application), ""},
+		"another member":                     {opener, quoted(other), ""},
+		"another member that only grants it": {opener, quoted(other), " WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"},
+		"an administrator that sets it":      {opener, quoted(administrator), " WITH ADMIN TRUE, INHERIT FALSE, SET TRUE"},
+		"an administrator that inherits it":  {opener, quoted(administrator), " WITH ADMIN TRUE, INHERIT TRUE, SET FALSE"},
+		"an owner that is a member":          {quoted(other), opener, ""},
+	} {
+		databasetest.Administer(t, "GRANT "+c.role+" TO "+c.member+c.options)
+		refuses(what, "revoke these memberships")
+		databasetest.Administer(t, "REVOKE "+c.role+" FROM "+c.member)
+	}
+	databasetest.Administer(t, "DROP ROLE "+opener)
+	create := `CREATE ROLE "` + opener + `" NOLOGIN; GRANT "` + opener + `" TO ` + quoted(db.owner)
+	refuses("no owner, and a user that cannot make one", create)
+	databasetest.Administer(t, create)
+	databasetest.Administer(t, "GRANT "+opener+" TO "+quoted(administrator)+" WITH ADMIN TRUE, INHERIT FALSE, SET FALSE")
+	if err := migrate(t, db); err != nil {
+		t.Fatalf("after the command that the error names: %v", err)
+	}
+	if err := migrate(t, db); err != nil {
+		t.Errorf("the second time: %v", err)
+	}
+	databasetest.Administer(t, "ALTER ROLE "+quoted(db.owner)+" CREATEROLE")
+	if err := migrate(t, db); err != nil {
+		t.Errorf("a user that can make roles: %v", err)
+	}
+
+	var owns, public bool
+	if err := owner.QueryRow(t.Context(), `
+		SELECT pg_get_userbyid(proowner) = $1, EXISTS (SELECT 1 FROM aclexplode(proacl) WHERE grantee = 0) FROM pg_proc WHERE proname = 'open_credential'`,
+		opener).Scan(&owns, &public); err != nil || !owns || public {
+		t.Errorf("open_credential belongs to %s: %v, everybody may call it: %v, %v", opener, owns, public, err)
+	}
 }
 
 func TestMigrateLeavesOtherTablesAlone(t *testing.T) {

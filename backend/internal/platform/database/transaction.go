@@ -23,11 +23,15 @@ const mostRuns = 5
 
 func InTx(ctx context.Context, pool *pgxpool.Pool, fn func(tx pgx.Tx) error) error {
 	for run := 1; ; run++ {
-		err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, fn)
+		err := Once(ctx, pool, fn)
 		if _, interrupted := violated(err, "40001", "40P01"); !interrupted || run == mostRuns {
 			return err
 		}
 	}
+}
+
+func Once(ctx context.Context, pool *pgxpool.Pool, fn func(tx pgx.Tx) error) error {
+	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, fn)
 }
 
 func Passed(ctx context.Context, db Querier, at time.Time) (passed bool, err error) {

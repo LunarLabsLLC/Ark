@@ -17,3 +17,38 @@ services:
       interval: 1s
       timeout: 5s
       retries: 60
+
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:a983f12acfd924339915814eac52147034055aaf58d3f1374f1f51dd4a1bc8e9
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: ark
+      MINIO_ROOT_PASSWORD: ark-at-test
+      MINIO_DOMAIN: example.com
+    ports:
+      - "127.0.0.1:59000:9000"
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "sh", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000"]
+      interval: 1s
+      timeout: 5s
+      retries: 60
+
+  versitygw:
+    image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+    command: ["--iam-dir", "/users", "--virtual-domain", "example.com", "--health", "/health", "posix", "--versioning-dir", "/versions", "/data"]
+    environment:
+      ROOT_ACCESS_KEY: ark
+      ROOT_SECRET_KEY: ark-at-test
+    ports:
+      - "127.0.0.1:57070:7070"
+    volumes:
+      - /users
+      - /versions
+      - /data
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--output-document=/dev/null", "http://127.0.0.1:7070/health"]
+      interval: 1s
+      timeout: 5s
+      retries: 60

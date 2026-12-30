@@ -46,7 +46,7 @@ var shownOnce = map[string][]string{
 	"POST /api/v1/orgs/{org}/service-accounts/{service_account}/api-keys": {"secret"},
 }
 
-var secretFields = []string{"client_secret", "code", "current_password", "invitation", "new_password", "password", "secret", "token"}
+var secretFields = []string{"access_key_id", "client_secret", "code", "current_password", "invitation", "new_password", "password", "secret", "secret_access_key", "session_token", "token"}
 
 var cookieNames = []string{transport.SessionCookie, transport.AttemptCookie}
 
@@ -81,6 +81,19 @@ func (c *collection) add(name, value string) {
 	}
 }
 
+func (c *collection) sent(pattern string, body object) {
+	for field, value := range body {
+		switch value := value.(type) {
+		case object:
+			c.sent(pattern, value)
+		case string:
+			if slices.Contains(secretFields, field) {
+				c.add(field+" sent to "+pattern, value)
+			}
+		}
+	}
+}
+
 type delivery struct{ name, value string }
 
 func (c *collection) deliver(place string, deliveries ...delivery) {
@@ -105,11 +118,7 @@ func (c *collection) watch(b *browser, pattern string, sent []byte, got answer) 
 	place := fmt.Sprintf("answer %d of %s in request %s", got.StatusCode, pattern, got.Header.Get("X-Request-Id"))
 	var body object
 	if json.Unmarshal(sent, &body) == nil {
-		for _, field := range secretFields {
-			if value, ok := body[field].(string); ok {
-				c.add(field+" sent to "+pattern, value)
-			}
-		}
+		c.sent(pattern, body)
 	}
 	c.add("API key at "+pattern, b.key)
 	rest, text := object{}, got.body
@@ -231,7 +240,7 @@ func (s *scene) fail(handler *router.Router, route router.Route) {
 	}
 	body, _ := sent.(object)
 	for field, value := range body {
-		if _, text := value.(string); text && !slices.Contains([]string{"client_id", "description", "issuer", "name", "slug"}, field) {
+		if _, text := value.(string); text && !slices.Contains([]string{"client_id", "description", "issuer", "name", "region", "slug"}, field) {
 			changed := maps.Clone(body)
 			changed[field] = mark
 			v.call(route.Method, at, changed)
@@ -252,7 +261,8 @@ var repeated = map[string][]int{
 func (s *scene) shownToOne(c *collection, route router.Route) {
 	s.t.Helper()
 	const administers = "/api/v1/orgs/{org}"
-	receiver := s.visitor(route, authz.RoleOwner).ready(route)
+	o := s.organization()
+	receiver := s.visitorIn(o, route, s.person(o, authz.RoleOwner)).ready(route)
 	before := c.shown
 	if r := receiver.perform(); r.StatusCode >= http.StatusBadRequest || r.Header.Get("Cache-Control") != "private, no-store" || c.shown == before {
 		s.t.Errorf("%s = %d with Cache-Control %q and %d secrets", route.Pattern(), r.StatusCode, r.Header.Get("Cache-Control"), c.shown-before)
@@ -384,7 +394,7 @@ func TestA5(t *testing.T) {
 			}
 			sealed = append(sealed, name)
 		}
-		if want := []string{"authenticator_apps.sealed_secret", "identity_providers.sealed_client_secret", "instance.sealed_key_check", "sign_in_method_setups.sealed_secret"}; !slices.Equal(sealed, want) {
+		if want := []string{"authenticator_apps.sealed_secret", "identity_providers.sealed_client_secret", "instance.sealed_key_check", "sign_in_method_setups.sealed_secret", "storage_credentials.sealed_secret"}; !slices.Equal(sealed, want) {
 			t.Errorf("sealed columns = %v, this test knows %v", sealed, want)
 		}
 
@@ -432,10 +442,11 @@ func TestA5(t *testing.T) {
 		waiting := s.person(s.home, "viewer")
 		setupKey := waiting.startApp()
 		s.provider()
+		place := s.register(s.home)
 		_, key := s.apiKey(person.userID, s.home, authz.Scopes)
 		dump := s.state(s.owner)
 		c := newCollection()
-		for name, value := range map[string]string{"app": appKey, "setup": setupKey, "client secret": openidtest.ClientSecret, "session": person.session, "key": key, "password": rightPassword, "sealing key": sealingKey} {
+		for name, value := range map[string]string{"app": appKey, "setup": setupKey, "client secret": openidtest.ClientSecret, "storage key": place.maintenance.Secret, "storage token": place.reader.Token, "session": person.session, "key": key, "password": rightPassword, "sealing key": sealingKey} {
 			c.add(name, value)
 		}
 		c.secrets.search(t, "the dump", dump)
@@ -445,6 +456,7 @@ func TestA5(t *testing.T) {
 				{Table: "authenticator_apps", Column: "sealed_secret"}:        `SELECT id::text, sealed_secret FROM authenticator_apps`,
 				{Table: "sign_in_method_setups", Column: "sealed_secret"}:     `SELECT session_id::text, sealed_secret FROM sign_in_method_setups WHERE sealed_secret IS NOT NULL`,
 				{Table: "identity_providers", Column: "sealed_client_secret"}: `SELECT id::text, sealed_client_secret FROM identity_providers`,
+				{Table: "storage_credentials", Column: "sealed_secret"}:       `SELECT id::text, sealed_secret FROM storage_credentials WHERE identity = 'maintenance'`,
 				{Table: "instance", Column: "sealed_key_check"}:               `SELECT id::text, sealed_key_check FROM instance`,
 			} {
 				var value []byte
@@ -461,7 +473,7 @@ func TestA5(t *testing.T) {
 		for name, try := range map[string]struct {
 			key  secret.Secret
 			want int
-		}{"the right key": {cfg.SecretKey, 4}, "another key": {secret.New(strings.Repeat("another key ", 4)), 0}, "no key": {secret.Secret{}, 0}} {
+		}{"the right key": {cfg.SecretKey, 5}, "another key": {secret.New(strings.Repeat("another key ", 4)), 0}, "no key": {secret.Secret{}, 0}} {
 			vault, err := sealing.New(try.key)
 			if err != nil {
 				t.Fatal(err)

@@ -30,13 +30,15 @@ func TestDeadlinesPassWhileWaiting(t *testing.T) {
 		status                   int
 		code                     string
 	}{
-		"session in an organization":        {"PATCH /api/v1/orgs/{org}", sessionEnds, "organizations", organization, http.StatusUnauthorized, "unauthenticated"},
-		"recent sign-in in an organization": {"PATCH /api/v1/orgs/{org}/members/{member}", hourPasses, "organizations", organization, http.StatusForbidden, "recent_sign_in_required"},
-		"session in an account":             {"PATCH /api/v1/me", sessionEnds, "users", account, http.StatusUnauthorized, "unauthenticated"},
-		"recent sign-in in an account":      {"PUT /api/v1/me/password", hourPasses, "users", account, http.StatusForbidden, "recent_sign_in_required"},
-		"recent sign-in of an operator":     {"POST /api/v1/admin/sign-in-providers", hourPasses, "users", account, http.StatusForbidden, "recent_sign_in_required"},
-		"invitation of an account":          {"POST /api/v1/invitations/accept", invitationEnds, "organizations", organization, http.StatusNotFound, "invitation_invalid"},
-		"invitation of a new account":       {"POST /api/v1/auth/invitations/register", invitationEnds, "organizations", organization, http.StatusNotFound, "invitation_invalid"},
+		"session in an organization":              {"PATCH /api/v1/orgs/{org}", sessionEnds, "organizations", organization, http.StatusUnauthorized, "unauthenticated"},
+		"recent sign-in in an organization":       {"PATCH /api/v1/orgs/{org}/members/{member}", hourPasses, "organizations", organization, http.StatusForbidden, "recent_sign_in_required"},
+		"recent sign-in while a storage is added": {"POST /api/v1/orgs/{org}/storages", hourPasses, "organizations", organization, http.StatusForbidden, "recent_sign_in_required"},
+		"session while a storage test is ordered": {"POST /api/v1/orgs/{org}/storages/{storage}/tests", sessionEnds, "organizations", organization, http.StatusUnauthorized, "unauthenticated"},
+		"session in an account":                   {"PATCH /api/v1/me", sessionEnds, "users", account, http.StatusUnauthorized, "unauthenticated"},
+		"recent sign-in in an account":            {"PUT /api/v1/me/password", hourPasses, "users", account, http.StatusForbidden, "recent_sign_in_required"},
+		"recent sign-in of an operator":           {"POST /api/v1/admin/sign-in-providers", hourPasses, "users", account, http.StatusForbidden, "recent_sign_in_required"},
+		"invitation of an account":                {"POST /api/v1/invitations/accept", invitationEnds, "organizations", organization, http.StatusNotFound, "invitation_invalid"},
+		"invitation of a new account":             {"POST /api/v1/auth/invitations/register", invitationEnds, "organizations", organization, http.StatusNotFound, "invitation_invalid"},
 		"second step": {"POST /api/v1/auth/attempt/code", attemptEnds, "users", func(p prepared) string {
 			return p.value(`SELECT user_id::text FROM sign_in_attempts`)
 		}, http.StatusConflict, "sign_in_stopped"},

@@ -95,16 +95,29 @@ func namedFields(body reflect.Type) iter.Seq2[string, reflect.StructField] {
 
 func requireFields(body reflect.Type, sent map[string]json.RawMessage) error {
 	var fields validate.Fields
+	findMissing(&fields, "", body, sent)
+	return fields.Err()
+}
+
+func findMissing(fields *validate.Fields, of string, body reflect.Type, sent map[string]json.RawMessage) {
 	for name, field := range namedFields(body) {
 		value, present := sent[name]
 		optional := strings.HasSuffix(field.Tag.Get("json"), ",omitzero")
-		if !present && !optional {
-			fields.Add(name, "is missing")
-		} else if string(value) == "null" && (optional || field.Type.Kind() != reflect.Pointer) {
-			fields.Add(name, "must not be null")
+		switch {
+		case !present && !optional:
+			fields.Add(of+name, "is missing")
+		case string(value) == "null" && (optional || field.Type.Kind() != reflect.Pointer):
+			fields.Add(of+name, "must not be null")
+		case present && field.Type.Kind() == reflect.Struct && !readsItself(field.Type):
+			inner, _ := readObject(value, field.Type)
+			findMissing(fields, of+name+".", field.Type, inner)
 		}
 	}
-	return fields.Err()
+}
+
+func readsItself(into reflect.Type) bool {
+	at := reflect.PointerTo(into)
+	return at.Implements(reflect.TypeFor[json.Unmarshaler]()) || at.Implements(reflect.TypeFor[encoding.TextUnmarshaler]())
 }
 
 func readObject(raw json.RawMessage, body reflect.Type) (sent map[string]json.RawMessage, exact bool) {
@@ -135,8 +148,7 @@ func namesExactly(value json.RawMessage, into reflect.Type) bool {
 	for into.Kind() == reflect.Pointer {
 		into = into.Elem()
 	}
-	at := reflect.PointerTo(into)
-	if at.Implements(reflect.TypeFor[json.Unmarshaler]()) || at.Implements(reflect.TypeFor[encoding.TextUnmarshaler]()) || string(value) == "null" {
+	if readsItself(into) || string(value) == "null" {
 		return true
 	}
 	switch into.Kind() {

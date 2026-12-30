@@ -2,10 +2,10 @@
 
 The PostgreSQL schema of **Phase 1**: accounts, organizations, audit, and the storages an organization registers. It shows what has to be stored and which rules the database itself enforces. The words are explained in the [architecture overview](overview.md#repositories-and-credentials).
 
-- State: draft, 2026-12-29, for the [Phase 1 baseline](../security/threat-model.md#phase-1-baseline). #7 made the first migration, with `keep_history` alone. #8 made the second, [`0002_accounts.sql`](../../backend/internal/platform/database/migrations/0002_accounts.sql), with the tables of accounts and organizations. #9 writes the rest
+- State: draft, 2026-12-29, for the [Phase 1 baseline](../security/threat-model.md#phase-1-baseline). #7 made the first migration, with `keep_history` alone. #8 made the second, [`0002_accounts.sql`](../../backend/internal/platform/database/migrations/0002_accounts.sql), with the tables of accounts and organizations. #9 made the third, [`0003_storages.sql`](../../backend/internal/platform/database/migrations/0003_storages.sql), with the storages. [What it has beyond this page](#storages-in-the-migration) is listed below
 - **Agents, jobs, repositories, recovery points, approvals, integrations and deletion are not here.** They have no table, no route and no job in Phase 1. A [sketch for later phases](data-model-later.md) collects ideas for them and binds nobody
 - The statements in the two blocks marked `sql` were run on PostgreSQL 16 and 18, together with [checks of the rules](#checked). The [replay](replay/run.sh) takes them from this page, so page and test cannot differ
-- **One function of that draft must not go into a migration as it stands.** [Rights of the database users](#rights-of-the-database-users) has the `open_credential` that #9 writes. That version has not run anywhere
+- **One function of that draft is not in the migration as it stands here.** [Rights of the database users](#rights-of-the-database-users) has the `open_credential` that is
 
 ## Rules for every table
 
@@ -134,19 +134,33 @@ CREATE FUNCTION open_credential(credential uuid, tenant uuid) RETURNS bytea LANG
 $$;
 ```
 
-- **`bucket_owners` is the record of the operator.** One row for each real bucket, for the whole instance. Only the operator writes it, from the server configuration or on the server, never over the API of an organization. A row is either for one organization or reserved for PBS. Two foreign keys of `storages` make the rest impossible: a storage cannot use a bucket of another organization or of PBS, and its address must lead to the provider that the bucket is recorded for.
+- **`bucket_owners` is the record of the operator.** One row for each real bucket, for the whole instance. Only the operator writes it, with a command on the server, never over the API of an organization. A row is either for one organization or reserved for PBS. Two foreign keys of `storages` make the rest impossible: a storage cannot use a bucket of another organization or of PBS, and its address must lead to the provider that the bucket is recorded for.
 - **A bucket belongs to its owner for good.** The row cannot be changed to another owner. It cannot be deleted once a storage has named it, because storages are never deleted, only `removed`. There is no column and no route to release or reassign a bucket. A record with a typing mistake that no storage has used can be deleted. **Changing the owner is a [gate](../security/threat-model.md#g3-agents-and-their-access) of a later phase,** because it is safe only when every access that was ever issued has provably ended.
-- **A conflict stops everything.** When the operator or the configuration says that PBS uses a bucket of Ark, `conflict_since` is set. From then on `open_credential` returns nothing, and [every request asks it again](../security/threat-model.md#a6-one-owner-for-each-bucket).
+- **A conflict stops everything.** When the operator says that PBS uses a bucket of Ark, `conflict_since` is set. From then on `open_credential` returns nothing, and [every request asks it again](../security/threat-model.md#a6-one-owner-for-each-bucket).
 - **`open_credential` is the only way to a sealed credential.** It checks the organization, the storage, the end of the credential and the owner, and holds these rows until the transaction ends. One transaction covers **one request**, from opening to the answer. A conflict or a removal is stored after the request that is running, and the next request gets nothing. The function does not decide who may use a storage, the [authorizer](../security/threat-model.md#a1-deny-by-default) does.
 - `provider_addresses` says which provider is behind an address. An unknown address or bucket has no row, so the storage cannot be saved, and without a storage Ark sends no request. An access point alias is such an unknown bucket. A provider that allows the same bucket name in several regions or accounts gets one name for each, such as `spaces-fra1`.
 - **One storage for each bucket.** Its prefix ends with `/`, because S3 compares prefixes as text and `a` would also open `ab/`. With one storage there is no question whether two prefixes lie inside each other.
-- **Both credentials of a storage stay on Ark's side.** A credential that can delete versions is never accepted, and neither is a reader that can delete. A provider with only one key for everything cannot be used. The columns hold the result of the [registration test](../security/threat-model.md#a7-registering-a-storage), and an untested credential never becomes `current`. **`can_delete_versions` is false only after a refusal for a version that is known to have no lock,** and true when the deletion worked. In every other case it stays empty, and an empty value never passes. A reader that can write is refused too. The draft has no column for that: #9 adds `can_write` and asks for `false` for a reader in `storage_credentials_bounds`. The third identity, which gives machines their access, does not exist before [its gate](../security/threat-model.md#g3-agents-and-their-access).
-- `abilities` is the result of the same test: versioning, multipart, addressing style. **None of it is a statement about a backup.**
+- **Both credentials of a storage stay on Ark's side.** A credential that can delete versions is never accepted, and neither is a reader that can delete. A provider with only one key for everything cannot be used. The columns hold the result of the [registration test](../security/threat-model.md#a7-registering-a-storage), and an untested credential never becomes `current`. **`can_delete_versions` is false only after a refusal for a version that is known to have no lock,** and true when the deletion worked. In every other case it stays empty, and an empty value never passes. A reader that can write is refused too. The draft has no column for that. The migration has `can_write`, and `storage_credentials_bounds` asks for `false` for a reader. The third identity, which gives machines their access, does not exist before [its gate](../security/threat-model.md#g3-agents-and-their-access).
+- `abilities` is the result of the same test: versioning, multipart, whether the bucket can lock objects, and whether a rule lets objects expire. **None of it is a statement about a backup.**
 - `maintenance` can delete. Phase 1 uses it only in the registration test, on objects that this test has just made.
+
+### Storages in the migration
+
+`0003_storages.sql` keeps every table, foreign key and trigger of the draft. These parts are new or different:
+
+| Part | Reason |
+| --- | --- |
+| `pbs_statement`, a table with at most one row | The [operator must answer](../security/threat-model.md#a6-one-owner-for-each-bucket) which buckets a PBS uses, or that none does. Without the row no storage can be saved |
+| `storage_tests`, one row for each test | The steps and their outcome, what the test left at the storage, and the state `running`, `passed`, `failed`, `stopped` or `unknown`. A row that has ended cannot be changed. A unique index allows one running test for each storage |
+| `can_write` in `storage_credentials` | A reader that can write is refused |
+| At most one `untested` credential for each identity | A new one takes the place of an older one that was never tested |
+| `created_by` in `storages` and `storage_credentials` | The page of the storage names the person |
+| No `recorded_by` | The operator is a user of the server and not of Ark. The [audit log](../security/threat-model.md#a4-audit-log) has an event for each change, with the actor `operator` |
+| `intent`, `failed` and `unknown` in `audit_events`, and the actors `operator` and `unknown` | A storage test writes its intent before the first request and its result afterwards. The result is `failed` when the test did not pass |
 
 ### Rights of the database users
 
-**For the tables of #8 this is built.** The operator makes two users in PostgreSQL. `ark-server migrate` signs in with `ARK_MIGRATION_DATABASE_URL_FILE`, applies the migrations, and gives the user of `ARK_DATABASE_URL_FILE` its rights in the same transaction:
+The operator makes two users in PostgreSQL. `ark-server migrate` signs in with `ARK_MIGRATION_DATABASE_URL_FILE`, applies the migrations, and gives the user of `ARK_DATABASE_URL_FILE` its rights in the same transaction:
 
 | Tables | Rights of the application |
 | --- | --- |
@@ -155,24 +169,28 @@ $$;
 | `instance` | Reads, changes |
 | `team_members` | Reads, adds, deletes |
 | `schema_migrations`, `project_permissions` | Reads |
-| All others of #8 | Reads, adds, changes, deletes |
+| `provider_addresses`, `bucket_owners`, `pbs_statement` | Reads |
+| `storages`, `storage_credentials`, `storage_tests` | Only what the next table says. **Never deletes** |
+| All others | Reads, adds, changes, deletes |
 
-`ark-server serve` does not start when its user can change the audit log, owns a table or may create objects in the schema `public`. It does not start either when a migration is missing. The test `audit-change-as-application` runs as this user.
+`ark-server serve` does not start when its user can change the audit log or a record of the operator, can read `sealed_secret`, is a member of the owner of `open_credential`, owns a table or may create objects in the schema `public`. It does not start either when a migration is missing. The test `audit-change-as-application` runs as this user.
 
-**For the tables of #9 it has not run.** The replay works as the superuser of the database, so it shows nothing about rights. #9 gives the rights of these tables, and [`credential-as-application`, `operator-record-as-application` and `credential-ends-while-waiting`](../security/threat-model.md#which-issue-writes-which-test) prove them with the real users.
+Three users of the database work with the storages. [`credential-as-application`, `operator-record-as-application` and `credential-ends-while-waiting`](../security/threat-model.md#which-issue-writes-which-test) run with the real ones, because the replay works as the superuser of the database and shows nothing about rights.
 
 | | User of the migrations | User of the application | Owner of `open_credential` |
 | --- | --- | --- | --- |
-| Signs in | For migrations and to take over the configuration before the server serves, and for the operator command, which is a separate process and may run while the server serves. The serving process never signs in with it | The server, always | Never, `NOLOGIN` |
-| `provider_addresses`, `bucket_owners` | Owns and writes them | Reads | Reads `bucket_owners`, may change only its `recorded_at` |
+| Signs in | For migrations and for the operator command, which is a separate process and may run while the server serves. The serving process never signs in with it | The server, always | Never, `NOLOGIN` |
+| `provider_addresses`, `bucket_owners`, `pbs_statement` | Owns and writes them | Reads | Reads `bucket_owners`, may change only its `recorded_at` |
 | `storages` | Owns | Reads, adds, changes `name`, `address`, `settings`, `abilities`, `abilities_tested_at`, `removed_at` | Reads, may change only `created_at` |
 | `storage_credentials` | Owns | Adds. Reads all columns **except `sealed_secret`**. Changes `state`, `can_write`, `can_delete`, `can_delete_versions`, `tested_at` | Reads, may change only `created_at` |
+| `storage_tests` | Owns | Reads, adds, changes `state`, `problem`, `steps`, `remains`, `abilities`, `ended_at` | Nothing |
 | `open_credential` | – | Runs it. Nobody else does, `PUBLIC` neither | Owns it |
 
 - **Why the function has an owner of its own.** A function runs with the rights of whoever calls it, unless it is `SECURITY DEFINER` ([PostgreSQL](https://www.postgresql.org/docs/18/sql-createfunction.html)). The caller would then need the right to read the sealed column, and for `FOR SHARE` also the right to change [at least one column](https://www.postgresql.org/docs/18/sql-select.html) of each locked table, `bucket_owners` among them. That is what the application must not have.
 - The owner has the right to change one harmless column of each table for this lock. The function changes nothing, and no user may become its owner except the one of the migrations.
 - Only the user of the migrations may create objects in the schema `public`. The search path of the function names this schema, and `pg_temp` last, so that a temporary table [cannot take the place](https://www.postgresql.org/docs/18/sql-createfunction.html#SQL-CREATEFUNCTION-SECURITY) of a real one.
 - The application cannot change the owner of a storage or the end of a credential. It can change `address` only to one that the operator has recorded for the same provider, because the foreign key refuses every other. The storage then has to be tested again.
+- **The name of this owner** is the name of the user of the migrations with `_opener` after it. `ark-server migrate` makes it when its user may make roles. Otherwise it stops and names the one command that an administrator of PostgreSQL has to run first. It also stops when that role can sign in or has a right of an administrator, is a member of another role, or has a member beside the user of the migrations. One member is allowed: a role with `CREATEROLE` that may only grant this role, and neither set nor inherit it. PostgreSQL [gives exactly that](https://www.postgresql.org/docs/18/role-attributes.html) to a role that made another and is not a superuser. Such an administrator could still grant itself the rest. The next `ark-server migrate` would then stop.
 - The function, its owner and its rights are made in one transaction, so that `PUBLIC` never has the right to run it. A new owner [needs `CREATE` on the schema](https://www.postgresql.org/docs/18/sql-alterfunction.html) at that moment, so this right is given and taken back in the same transaction.
 
 ```postgresql
@@ -186,7 +204,7 @@ BEGIN
     FROM storage_credentials c
     JOIN storages s ON s.id = c.storage_id
     JOIN bucket_owners b ON b.id = s.bucket_owner_id
-    WHERE c.id = credential AND c.organization_id = tenant AND c.state <> 'failed'
+    WHERE c.id = credential AND c.organization_id = tenant AND c.state IN ('untested', 'current')
       AND num_nonnulls(s.removed_at, b.conflict_since) = 0
     FOR SHARE OF c, s, b;
     IF ends_at <= clock_timestamp() THEN
@@ -196,7 +214,7 @@ BEGIN
 END $$;
 ```
 
-Besides its rights, two things differ from the draft above. The credential is locked too, so a change of its state during a wait is seen. And its end is compared with [`clock_timestamp()`](https://www.postgresql.org/docs/18/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT) **after** the locks are held. `now()` is the start of the transaction, so a credential that ended during the wait would still open.
+Besides its rights, three things differ from the draft above. A former credential does not open, because nothing in Phase 1 uses one. The credential is locked too, so a change of its state during a wait is seen. And its end is compared with [`clock_timestamp()`](https://www.postgresql.org/docs/18/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT) **after** the locks are held. `now()` is the start of the transaction, so a credential that ended during the wait would still open.
 
 ## What is not here
 
@@ -227,7 +245,7 @@ Run on 2026-12-29 in a sandbox with [`replay/run.sh`](replay/run.sh), on Postgre
 
 Both result files begin with the versions and the SHA-256 of the statements of both pages and of the four fixture files, so an older result cannot pass for this one.
 
-**What this does not show:** that Ark keeps these rules. The tables from Parcel are short stand-ins here. Their real rules are in `0002_accounts.sql` and are tested there. The code has no rule for storages yet. The [rights of the database users](#rights-of-the-database-users) and the `open_credential` written there, a conflict between two requests, the audit log, sealing, the API and the network are not part of it. Those are the [tests of the baseline](../security/threat-model.md#phase-1-baseline), and #7 to #9 write them against the real migrations.
+**What this does not show:** that Ark keeps these rules. The tables from Parcel are short stand-ins here. Their real rules are in `0002_accounts.sql` and are tested there. The [rights of the database users](#rights-of-the-database-users) and the `open_credential` written there, a conflict between two requests, the audit log, sealing, the API and the network are not part of it. Those are the [tests of the baseline](../security/threat-model.md#phase-1-baseline), and they run against the real migrations.
 
 ## Left open
 

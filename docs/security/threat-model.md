@@ -174,7 +174,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 - A change and its event are one transaction. Without the event there is no change.
 - Refused attempts at sensitive routes are events too.
 - The database user of the application may add events and read them. It has no right to change or delete them.
-- Work outside the database writes its **intent** before and its **result** after. In Phase 1 that is only the [storage test](#a7-registering-a-storage). An intent without a result is shown as "unknown", never as done.
+- Work outside the database writes its **intent** before and its **result** after. In Phase 1 that is only the [storage test](#a7-registering-a-storage). A test that did not pass has the result `failed`, or `refused` when somebody lost the right to it. An intent without a result is shown as "unknown", never as done.
 - Events have names and IDs, never secrets.
 - **The result of a sign-in is an event, also when nobody is signed in:** a wrong password, code, passkey, setup secret or invitation, and what a sign-in provider answers. This is bounded. From one address Ark accepts at most 300 wrong proofs of one kind in 24 hours, and for one account 100 passwords and 100 codes. **Only a proof that Ark has checked and found wrong counts.** A right one does not, and neither does a request that Ark refuses before it checks a proof.
 - **Beginning a sign-in needs no proof, so it has a limit of its own.** For passkeys and for providers each, one address can begin 300 sign-ins in 24 hours that do not lead to a session. A sign-in takes its place before Ark stores it, and gives it back when its session begins, also after a second step. One that is given up, refused or expired keeps its place, and each still has its own event. After that, passwords and second steps still work from this address.
@@ -243,7 +243,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 - **Two rights are denied, not only left out.** The policy of both credentials has an explicit `Deny` for `s3:DeleteObjectVersion` and `s3:BypassGovernanceRetention`. Ark tests the first. It cannot test the second, because it sets no lock, so the person confirms it and the page of the storage says that Ark did not.
 - **Order:**
   1. Maintenance writes a test object, reads it and overwrites it. Each write must be answered with its own version ID.
-  2. Both credentials read the first version by its ID. Maintenance also asks for its lock, and the storage has to say that there is **none**, neither a retention nor a legal hold. A missing header is no answer: S3 [leaves it out][s3-head] when the right to see it is missing. Which answer means "none" is written down for each provider. Every other one means "unknown".
+  2. Before it overwrites the object, maintenance asks for the lock of the first version, and the storage has to say that there is **none**, neither a retention nor a legal hold. A missing header is no answer: S3 [leaves it out][s3-head] when the right to see it is missing. Which answer means "none" is [written down for each provider](../integrations/s3.md#what-was-tried). Every other one means "unknown". After the overwriting, both credentials read the first version by its ID.
   3. The reader is refused when it writes the object and when it deletes it.
   4. Both are refused when they delete the first version by its ID. Afterwards it is read again and is still there.
   5. Maintenance deletes the object. That only puts a [delete marker][s3-delete] on top, and **the versions stay**. Nobody on Ark's side may delete them. The page of the storage names them for its owner.
@@ -306,7 +306,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 | `limits-every-list-and-body` | Too large, too many and too fast: a clear refusal, and other organizations are still served |
 | `ci-finding-stops-build` | A planted test secret and a package with a known hole stop the pipeline |
 
-**The surface.** `phase-1-surface` reads this list from this page and compares it with the running server, its database and its contract. #7 wrote the first entries, and each later issue adds its own here. There is no `task`: the only work in the background is that the server itself ends expired sessions and sign-ins once a minute, and nobody can order it. A `query` is a parameter that a route declares, and a `value` is a check of the database or a field of the contract that has only certain values.
+**The surface.** `phase-1-surface` reads this list from this page and compares it with the running server, its database and its contract. #7 wrote the first entries, and each later issue adds its own here. There is no `task`. Two things run in the background. The server itself ends expired sessions and sign-ins once a minute, and storage tests that were cut off, and nobody can order that. And it runs the [storage test](#a7-registering-a-storage) that a person ordered, two at a time. A `query` is a parameter that a route declares, and a `value` is a check of the database or a field of the contract that has only certain values.
 
 - **What is not declared has no effect.** The server refuses a setting outside its list. A handler gets the headers below and the query parameters that its route declares, and nothing else of them, not even the `Host`.
 - The test looks at every schema of the database, and calls each route with its own method.
@@ -314,12 +314,21 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 - It does not find a mode that hides in free text, such as a name with a special meaning. That stays with the review of each issue.
 
 ```surface
+command clear-conflict
+command forget-address
+command forget-bucket
 command healthcheck
 command migrate
+command record-address
+command record-bucket
+command record-no-pbs-buckets
+command record-pbs-bucket
 command serve
+command show-records
 command version
 function can_sign_in_without
 function keep_history
+function open_credential
 function role_of_same_organization
 function uses_two_step
 header Accept
@@ -341,6 +350,7 @@ query GET /api/v1/admin/audit-events cursor
 query GET /api/v1/admin/audit-events limit
 query GET /api/v1/admin/audit-events result
 query GET /api/v1/admin/audit-events since
+query GET /api/v1/admin/audit-events target
 query GET /api/v1/admin/audit-events until
 query GET /api/v1/admin/organizations cursor
 query GET /api/v1/admin/organizations limit
@@ -362,7 +372,12 @@ query GET /api/v1/orgs/{org}/audit-events cursor
 query GET /api/v1/orgs/{org}/audit-events limit
 query GET /api/v1/orgs/{org}/audit-events result
 query GET /api/v1/orgs/{org}/audit-events since
+query GET /api/v1/orgs/{org}/audit-events target
 query GET /api/v1/orgs/{org}/audit-events until
+query GET /api/v1/orgs/{org}/bucket-check address
+query GET /api/v1/orgs/{org}/bucket-check bucket
+query GET /api/v1/orgs/{org}/bucket-check prefix
+query GET /api/v1/orgs/{org}/bucket-check provider
 query GET /api/v1/orgs/{org}/invitations cursor
 query GET /api/v1/orgs/{org}/invitations limit
 query GET /api/v1/orgs/{org}/members cursor
@@ -373,6 +388,13 @@ query GET /api/v1/orgs/{org}/projects/{project}/access cursor
 query GET /api/v1/orgs/{org}/projects/{project}/access limit
 query GET /api/v1/orgs/{org}/service-accounts cursor
 query GET /api/v1/orgs/{org}/service-accounts limit
+query GET /api/v1/orgs/{org}/storages cursor
+query GET /api/v1/orgs/{org}/storages limit
+query GET /api/v1/orgs/{org}/storages removed
+query GET /api/v1/orgs/{org}/storages/{storage}/credentials cursor
+query GET /api/v1/orgs/{org}/storages/{storage}/credentials limit
+query GET /api/v1/orgs/{org}/storages/{storage}/tests cursor
+query GET /api/v1/orgs/{org}/storages/{storage}/tests limit
 query GET /api/v1/orgs/{org}/teams cursor
 query GET /api/v1/orgs/{org}/teams limit
 query GET /api/v1/orgs/{org}/teams/{team}/members cursor
@@ -391,6 +413,7 @@ route api DELETE /api/v1/orgs/{org}/membership
 route api DELETE /api/v1/orgs/{org}/projects/{project}/access/{access}
 route api DELETE /api/v1/orgs/{org}/roles/{role}
 route api DELETE /api/v1/orgs/{org}/service-accounts/{service_account}
+route api DELETE /api/v1/orgs/{org}/storages/{storage}
 route api DELETE /api/v1/orgs/{org}/teams/{team}
 route api DELETE /api/v1/orgs/{org}/teams/{team}/members/{member}
 route api GET /api/v1/admin/audit-events
@@ -409,6 +432,7 @@ route api GET /api/v1/orgs
 route api GET /api/v1/orgs/{org}
 route api GET /api/v1/orgs/{org}/api-keys
 route api GET /api/v1/orgs/{org}/audit-events
+route api GET /api/v1/orgs/{org}/bucket-check
 route api GET /api/v1/orgs/{org}/invitations
 route api GET /api/v1/orgs/{org}/members
 route api GET /api/v1/orgs/{org}/projects
@@ -416,6 +440,10 @@ route api GET /api/v1/orgs/{org}/projects/{project}
 route api GET /api/v1/orgs/{org}/projects/{project}/access
 route api GET /api/v1/orgs/{org}/roles
 route api GET /api/v1/orgs/{org}/service-accounts
+route api GET /api/v1/orgs/{org}/storages
+route api GET /api/v1/orgs/{org}/storages/{storage}
+route api GET /api/v1/orgs/{org}/storages/{storage}/credentials
+route api GET /api/v1/orgs/{org}/storages/{storage}/tests
 route api GET /api/v1/orgs/{org}/teams
 route api GET /api/v1/orgs/{org}/teams/{team}/members
 route api GET /healthz
@@ -427,6 +455,7 @@ route api PATCH /api/v1/me/passkeys/{passkey}
 route api PATCH /api/v1/orgs/{org}
 route api PATCH /api/v1/orgs/{org}/members/{member}
 route api PATCH /api/v1/orgs/{org}/projects/{project}
+route api PATCH /api/v1/orgs/{org}/storages/{storage}
 route api PATCH /api/v1/orgs/{org}/teams/{team}
 route api POST /api/v1/admin/organizations
 route api POST /api/v1/admin/sign-in-providers
@@ -454,6 +483,9 @@ route api POST /api/v1/orgs/{org}/projects
 route api POST /api/v1/orgs/{org}/roles
 route api POST /api/v1/orgs/{org}/service-accounts
 route api POST /api/v1/orgs/{org}/service-accounts/{service_account}/api-keys
+route api POST /api/v1/orgs/{org}/storages
+route api POST /api/v1/orgs/{org}/storages/{storage}/credentials
+route api POST /api/v1/orgs/{org}/storages/{storage}/tests
 route api POST /api/v1/orgs/{org}/teams
 route api POST /api/v1/orgs/{org}/teams/{team}/members
 route api POST /api/v1/setup
@@ -476,15 +508,18 @@ setting ARK_TRUSTED_PROXIES
 table api_keys
 table audit_events
 table authenticator_apps
+table bucket_owners
 table identity_providers
 table instance
 table invitations
 table memberships
 table organizations
 table passkeys
+table pbs_statement
 table project_access
 table project_permissions
 table projects
+table provider_addresses
 table recovery_codes
 table roles
 table schema_migrations
@@ -493,6 +528,9 @@ table sessions
 table sign_in_attempts
 table sign_in_guesses
 table sign_in_method_setups
+table storage_credentials
+table storage_tests
+table storages
 table team_members
 table teams
 table user_identities
@@ -501,20 +539,27 @@ value api_keys CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
 value api_keys CHECK ((cardinality(scopes) > 0))
 value api_keys CHECK ((num_nonnulls(user_id, service_account_id) = 1))
 value api_keys CHECK ((octet_length(secret_hash) = 32))
-value audit_events CHECK (((actor_type = 'unknown'::text) = (actor_id IS NULL)))
+value audit_events CHECK (((actor_type = ANY (ARRAY['operator'::text, 'unknown'::text])) = (actor_id IS NULL)))
 value audit_events CHECK (((result = 'refused'::text) = (reason IS NOT NULL)))
-value audit_events CHECK ((actor_type = ANY (ARRAY['user'::text, 'service_account'::text, 'unknown'::text])))
-value audit_events CHECK ((result = ANY (ARRAY['done'::text, 'refused'::text])))
+value audit_events CHECK ((actor_type = ANY (ARRAY['user'::text, 'service_account'::text, 'operator'::text, 'unknown'::text])))
+value audit_events CHECK ((result = ANY (ARRAY['done'::text, 'refused'::text, 'failed'::text, 'intent'::text, 'unknown'::text])))
+value bucket_owners CHECK ((num_nonnulls(organization_id, reserved_for) = 1))
+value bucket_owners CHECK ((reserved_for = 'pbs'::text))
+value contract/components/parameters/removed/schema [true false]
 value contract/components/schemas/Account/properties/instance_admin boolean
 value contract/components/schemas/Account/properties/two_step boolean
 value contract/components/schemas/Arrival/properties/step [signed_in second_step]
-value contract/components/schemas/AuditActor/properties/type [user service_account unknown]
-value contract/components/schemas/AuditResult [done refused]
+value contract/components/schemas/AuditActor/properties/type [user service_account operator unknown]
+value contract/components/schemas/AuditResult [done refused failed intent unknown]
+value contract/components/schemas/BucketAddressing [path virtual_host]
+value contract/components/schemas/BucketCheck/properties/usable boolean
 value contract/components/schemas/Connection/properties/enabled boolean
+value contract/components/schemas/CredentialReplacement/properties/bypass_denied boolean
 value contract/components/schemas/HolderType [team member service_account]
 value contract/components/schemas/KeyOwner/properties/type [user service_account]
 value contract/components/schemas/Member/properties/administrator boolean
 value contract/components/schemas/Member/properties/two_step boolean
+value contract/components/schemas/NewStorage/properties/bypass_denied boolean
 value contract/components/schemas/OwnAccount/properties/instance_admin boolean
 value contract/components/schemas/OwnAccount/properties/two_step boolean
 value contract/components/schemas/Permission [org:read org:update member:read member:manage role:manage team:manage service_account:manage api_key:read api_key:create api_key:revoke audit:read project:create project:read project:update project:grant backup:read backup:create contents:release restore:new restore:overwrite repository:manage backup:delete retention:change encryption:manage agent:manage hook:manage approval:decide approver:manage]
@@ -532,6 +577,14 @@ value contract/components/schemas/SignInConfig/properties/passkeys boolean
 value contract/components/schemas/SignInConfig/properties/setup_open boolean
 value contract/components/schemas/SignInMethods/properties/passkeys_available boolean
 value contract/components/schemas/SignInProvider/properties/enabled boolean
+value contract/components/schemas/StorageCredential/properties/state [untested current previous failed]
+value contract/components/schemas/StorageIdentity [reader maintenance]
+value contract/components/schemas/StorageState [not_tested testing tested test_failed test_unknown stopped removed]
+value contract/components/schemas/StorageTest/properties/left/items/properties/kind [version delete_marker unfinished_upload]
+value contract/components/schemas/StorageTest/properties/problem [reader_can_write reader_can_delete can_delete_versions no_versions locked lock_unknown right_missing wrong_content version_gone no_answer refusal_unclear credential_closed right_ended interrupted <nil>]
+value contract/components/schemas/StorageTest/properties/state [running passed failed stopped unknown]
+value contract/components/schemas/StorageTest/properties/steps/items/properties/outcome [done refused no_answer <nil>]
+value contract/components/schemas/StorageTest/properties/steps/items/properties/step [maintenance_writes maintenance_reads maintenance_asks_for_lock maintenance_overwrites maintenance_reads_first_version reader_reads_first_version reader_writes reader_deletes maintenance_deletes_first_version reader_deletes_first_version first_version_remains maintenance_deletes]
 value identity_providers CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
 value instance CHECK (only_row)
 value invitations CHECK ((email = lower(btrim(email))))
@@ -539,6 +592,7 @@ value invitations CHECK ((octet_length(token_hash) = 32))
 value organizations CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
 value organizations CHECK ((slug ~ '^[a-z0-9][a-z0-9-]{0,46}[a-z0-9]$'::text))
 value passkeys CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
+value pbs_statement CHECK (only_row)
 value project_access CHECK ((num_nonnulls(team_id, user_id, service_account_id) = 1))
 value projects CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
 value projects CHECK ((char_length(description) <= 500))
@@ -561,6 +615,15 @@ value sign_in_attempts CHECK ((octet_length(token_hash) = 32))
 value sign_in_attempts CHECK ((stage = ANY (ARRAY['provider'::text, 'returned'::text, 'register'::text, 'connected'::text, 'refused'::text, 'second_step'::text, 'passkey'::text])))
 value sign_in_guesses CHECK ((octet_length(key_hash) = 32))
 value sign_in_method_setups CHECK ((((method = 'authenticator_app'::text) AND (sealed_secret IS NOT NULL) AND (ceremony IS NULL)) OR ((method = 'passkey'::text) AND (ceremony IS NOT NULL) AND (sealed_secret IS NULL))))
+value storage_credentials CHECK (((state <> ALL (ARRAY['current'::text, 'previous'::text])) OR ((tested_at IS NOT NULL) AND (can_delete_versions IS FALSE) AND ((identity = 'maintenance'::text) OR ((can_write IS FALSE) AND (can_delete IS FALSE))))))
+value storage_credentials CHECK ((identity = ANY (ARRAY['reader'::text, 'maintenance'::text])))
+value storage_credentials CHECK ((state = ANY (ARRAY['untested'::text, 'current'::text, 'previous'::text, 'failed'::text])))
+value storage_tests CHECK (((state = 'running'::text) = (ended_at IS NULL)))
+value storage_tests CHECK (((state = ANY (ARRAY['failed'::text, 'stopped'::text])) = (problem IS NOT NULL)))
+value storage_tests CHECK ((state = ANY (ARRAY['running'::text, 'passed'::text, 'failed'::text, 'stopped'::text, 'unknown'::text])))
+value storages CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
+value storages CHECK (((prefix = ''::text) OR (("right"(prefix, 1) = '/'::text) AND ("left"(prefix, 1) <> '/'::text))))
+value storages CHECK ((kind = 's3'::text))
 value teams CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
 value teams CHECK ((char_length(description) <= 500))
 value users CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))

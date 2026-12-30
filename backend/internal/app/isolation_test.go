@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/LunarLabsLLC/Ark/backend/internal/authz"
-	"github.com/LunarLabsLLC/Ark/backend/internal/identity/openid/openidtest"
 )
 
 var isolations = []string{"read committed", "repeatable read", "serializable"}
@@ -37,9 +36,9 @@ func underEveryIsolation(test func(t *testing.T, s *scene)) func(t *testing.T) {
 		for _, isolation := range isolations {
 			t.Run(isolation, func(t *testing.T) {
 				t.Parallel()
-				db, idp := migrated(t), openidtest.Start(t)
-				in := launchOn(t, db, configure(t, db.application.String()), idp.Network(), connectAt(t, *db.application, isolation))
-				test(t, populated(t, in, idp))
+				db, world := migrated(t), online(t)
+				in := launchOn(t, db, configure(t, db.application.String()), world.Network(), connectAt(t, *db.application, isolation))
+				test(t, populated(t, in, world))
 			})
 		}
 	}

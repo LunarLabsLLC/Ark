@@ -139,12 +139,12 @@ func (s *scene) testsProvider(issuer string) answer {
 func TestProvidersAndTheAddressesOfArk(t *testing.T) {
 	const failover = "93.184.215.14"
 	t.Parallel()
-	db, idp := migrated(t), openidtest.Start(t)
+	db, world := migrated(t), online(t)
 	cfg := configure(t, db.application.String())
 	cfg.HTTPAddr, cfg.MetricsAddr = ":0", ":0"
 	two := *db.application
 	two.Host += "," + failover + ":5432"
-	s := populated(t, launchOn(t, db, cfg, idp.Network(), connect(t, two.String())), idp)
+	s := populated(t, launchOn(t, db, cfg, world.Network(), connect(t, two.String())), world)
 	for _, address := range []string{openidtest.IssuerNamed("public"), openidtest.IssuerNamed("public") + ":5433"} {
 		if r := s.testsProvider(address); r.StatusCode != http.StatusNoContent {
 			t.Errorf("a provider at %s, while Ark listens everywhere = %d %s", address, r.StatusCode, r.body)
@@ -163,7 +163,7 @@ func (c connectedTo) RemoteAddr() net.Addr { return c.at }
 func TestTheDatabaseServerThatTheNameLeftBehind(t *testing.T) {
 	t.Parallel()
 	const first, second = "93.184.215.14:5434", "93.184.215.14:5435"
-	db, idp := migrated(t), openidtest.Start(t)
+	db, world := migrated(t), online(t)
 	var server atomic.Value
 	server.Store(first)
 	own := connect(t, db.application.String()).Config()
@@ -176,13 +176,13 @@ func TestTheDatabaseServerThatTheNameLeftBehind(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	network := idp.Network()
+	network := world.Network()
 	dial, dialed := network.Dial, []string{}
 	network.Dial = func(ctx context.Context, to netip.AddrPort) (net.Conn, error) {
 		dialed = append(dialed, to.String())
 		return dial(ctx, to)
 	}
-	s := populated(t, launchOn(t, db, configure(t, db.application.String()), network, pool), idp)
+	s := populated(t, launchOn(t, db, configure(t, db.application.String()), network, pool), world)
 	try := func(when, port string, open bool) {
 		t.Helper()
 		dialed = nil

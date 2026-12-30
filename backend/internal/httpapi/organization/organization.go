@@ -3,6 +3,7 @@ package organization
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/router"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/transport"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/paging"
+	"github.com/LunarLabsLLC/Ark/backend/internal/storages"
 	"github.com/LunarLabsLLC/Ark/backend/internal/tenancy"
 )
 
@@ -26,18 +28,19 @@ type handlers struct {
 	organizations *tenancy.Service
 	access        *access.Service
 	keys          *apikeys.Service
+	storages      *storages.Service
 	publicURL     string
 }
 
-func Routes(pool *pgxpool.Pool, organizations *tenancy.Service, publicURL string) []router.Route {
-	h := handlers{pool: pool, organizations: organizations, access: access.New(pool), keys: apikeys.New(pool), publicURL: publicURL}
+func Routes(pool *pgxpool.Pool, organizations *tenancy.Service, places *storages.Service, publicURL string) []router.Route {
+	h := handlers{pool: pool, organizations: organizations, access: access.New(pool), keys: apikeys.New(pool), storages: places, publicURL: publicURL}
 	routes := []router.Route{
 		show("", authz.OrgRead, transport.Show(h.show)),
 		change(http.MethodPatch, "", authz.OrgUpdate, "organization.update", transport.Change(http.StatusOK, h.rename)),
 		sensitive(http.MethodDelete, "/membership", authz.OrgRead, "member.leave", transport.Do(h.leave)),
 		filtered(list("/audit-events", authz.AuditRead, transport.Show(h.events))),
 	}
-	return append(append(append(routes, h.people()...), h.projects()...), h.machines()...)
+	return slices.Concat(routes, h.people(), h.projects(), h.machines(), h.placesToStore())
 }
 
 func show(path string, needs authz.Permission, handler transport.Handler) router.Route {

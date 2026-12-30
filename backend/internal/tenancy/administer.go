@@ -16,7 +16,7 @@ import (
 func Administer(ctx context.Context, pool *pgxpool.Pool, grant authz.Grant, needs authz.Permission, change func(pgx.Tx, authz.Grant) error) error {
 	principal, _ := authz.PrincipalFrom(ctx)
 	return database.InTx(ctx, pool, func(tx pgx.Tx) error {
-		if err := lockOrganization(ctx, tx, grant.OrgID); err != nil {
+		if err := LockOrganization(ctx, tx, grant.OrgID); err != nil {
 			return err
 		}
 		return principal.WhileSignedIn(ctx, tx, func() error {
@@ -45,7 +45,7 @@ func Administer(ctx context.Context, pool *pgxpool.Pool, grant authz.Grant, need
 	})
 }
 
-func lockOrganization(ctx context.Context, tx pgx.Tx, orgID string) error {
+func LockOrganization(ctx context.Context, tx pgx.Tx, orgID string) error {
 	_, err := tx.Exec(ctx, `SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE`, orgID)
 	return fault.Wrap("lock the organization", err)
 }

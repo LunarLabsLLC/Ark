@@ -20,19 +20,28 @@ const (
 	changing  = "SELECT, INSERT, UPDATE, DELETE"
 )
 
+const (
+	openCredential = "public.open_credential(uuid, uuid)"
+	openerSuffix   = "_opener"
+	longestRole    = 63
+)
+
 var Rights = map[string]string{
 	"api_keys":              keeping,
 	"audit_events":          appending,
 	"authenticator_apps":    changing,
+	"bucket_owners":         readOnly,
 	"identity_providers":    changing,
 	"instance":              "SELECT, UPDATE",
 	"invitations":           changing,
 	"memberships":           changing,
 	"organizations":         keeping,
 	"passkeys":              changing,
+	"pbs_statement":         readOnly,
 	"project_access":        changing,
 	"project_permissions":   readOnly,
 	"projects":              keeping,
+	"provider_addresses":    readOnly,
 	"recovery_codes":        changing,
 	"roles":                 changing,
 	"schema_migrations":     readOnly,
@@ -41,10 +50,14 @@ var Rights = map[string]string{
 	"sign_in_attempts":      changing,
 	"sign_in_guesses":       changing,
 	"sign_in_method_setups": changing,
-	"team_members":          "SELECT, INSERT, DELETE",
-	"teams":                 changing,
-	"user_identities":       changing,
-	"users":                 keeping,
+	"storage_credentials": "INSERT, UPDATE (state, can_write, can_delete, can_delete_versions, tested_at), " +
+		"SELECT (id, organization_id, storage_id, identity, state, can_write, can_delete, can_delete_versions, tested_at, expires_at, created_by, created_at)",
+	"storage_tests":   "SELECT, INSERT, UPDATE (state, problem, steps, remains, abilities, ended_at)",
+	"storages":        "SELECT, INSERT, UPDATE (name, address, settings, abilities, abilities_tested_at, removed_at)",
+	"team_members":    "SELECT, INSERT, DELETE",
+	"teams":           changing,
+	"user_identities": changing,
+	"users":           keeping,
 }
 
 func UserOf(url secret.Secret) (string, error) {
@@ -68,7 +81,67 @@ func GrantRights(ctx context.Context, tx pgx.Tx, user string) error {
 	if _, err := tx.Exec(ctx, strings.Join(statements, ";")); err != nil {
 		return fault.Wrap("grant the rights of the application", err)
 	}
+	if err := giveToOpener(ctx, tx, application); err != nil {
+		return err
+	}
 	return refuseTooManyRights(ctx, tx, user)
+}
+
+func OpenerOf(owner string) string {
+	return owner[:min(len(owner), longestRole-len(openerSuffix))] + openerSuffix
+}
+
+func giveToOpener(ctx context.Context, tx pgx.Tx, application string) error {
+	name, err := prepareOpener(ctx, tx)
+	if err != nil {
+		return err
+	}
+	opener := pgx.Identifier{name}.Sanitize()
+	_, err = tx.Exec(ctx, strings.Join([]string{
+		"GRANT USAGE, CREATE ON SCHEMA public TO " + opener,
+		"ALTER FUNCTION " + openCredential + " OWNER TO " + opener,
+		"REVOKE CREATE ON SCHEMA public FROM " + opener,
+		"REVOKE ALL ON FUNCTION " + openCredential + " FROM PUBLIC, " + application,
+		"GRANT EXECUTE ON FUNCTION " + openCredential + " TO " + application,
+		"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM " + opener,
+		"GRANT SELECT, UPDATE (recorded_at) ON public.bucket_owners TO " + opener,
+		"GRANT SELECT, UPDATE (created_at) ON public.storages, public.storage_credentials TO " + opener,
+	}, ";"))
+	return fault.Wrap("give open_credential to its owner", err)
+}
+
+func prepareOpener(ctx context.Context, tx pgx.Tx) (string, error) {
+	var owner string
+	var makesRoles, exists, strong, joined bool
+	if err := tx.QueryRow(ctx, `SELECT rolname::text, rolsuper OR rolcreaterole FROM pg_roles WHERE rolname = current_user`).Scan(&owner, &makesRoles); err != nil {
+		return "", fault.Wrap("read the user of the migrations", err)
+	}
+	opener := OpenerOf(owner)
+	quoted, quotedOwner := pgx.Identifier{opener}.Sanitize(), pgx.Identifier{owner}.Sanitize()
+	if err := tx.QueryRow(ctx, `
+		SELECT count(*) > 0, coalesce(bool_or(rolcanlogin OR rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls OR rolreplication), false),
+			coalesce(bool_or(EXISTS (
+				SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member
+				WHERE m.member = o.oid OR m.roleid = o.oid AND r.rolname <> $2 AND (m.inherit_option OR m.set_option OR NOT r.rolcreaterole)
+			)), false)
+		FROM pg_roles o WHERE rolname = $1`, opener, owner).Scan(&exists, &strong, &joined); err != nil {
+		return "", fault.Wrap("look for the owner of open_credential", err)
+	}
+	if strong {
+		return "", fault.New("the role " + quoted + " can sign in or has rights of an administrator; it may only own open_credential, so take both away")
+	}
+	if joined {
+		return "", fault.New("the role " + quoted + " is a member of another role, or has a member beside " + quotedOwner + "; nobody else may use the rights of the owner of open_credential, so revoke these memberships")
+	}
+	if exists {
+		return opener, nil
+	}
+	create := "CREATE ROLE " + quoted + " NOLOGIN; GRANT " + quoted + " TO " + quotedOwner
+	if !makesRoles {
+		return "", fault.New("the database has no role " + quoted + ", which has to own open_credential; run as an administrator of PostgreSQL: " + create)
+	}
+	_, err := tx.Exec(ctx, create)
+	return opener, fault.Wrap("create the owner of open_credential", err)
 }
 
 func CheckRights(ctx context.Context, pool *pgxpool.Pool) error {
@@ -99,13 +172,20 @@ func refuseTooManyRights(ctx context.Context, db Querier, user string) error {
 			SELECT 1 FROM pg_roles r WHERE pg_has_role($1::name, r.oid, 'MEMBER') AND (
 				has_table_privilege(r.oid, 'public.audit_events', 'DELETE, TRUNCATE')
 				OR has_any_column_privilege(r.oid, 'public.audit_events', 'UPDATE')
-				OR has_schema_privilege(r.oid, 'public', 'CREATE'))
-		)`, user, slices.Collect(maps.Keys(Rights))).Scan(&tooMany)
+				OR has_schema_privilege(r.oid, 'public', 'CREATE')
+				OR has_column_privilege(r.oid, 'public.storage_credentials', 'sealed_secret', 'SELECT')
+				OR EXISTS (
+					SELECT 1 FROM unnest('{provider_addresses,bucket_owners,pbs_statement}'::text[]) record
+					WHERE has_table_privilege(r.oid, 'public.' || record, 'DELETE, TRUNCATE') OR has_any_column_privilege(r.oid, 'public.' || record, 'INSERT, UPDATE')
+				))
+		) OR EXISTS (
+			SELECT 1 FROM pg_proc WHERE oid = to_regprocedure($3) AND pg_has_role($1::name, proowner, 'MEMBER')
+		)`, user, slices.Collect(maps.Keys(Rights)), openCredential).Scan(&tooMany)
 	if err != nil {
 		return fault.Wrap("read the rights of the database user", err)
 	}
 	if tooMany {
-		return fault.New("the database user of ARK_DATABASE_URL_FILE can change the audit log or the tables; give the server a user of its own, without membership in other roles, and run ark-server migrate")
+		return fault.New("the database user of ARK_DATABASE_URL_FILE can change the audit log, the tables or the record of the operator, or can read sealed credentials; give the server a user of its own, without membership in other roles, and run ark-server migrate")
 	}
 	return nil
 }

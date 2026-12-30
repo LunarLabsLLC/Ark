@@ -57,6 +57,8 @@ tags:
     description: A part of an organization, with access of its own.
   - name: Machines
     description: Service accounts and API keys.
+  - name: Storages
+    description: Buckets for backups, the credentials for them and their tests.
   - name: Administration
     description: This installation of Ark.
 paths:
@@ -827,6 +829,7 @@ paths:
         - $ref: "#/components/parameters/action"
         - $ref: "#/components/parameters/actor"
         - $ref: "#/components/parameters/result"
+        - $ref: "#/components/parameters/target"
         - $ref: "#/components/parameters/since"
         - $ref: "#/components/parameters/until"
       responses:
@@ -1602,6 +1605,265 @@ paths:
           description: It is done.
         default:
           $ref: "#/components/responses/Problem"
+  /orgs/{org}/storages:
+    parameters:
+      - $ref: "#/components/parameters/org"
+    get:
+      operationId: listStorages
+      summary: List the storages
+      description: >-
+        Needs `backup:read`. The removed ones come only with `removed=true`. An organization has at most 100 others.
+      tags: [Storages]
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/removed"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Storage"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createStorage
+      summary: Register a storage
+      description: >-
+        Needs `repository:manage`. The sign-in must be from the last hour. This sends nothing to the storage; the test
+        is a request of its own. The operator must have recorded the address and the bucket before. A bucket that is
+        unknown, of another organization, reserved for a PBS or in conflict answers `409` `bucket_unusable`, and the
+        answer does not say which of these it was.
+      tags: [Storages]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewStorage"
+      responses:
+        "201":
+          description: It was made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Storage"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/bucket-check:
+    parameters:
+      - $ref: "#/components/parameters/org"
+    get:
+      operationId: checkBucket
+      summary: See whether a bucket can be registered
+      description: >-
+        Needs `repository:manage`. This sends nothing to the storage. It also gives the commands for the operator and
+        the policies of the two credentials. VersityGW has policies for buckets only, so there the statements of both go
+        into the policy of the bucket, each with the access key ID as its `Principal`.
+      tags: [Storages]
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/storage_provider"
+        - $ref: "#/components/parameters/storage_address"
+        - $ref: "#/components/parameters/bucket"
+        - $ref: "#/components/parameters/prefix"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BucketCheck"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/storages/{storage}:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/storage"
+    get:
+      operationId: getStorage
+      summary: Show a storage
+      description: Needs `backup:read`.
+      tags: [Storages]
+      security:
+        - session: []
+        - apiKey: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Storage"
+        default:
+          $ref: "#/components/responses/Problem"
+    patch:
+      operationId: updateStorage
+      summary: Rename a storage or change its address
+      description: >-
+        Needs `repository:manage`. The sign-in must be from the last hour. The operator must have recorded another
+        address for the same provider. After another address nothing about the storage is tested any more, and it needs
+        a new test. While a test runs, the answer is 409 with the code `test_running`.
+      tags: [Storages]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StorageChange"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Storage"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: removeStorage
+      summary: Remove a storage
+      description: >-
+        Needs `repository:manage`. The sign-in must be from the last hour. After the answer Ark sends no further request
+        to it. It waits for one that is under way, for at most 10 seconds. A running test ends. Ark deletes nothing in
+        the bucket. The bucket stays with this organization, which can register it again.
+      tags: [Storages]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/storages/{storage}/credentials:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/storage"
+    get:
+      operationId: listStorageCredentials
+      summary: List the credentials of a storage
+      description: Needs `repository:manage`. The newest comes first. The keys are never shown.
+      tags: [Storages]
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/StorageCredential"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: replaceStorageCredential
+      summary: Enter a new credential of a storage
+      description: >-
+        Needs `repository:manage`. The sign-in must be from the last hour. The one in force stays in force until a test
+        with the new one has passed.
+      tags: [Storages]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CredentialReplacement"
+      responses:
+        "201":
+          description: It was made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorageCredential"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/storages/{storage}/tests:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/storage"
+    get:
+      operationId: listStorageTests
+      summary: List the tests of a storage
+      description: Needs `backup:read`. The newest comes first.
+      tags: [Storages]
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/StorageTest"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: testStorage
+      summary: Test a storage
+      description: >-
+        Needs `repository:manage`. The sign-in must be from the last hour. The test writes one small object below a new
+        random name and reads, overwrites and deletes only that. Its versions stay. It takes at most two minutes; ask
+        for the storage until its state is not `testing`. One storage has one test at a time, and an organization starts
+        at most 10 in an hour.
+      tags: [Storages]
+      security:
+        - session: []
+      responses:
+        "202":
+          description: It was ordered and runs in the background.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorageTest"
+        default:
+          $ref: "#/components/responses/Problem"
   /admin/organizations:
     get:
       operationId: listEveryOrganization
@@ -1822,6 +2084,7 @@ paths:
         - $ref: "#/components/parameters/action"
         - $ref: "#/components/parameters/actor"
         - $ref: "#/components/parameters/result"
+        - $ref: "#/components/parameters/target"
         - $ref: "#/components/parameters/since"
         - $ref: "#/components/parameters/until"
       responses:
@@ -1926,6 +2189,12 @@ components:
       required: true
       schema:
         type: string
+    storage:
+      name: storage
+      in: path
+      required: true
+      schema:
+        type: string
     limit:
       name: limit
       in: query
@@ -1959,6 +2228,13 @@ components:
       description: Only events with this result.
       schema:
         $ref: "#/components/schemas/AuditResult"
+    target:
+      name: target
+      in: query
+      description: Only events about the thing with this ID, such as a storage.
+      schema:
+        type: string
+        format: uuid
     since:
       name: since
       in: query
@@ -1973,6 +2249,41 @@ components:
       schema:
         type: string
         format: date-time
+    removed:
+      name: removed
+      in: query
+      description: >-
+        `true` for the removed storages in place of the others.
+      schema:
+        type: string
+        enum: ["true", "false"]
+    storage_provider:
+      name: provider
+      in: query
+      required: true
+      description: As in `NewStorage`.
+      schema:
+        type: string
+    storage_address:
+      name: address
+      in: query
+      required: true
+      description: As in `NewStorage`.
+      schema:
+        type: string
+    bucket:
+      name: bucket
+      in: query
+      required: true
+      description: As in `NewStorage`.
+      schema:
+        type: string
+    prefix:
+      name: prefix
+      in: query
+      description: As in `NewStorage`.
+      schema:
+        type: string
     code:
       name: code
       in: query
@@ -2085,8 +2396,12 @@ components:
         - approval:decide
         - approver:manage
     AuditResult:
+      description: >-
+        `intent` when a storage test was ordered; its result is the event `storage.test_result`. That one is `failed` when
+        the test did not pass or was stopped, and its details say why. `unknown` when the result was lost, for example
+        after a crash.
       type: string
-      enum: [done, refused]
+      enum: [done, refused, failed, intent, unknown]
     SecondStepMethod:
       type: string
       enum: [authenticator_app, passkey, recovery_code]
@@ -2922,6 +3237,329 @@ components:
           type: string
           format: date-time
           description: At most 366 days away.
+    StorageState:
+      description: >-
+        How the last test at the present address ended. `not_tested` also when that test was stopped. `test_unknown` when it
+        has no result, for example after a crash. `stopped` when the operator says that a PBS uses the bucket. A failed
+        test of a new credential does not end the one in force: `reader` and `maintenance` say which one that is.
+      type: string
+      enum: [not_tested, testing, tested, test_failed, test_unknown, stopped, removed]
+    StorageAbilities:
+      description: >-
+        What the last passed test showed, or a running one so far. Null means that the storage did not say it. `expiration`
+        is only ever true or null, because a storage does not say that it has no lifecycle rule.
+      type: object
+      additionalProperties: false
+      required: [versioning, multipart, object_lock, expiration]
+      properties:
+        versioning:
+          type: [boolean, "null"]
+        multipart:
+          type: [boolean, "null"]
+        object_lock:
+          type: [boolean, "null"]
+          description: Whether the bucket has Object Lock switched on. Ark sets no lock and does not test one.
+        expiration:
+          type: [boolean, "null"]
+          description: Whether a lifecycle rule of the bucket deletes the test object after some time.
+    StorageCredential:
+      type: object
+      additionalProperties: false
+      required: [id, identity, state, tested_at, expires_at, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        identity:
+          $ref: "#/components/schemas/StorageIdentity"
+        state:
+          description: >-
+            `current` has passed its test and is in force. `previous` was in force. `failed` was refused by its test, or
+            replaced before one.
+          type: string
+          enum: [untested, current, previous, failed]
+        tested_at:
+          type: [string, "null"]
+          format: date-time
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+        created_by:
+          description: Who entered it and confirmed that both policies deny `s3:BypassGovernanceRetention`.
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    StorageIdentity:
+      type: string
+      enum: [reader, maintenance]
+    NewStorageCredential:
+      type: object
+      additionalProperties: false
+      required: [access_key_id, secret_access_key, session_token, expires_at]
+      properties:
+        access_key_id:
+          type: string
+          format: password
+        secret_access_key:
+          type: string
+          format: password
+        session_token:
+          type: [string, "null"]
+          format: password
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+    CredentialReplacement:
+      type: object
+      additionalProperties: false
+      required: [identity, key, bypass_denied]
+      properties:
+        identity:
+          $ref: "#/components/schemas/StorageIdentity"
+        key:
+          $ref: "#/components/schemas/NewStorageCredential"
+        bypass_denied:
+          description: As in `NewStorage`.
+          type: boolean
+    Storage:
+      description: >-
+        `reader` and `maintenance` are the credentials in force, or the newest ones when none is in force.
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - provider
+        - address
+        - bucket
+        - prefix
+        - region
+        - addressing
+        - state
+        - abilities
+        - tested_at
+        - reader
+        - maintenance
+        - last_test
+        - created_by
+        - created_at
+        - removed_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        provider:
+          type: string
+        address:
+          type: string
+        bucket:
+          type: string
+        prefix:
+          type: string
+        region:
+          type: string
+        addressing:
+          $ref: "#/components/schemas/BucketAddressing"
+        state:
+          $ref: "#/components/schemas/StorageState"
+        abilities:
+          $ref: "#/components/schemas/StorageAbilities"
+        tested_at:
+          type: [string, "null"]
+          format: date-time
+        reader:
+          $ref: "#/components/schemas/StorageCredential"
+        maintenance:
+          $ref: "#/components/schemas/StorageCredential"
+        last_test:
+          oneOf:
+            - $ref: "#/components/schemas/StorageTest"
+            - type: "null"
+        created_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        removed_at:
+          type: [string, "null"]
+          format: date-time
+    BucketAddressing:
+      description: Whether the bucket is in the path of the address or in front of its host name.
+      type: string
+      enum: [path, virtual_host]
+    NewStorage:
+      type: object
+      additionalProperties: false
+      required: [name, provider, address, bucket, prefix, region, addressing, reader, maintenance, bypass_denied]
+      properties:
+        name:
+          type: string
+        provider:
+          description: >-
+            `minio` or `versitygw`, alone or with a hyphen and a name of its own, such as `minio-home`. The operator
+            records which addresses belong to it.
+          type: string
+        address:
+          description: An `https` address without a path, such as `https://s3.example.com`.
+          type: string
+        bucket:
+          type: string
+        prefix:
+          description: Empty, or the part of the bucket for this storage. It ends with `/`.
+          type: string
+        region:
+          description: Such as `us-east-1`.
+          type: string
+        addressing:
+          $ref: "#/components/schemas/BucketAddressing"
+        reader:
+          $ref: "#/components/schemas/NewStorageCredential"
+        maintenance:
+          $ref: "#/components/schemas/NewStorageCredential"
+        bypass_denied:
+          description: >-
+            The person confirms that the policies of both credentials deny `s3:BypassGovernanceRetention`. Ark cannot test
+            this. Anything but `true` answers `422`.
+          type: boolean
+    StorageChange:
+      description: What is left out stays as it is.
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        address:
+          type: string
+    BucketCheck:
+      type: object
+      additionalProperties: false
+      required: [usable, used_by, commands, policies]
+      properties:
+        usable:
+          description: >-
+            False also for a bucket that a storage of this organization already uses. For every other reason Ark says only
+            that it is false.
+          type: boolean
+        used_by:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [id, name]
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+            - type: "null"
+        commands:
+          description: >-
+            For the operator on the server, one after the other. The last one is only for an Ark whose PBS uses no bucket.
+          type: array
+          items:
+            type: string
+        policies:
+          description: The policy of each credential as JSON text.
+          type: object
+          additionalProperties: false
+          required: [reader, maintenance]
+          properties:
+            reader:
+              type: string
+            maintenance:
+              type: string
+    StorageTest:
+      type: object
+      additionalProperties: false
+      required: [id, state, problem, address, object, steps, left, abilities, started_by, started_at, ended_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        state:
+          description: >-
+            `stopped` when the right of the person, the storage or a credential ended before the test. `unknown` when
+            nobody knows how it ended.
+          type: string
+          enum: [running, passed, failed, stopped, unknown]
+        problem:
+          description: Why the test failed or stopped, otherwise null.
+          type: [string, "null"]
+          enum:
+            - reader_can_write
+            - reader_can_delete
+            - can_delete_versions
+            - no_versions
+            - locked
+            - lock_unknown
+            - right_missing
+            - wrong_content
+            - version_gone
+            - no_answer
+            - refusal_unclear
+            - credential_closed
+            - right_ended
+            - interrupted
+            - null
+        address:
+          type: string
+        object:
+          description: The name of the test object in the bucket.
+          type: string
+        steps:
+          description: The steps that began, in their order.
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [step, outcome]
+            properties:
+              step:
+                type: string
+                enum:
+                  - maintenance_writes
+                  - maintenance_reads
+                  - maintenance_asks_for_lock
+                  - maintenance_overwrites
+                  - maintenance_reads_first_version
+                  - reader_reads_first_version
+                  - reader_writes
+                  - reader_deletes
+                  - maintenance_deletes_first_version
+                  - reader_deletes_first_version
+                  - first_version_remains
+                  - maintenance_deletes
+              outcome:
+                description: What the storage did. Null when the step has no answer yet or was cut off.
+                type: [string, "null"]
+                enum: [done, refused, no_answer, null]
+        left:
+          description: >-
+            What this test leaves in the bucket. An `id` that is null is unknown: something may be there, or nothing.
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, id]
+            properties:
+              kind:
+                type: string
+                enum: [version, delete_marker, unfinished_upload]
+              id:
+                type: [string, "null"]
+        abilities:
+          $ref: "#/components/schemas/StorageAbilities"
+        started_by:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: [string, "null"]
+          format: date-time
     OrganizationSummary:
       type: object
       additionalProperties: false
@@ -3015,7 +3653,7 @@ components:
       properties:
         type:
           type: string
-          enum: [user, service_account, unknown]
+          enum: [user, service_account, operator, unknown]
         id:
           type: [string, "null"]
           format: uuid

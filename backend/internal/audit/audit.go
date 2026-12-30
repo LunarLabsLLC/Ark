@@ -1,8 +1,11 @@
 package audit
 
 import (
+	"cmp"
 	"context"
 	"net/netip"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -27,9 +30,16 @@ type Target struct {
 	Name string  `json:"name"`
 }
 
+const (
+	Failed  = "failed"
+	Intent  = "intent"
+	Unknown = "unknown"
+)
+
 type Entry struct {
 	Action    string
 	Refused   string
+	Outcome   string
 	OrgID     string
 	ProjectID string
 	Actor     *Actor
@@ -76,36 +86,45 @@ func Record(ctx context.Context, db database.Querier, e Entry) error {
 	if e.Details == nil {
 		e.Details = map[string]any{}
 	}
+	result := cmp.Or(e.Outcome, "done")
+	if e.Refused != "" {
+		result = "refused"
+	}
 	info := reqctx.From(ctx)
 	_, err := db.Exec(ctx, `
 		INSERT INTO public.audit_events (
 			organization_id, project_id, action, result, reason, actor_type, actor_id, actor_name, session_id, api_key_id,
 			target_type, target_id, target_name, details, ip, request_id
-		) VALUES (nullif($1, '')::uuid, nullif($2, '')::uuid, $3, CASE WHEN $4 = '' THEN 'done' ELSE 'refused' END, nullif($4, ''),
-			$5, $6, $7, nullif($8, '')::uuid, nullif($9, '')::uuid, $10, $11, $12, $13, $14, $15)`,
-		e.OrgID, e.ProjectID, e.Action, e.Refused, actor.Type, actor.ID, actor.Name, p.SessionID, keyID,
+		) VALUES (nullif($1, '')::uuid, nullif($2, '')::uuid, $3, $4, nullif($5, ''),
+			$6, $7, $8, nullif($9, '')::uuid, nullif($10, '')::uuid, $11, $12, $13, $14, $15, $16)`,
+		e.OrgID, e.ProjectID, e.Action, result, e.Refused, actor.Type, actor.ID, actor.Name, p.SessionID, keyID,
 		e.Target.Type, e.Target.ID, e.Target.Name, e.Details, info.IP(), info.RequestID)
 	return fault.Wrap("record the audit event "+e.Action, err)
 }
 
 type Filter struct {
-	Action  string
-	Result  string
-	ActorID string
-	Since   *time.Time
-	Until   *time.Time
+	Action   string
+	Result   string
+	ActorID  string
+	TargetID string
+	Since    *time.Time
+	Until    *time.Time
 }
 
-var FilterNames = []string{"action", "actor", "result", "since", "until"}
+var FilterNames = []string{"action", "actor", "result", "since", "target", "until"}
+
+var results = []string{"done", "refused", Failed, Intent, Unknown}
 
 func ReadFilter(value func(string) string) (Filter, error) {
 	var fields validate.Fields
-	f := Filter{Action: value("action"), Result: value("result"), ActorID: value("actor")}
-	if f.ActorID != "" && !validate.UUID(f.ActorID) {
-		fields.Add("actor", "must be an ID")
+	f := Filter{Action: value("action"), Result: value("result"), ActorID: value("actor"), TargetID: value("target")}
+	for name, id := range map[string]string{"actor": f.ActorID, "target": f.TargetID} {
+		if id != "" && !validate.UUID(id) {
+			fields.Add(name, "must be an ID")
+		}
 	}
-	if f.Result != "" && f.Result != "done" && f.Result != "refused" {
-		fields.Add("result", "must be done or refused")
+	if f.Result != "" && !slices.Contains(results, f.Result) {
+		fields.Add("result", "must be one of "+strings.Join(results, ", "))
 	}
 	for name, into := range map[string]**time.Time{"since": &f.Since, "until": &f.Until} {
 		if raw := value(name); raw != "" {
@@ -144,12 +163,13 @@ func List(ctx context.Context, db database.Querier, orgID string, f Filter, page
 			AND ($2 = '' OR action = $2)
 			AND ($3 = '' OR result = $3)
 			AND ($4 = '' OR actor_id = nullif($4, '')::uuid)
-			AND ($5::timestamptz IS NULL OR created_at >= $5)
-			AND ($6::timestamptz IS NULL OR created_at < $6)
-			AND ($7::timestamptz IS NULL OR (created_at, id) < ($7, $8::uuid))
+			AND ($5 = '' OR target_id = nullif($5, '')::uuid)
+			AND ($6::timestamptz IS NULL OR created_at >= $6)
+			AND ($7::timestamptz IS NULL OR created_at < $7)
+			AND ($8::timestamptz IS NULL OR (created_at, id) < ($8, $9::uuid))
 		ORDER BY created_at DESC, id DESC
-		LIMIT $9`,
-		orgID, f.Action, f.Result, f.ActorID, f.Since, f.Until, at, id, page.Limit+1)
+		LIMIT $10`,
+		orgID, f.Action, f.Result, f.ActorID, f.TargetID, f.Since, f.Until, at, id, page.Limit+1)
 	if err != nil {
 		return paging.List[Event]{}, fault.Wrap("list audit events", err)
 	}

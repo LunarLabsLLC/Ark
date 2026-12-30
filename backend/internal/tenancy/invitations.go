@@ -164,7 +164,7 @@ func Join(ctx context.Context, tx pgx.Tx, secretHash []byte, principal authz.Pri
 	if err != nil {
 		return err
 	}
-	if err := lockOrganization(ctx, tx, offer.orgID); err != nil {
+	if err := LockOrganization(ctx, tx, offer.orgID); err != nil {
 		return err
 	}
 	accept := func() error {

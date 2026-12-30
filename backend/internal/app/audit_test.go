@@ -206,7 +206,11 @@ func TestA4(t *testing.T) {
 			case "organization.create":
 				organization = read[struct{ ID string }](t, r).ID
 			}
-			s.records(name, r, event{Action: route.Action, Result: "done", OrganizationID: organization, ActorID: ready.userID})
+			result := "done"
+			if route.Action == "storage.test" {
+				result = "intent"
+			}
+			s.records(name, r, event{Action: route.Action, Result: result, OrganizationID: organization, ActorID: ready.userID})
 			s.run(`DELETE FROM identity_providers`)
 
 			for _, role := range []string{"viewer", stranger} {

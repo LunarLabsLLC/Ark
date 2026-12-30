@@ -56,3 +56,25 @@ func TestDecodeAcceptsOneSpellingOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeNamesAMissingFieldOfAnObject(t *testing.T) {
+	type body struct {
+		Key struct {
+			ID      string     `json:"id"`
+			Expires *time.Time `json:"expires"`
+			Note    string     `json:"note,omitzero"`
+		} `json:"key"`
+	}
+	for sent, field := range map[string]string{
+		`{"key":{"id":"a","expires":null}}`: "", `{}`: "key", `{"key":null}`: "key", `{"key":{"id":"a"}}`: "key.expires",
+		`{"key":{"id":null,"expires":null}}`: "key.id", `{"key":{"id":"a","expires":null,"note":null}}`: "key.note",
+	} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(sent))
+		r.Header.Set("Content-Type", "application/json")
+		_, err := Decode[body](&Request{Request: r})
+		refusal, _ := errors.AsType[*problem.Error](err)
+		if field == "" && err != nil || field != "" && (refusal == nil || len(refusal.Fields) != 1 || refusal.Fields[0].Field != field) {
+			t.Errorf("%s = %v, want %q", sent, err, field)
+		}
+	}
+}

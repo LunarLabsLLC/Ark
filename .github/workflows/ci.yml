@@ -98,7 +98,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Start Postgres
+      - name: Start Postgres, MinIO and VersityGW
         run: docker compose -f deploy/compose/docker-compose.test.yml up --detach --wait
       - name: Test
         run: go test -race -count=1 -timeout 10m ./...
@@ -187,7 +187,7 @@ jobs:
       - name: Build dashboard and server
         run: bun run --cwd web build && CGO_ENABLED=0 go build -trimpath -o bin/ ./backend/cmd/...
       - name: Start Postgres
-        run: docker compose -f deploy/compose/docker-compose.test.yml up --detach --wait
+        run: docker compose -f deploy/compose/docker-compose.test.yml up --detach --wait postgres
       - name: Prepare Chromium
         run: web/node_modules/.bin/playwright install --with-deps chromium
       - name: Test dashboard against ark-server

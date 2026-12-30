@@ -175,7 +175,7 @@ func customRole(ctx context.Context, tx pgx.Tx, grant authz.Grant, roleID string
 
 func NameTaken(err error) error {
 	switch constraint, _ := database.UniqueViolation(err); constraint {
-	case "roles_custom_name_key", "teams_name_key", "service_accounts_name_key":
+	case "roles_custom_name_key", "teams_name_key", "service_accounts_name_key", "storages_name_key":
 		return problem.Conflict("name_taken", "This name is already in use in the organization.")
 	}
 	return err

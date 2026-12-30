@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -24,8 +25,10 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/identity/openid/openidtest"
 	"github.com/LunarLabsLLC/Ark/backend/internal/identity/password"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database"
+	"github.com/LunarLabsLLC/Ark/backend/internal/platform/egress"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/secret"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/token"
+	"github.com/LunarLabsLLC/Ark/backend/internal/storages/s3/s3test"
 )
 
 const (
@@ -44,28 +47,44 @@ func unique(prefix string) string { return fmt.Sprintf("%s-%d", prefix, serial.A
 
 type scene struct {
 	*instance
-	idp         *openidtest.Provider
+	outside
 	operations  map[string]*openapi3.Operation
 	patterns    map[*router.Router]*http.ServeMux
 	home, other organization
 	operator    *browser
 	watch       func(b *browser, pattern string, sent []byte, got answer)
+	unattended  bool
 }
+
+type outside struct {
+	idp   *openidtest.Provider
+	store *s3test.Server
+}
+
+func online(t *testing.T) outside {
+	t.Helper()
+	return outside{openidtest.Start(t), s3test.Start(t)}
+}
+
+func (o outside) Network() egress.Network { return o.store.Join(o.idp.Network()) }
 
 type organization struct{ id, slug string }
 
 func populate(t *testing.T) *scene {
 	t.Helper()
-	db, idp := migrated(t), openidtest.Start(t)
-	return populated(t, launch(t, db, configure(t, db.application.String()), idp.Network()), idp)
+	db, world := migrated(t), online(t)
+	return populated(t, launch(t, db, configure(t, db.application.String()), world.Network()), world)
 }
 
-func populated(t *testing.T, in *instance, idp *openidtest.Provider) *scene {
+func populated(t *testing.T, in *instance, world outside) *scene {
 	t.Helper()
 	s := bare(t, in)
-	s.idp = idp
+	s.outside = world
 	s.home, s.other = s.organization(), s.organization()
 	s.operator = s.person(organization{}, instanceAdmin)
+	s.operate("record-address", s3test.Address, s3test.Provider)
+	s.operate("record-address", s3test.Second, s3test.Provider)
+	s.operate("record-no-pbs-buckets")
 	return s
 }
 
@@ -215,6 +234,9 @@ func (b *browser) send(handler *router.Router, method, path string, body io.Read
 		case transport.AttemptCookie:
 			b.attempt = cookie.Value
 		}
+	}
+	if got.StatusCode == http.StatusAccepted && !b.unattended {
+		b.tested()
 	}
 	_, pattern := b.patterns[handler].Handler(r)
 	if b.watch != nil {
@@ -417,6 +439,12 @@ func (v *visitor) prepare(route router.Route) {
 	}
 	if needs("provider") {
 		v.values["provider"] = v.provider()
+	}
+	if needs("storage") {
+		v.values["storage"] = v.register(v.org).id
+	}
+	if route.Pattern() == bucketCheck {
+		v.link = "/api/v1/orgs/" + v.org.slug + "/bucket-check?" + url.Values{"provider": {s3test.Provider}, "address": {s3test.Address}, "bucket": {v.bucket(v.org)}}.Encode()
 	}
 	if needs("session") {
 		here := v.session

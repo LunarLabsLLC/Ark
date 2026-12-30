@@ -27,7 +27,7 @@ info = "Run unit tests, no services needed"
 script = "go test -short -race ./..."
 
 [tasks.services-up]
-info = "Start a throwaway Postgres for integration tests. ARK_TEST_POSTGRES_IMAGE chooses the version"
+info = "Start a throwaway Postgres, MinIO and VersityGW for integration tests. ARK_TEST_POSTGRES_IMAGE chooses the version"
 script = "docker compose -f deploy/compose/docker-compose.test.yml up --detach --wait"
 
 [tasks.services-down]

@@ -42,6 +42,21 @@ func TestInTxReadsWhatIsCommitted(t *testing.T) {
 	}
 }
 
+func TestOnceRepeatsNothing(t *testing.T) {
+	t.Parallel()
+	pool := databasetest.New(t)
+	for _, code := range []string{"40001", "40P01"} {
+		runs := 0
+		err := database.Once(t.Context(), pool, func(pgx.Tx) error {
+			runs++
+			return fault.Wrap("change", &pgconn.PgError{Code: code})
+		})
+		if failure, _ := errors.AsType[*pgconn.PgError](err); runs != 1 || failure == nil || failure.Code != code {
+			t.Errorf("%s: %d runs, %v", code, runs, err)
+		}
+	}
+}
+
 func TestInTxRepeatsWhatPostgresInterrupted(t *testing.T) {
 	t.Parallel()
 	pool := databasetest.New(t)

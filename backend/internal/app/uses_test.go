@@ -48,6 +48,7 @@ var hiddenWork = search{
 		"code backend/cmd/ark-server/main.go logger os.Stdout",
 		"code backend/internal/app/app.go Serve Go",
 		"code backend/internal/app/app.go Serve Go",
+		"code backend/internal/app/app.go Serve Go",
 		"code backend/internal/app/app.go prepareDataDir os.CreateTemp",
 		"code backend/internal/app/app.go prepareDataDir os.MkdirAll",
 		"code backend/internal/app/app.go prepareDataDir os.Remove",
@@ -101,6 +102,8 @@ var connections = search{
 		"code backend/internal/platform/egress/egress.go NewClient net/http.Client",
 		"code backend/internal/platform/egress/egress.go NewClient net/http.Transport",
 		"code backend/internal/platform/egress/egress.go net/http.Transport",
+		"code backend/internal/storages/s3/s3.go New net/http.Client",
+		"code backend/internal/storages/s3/s3.go net/http.Client",
 	},
 }
 

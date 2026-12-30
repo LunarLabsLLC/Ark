@@ -27,7 +27,12 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/egress"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/fault"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/sealing"
+	"github.com/LunarLabsLLC/Ark/backend/internal/platform/secret"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/telemetry"
+	"github.com/LunarLabsLLC/Ark/backend/internal/storages"
+	"github.com/LunarLabsLLC/Ark/backend/internal/storages/operator"
+	"github.com/LunarLabsLLC/Ark/backend/internal/storages/probe"
+	"github.com/LunarLabsLLC/Ark/backend/internal/storages/s3"
 	"github.com/LunarLabsLLC/Ark/backend/internal/tenancy"
 	"github.com/LunarLabsLLC/Ark/backend/internal/webapp"
 )
@@ -46,6 +51,7 @@ type App struct {
 	drain   time.Duration
 	sweep   func(context.Context) error
 	pause   time.Duration
+	tests   *probe.Service
 }
 
 func Run(ctx context.Context, cfg config.Config, log *slog.Logger, version string) error {
@@ -98,6 +104,15 @@ func Migrate(ctx context.Context, cfg config.Migration, log *slog.Logger) error 
 	return nil
 }
 
+func Operate(ctx context.Context, databaseURL secret.Secret, command operator.Command, given []string) (said string, err error) {
+	pool, err := database.Connect(ctx, databaseURL)
+	if err != nil {
+		return "", err
+	}
+	defer pool.Close()
+	return command.Run(ctx, pool, given)
+}
+
 func Build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network egress.Network, log *slog.Logger, version string) (*App, error) {
 	if err := database.CheckRights(ctx, pool); err != nil {
 		return nil, err
@@ -113,10 +128,14 @@ func Build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network e
 	if err != nil {
 		return nil, err
 	}
-	accounts, err := buildAccounts(cfg, pool, vault, network, log)
+	outside := egress.NewClient(network, egress.Rules{Private: cfg.PrivateTargets, Internal: func() []string {
+		return append(database.Endpoints(pool), cfg.HTTPAddr, cfg.MetricsAddr)
+	}})
+	accounts, err := buildAccounts(cfg, pool, vault, openid.New(outside), log)
 	if err != nil {
 		return nil, err
 	}
+	tests := probe.New(pool, vault, s3.New(outside), log)
 	reg := telemetry.NewRegistry(pool, version)
 	options := router.Options{
 		Log: log, Durations: telemetry.NewRequestDurations(reg), TrustedProxies: cfg.TrustedProxies, PublicURL: cfg.PublicURL.String(), Pool: pool,
@@ -129,7 +148,7 @@ func Build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network e
 			}
 			return err
 		},
-		Web: webapp.Handler(files), Pool: pool, Accounts: accounts, Organizations: tenancy.New(pool),
+		Web: webapp.Handler(files), Pool: pool, Accounts: accounts, Organizations: tenancy.New(pool), Storages: storages.New(pool, vault, tests),
 		System: instance.System{Version: version, PublicURL: options.PublicURL},
 	}), options)
 	if err != nil {
@@ -139,21 +158,25 @@ func Build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network e
 	if err != nil {
 		return nil, err
 	}
-	return &App{API: api, Metrics: metrics, cfg: cfg, log: log, version: version, drain: drainTimeout, sweep: accounts.EndExpired, pause: sweepPause}, nil
+	sweep := func(ctx context.Context) error {
+		return errors.Join(accounts.EndExpired(ctx), tests.EndLost(ctx, probe.LostAfter))
+	}
+	return &App{API: api, Metrics: metrics, cfg: cfg, log: log, version: version, drain: drainTimeout, sweep: sweep, pause: sweepPause, tests: tests}, nil
 }
 
-func buildAccounts(cfg config.Config, pool *pgxpool.Pool, vault *sealing.Vault, network egress.Network, log *slog.Logger) (*identity.Service, error) {
+func buildAccounts(cfg config.Config, pool *pgxpool.Pool, vault *sealing.Vault, client *openid.Client, log *slog.Logger) (*identity.Service, error) {
 	keys, err := passkeys.New(pool, cfg.PublicURL, log)
 	if err != nil {
 		return nil, err
 	}
-	internal := func() []string { return append(database.Endpoints(pool), cfg.HTTPAddr, cfg.MetricsAddr) }
-	client := openid.New(egress.NewClient(network, egress.Rules{Private: cfg.PrivateTargets, Internal: internal}))
 	store := providers.New(pool, vault, client, cfg.PublicURL.String(), keys.Host(), log)
 	return identity.New(pool, cfg.SetupSecret, client, store, twostep.New(pool, vault, cfg.PublicURL.Host, keys.Host()), keys, log), nil
 }
 
 func (a *App) Serve(ctx context.Context) error {
+	if err := a.tests.EndLost(ctx, 0); err != nil {
+		return err
+	}
 	group, ctx := errgroup.WithContext(ctx)
 	for _, listen := range []struct {
 		name, addr string
@@ -172,6 +195,12 @@ func (a *App) Serve(ctx context.Context) error {
 		a.keepSweeping(ctx)
 		return nil
 	})
+	for range probe.AtOnce {
+		group.Go(func() error {
+			a.tests.Work(ctx)
+			return nil
+		})
+	}
 	return group.Wait()
 }
 

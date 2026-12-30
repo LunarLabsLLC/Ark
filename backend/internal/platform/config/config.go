@@ -79,6 +79,12 @@ func LoadMigration(lookup func(string) (string, bool)) (Migration, error) {
 	return m, errors.Join(l.errs...)
 }
 
+func LoadOperator(lookup func(string) (string, bool)) (secret.Secret, error) {
+	l := newLoader(lookup)
+	url := l.secret(migrationURL)
+	return url, errors.Join(l.errs...)
+}
+
 func newLoader(lookup func(string) (string, bool)) *loader {
 	l := &loader{lookup: lookup}
 	if path, _ := l.environment(configFile); path != "" {

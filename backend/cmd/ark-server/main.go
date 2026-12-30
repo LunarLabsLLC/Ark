@@ -17,6 +17,7 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/app"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/config"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/fault"
+	"github.com/LunarLabsLLC/Ark/backend/internal/storages/operator"
 )
 
 var version = "dev"
@@ -44,12 +45,33 @@ func run(args []string) error {
 		name = args[0]
 	}
 	command, known := commands[name]
-	if !known || len(args) > 1 {
-		return fmt.Errorf("use one of: %s", strings.Join(slices.Sorted(maps.Keys(commands)), " "))
+	records, forOperator := operator.Commands[name]
+	if !known && !forOperator || known && len(args) > 1 {
+		return fmt.Errorf("use one of: %s", strings.Join(names(), " "))
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if forOperator {
+		return operate(ctx, records, args[1:])
+	}
 	return command(ctx)
+}
+
+func names() []string {
+	return slices.Sorted(slices.Values(slices.Concat(slices.Collect(maps.Keys(commands)), slices.Collect(maps.Keys(operator.Commands)))))
+}
+
+func operate(ctx context.Context, command operator.Command, given []string) error {
+	url, err := load(config.LoadOperator)
+	if err != nil {
+		return err
+	}
+	said, err := app.Operate(ctx, url, command, given)
+	if err != nil {
+		return err
+	}
+	fmt.Println(said)
+	return nil
 }
 
 func load[T any](read func(func(string) (string, bool)) (T, error)) (T, error) {

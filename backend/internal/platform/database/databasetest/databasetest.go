@@ -44,6 +44,9 @@ func URLs(t testing.TB) (owner, application *url.URL) {
 	owner, application = new(*at), new(*at)
 	owner.User, application.User = role(t), role(t)
 	name := owner.User.Username()
+	opener := database.OpenerOf(name)
+	Administer(t, "CREATE ROLE "+opener+" NOLOGIN; GRANT "+opener+" TO "+name)
+	t.Cleanup(func() { Administer(t, "DROP ROLE "+opener) })
 	Administer(t, "CREATE DATABASE "+name+" OWNER "+name)
 	t.Cleanup(func() { Administer(t, "DROP DATABASE "+name+" WITH (FORCE)") })
 	owner.Path, application.Path = "/"+name, "/"+name

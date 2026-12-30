@@ -203,7 +203,7 @@ func TestA2(t *testing.T) {
 		if last := guess(s.browser(), person.email, "a wrong password"); last != known[0] {
 			t.Errorf("the last guess of the day = %s", last)
 		}
-		another := populated(t, launch(t, s.db, configure(t, s.db.application.String()), s.idp.Network()), s.idp)
+		another := populated(t, launch(t, s.db, configure(t, s.db.application.String()), s.Network()), s.outside)
 		for name, server := range map[string]*scene{"this server": s, "another server": another} {
 			thief := server.browser()
 			thief.email = person.email

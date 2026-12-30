@@ -93,6 +93,18 @@ func TestMigrationKeepsItsOwnDatabaseUser(t *testing.T) {
 	}
 }
 
+func TestTheOperatorNeedsOnlyTheUserOfTheMigrations(t *testing.T) {
+	const owner = "postgres://owner:hunter2@db/ark"
+	only := map[string]string{migrationURL: write(t, owner, 0o600)}
+	url, err := LoadOperator(func(name string) (string, bool) { return only[name], only[name] != "" })
+	if err != nil || url.Reveal() != owner {
+		t.Errorf("the user of the operator = %s, %v", url.Reveal(), err)
+	}
+	if _, err := LoadOperator(env(t, nil)); err == nil || !strings.Contains(err.Error(), migrationURL+" is required") {
+		t.Errorf("without %s: %v", migrationURL, err)
+	}
+}
+
 func TestEnvironmentWinsOverTheFile(t *testing.T) {
 	file := write(t, "# listeners\n\nARK_HTTP_ADDR = :1000\nARK_METRICS_ADDR=:2000\nARK_TRUSTED_PROXIES=10.0.0.9/8, 192.0.2.1\n", 0o644)
 	c, err := Load(env(t, map[string]string{"ARK_CONFIG_FILE": file, "ARK_METRICS_ADDR": ":3000"}))

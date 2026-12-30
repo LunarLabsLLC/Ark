@@ -40,7 +40,7 @@ Fable, Astra and Opus own product design together: each critiques the others and
 - No code comments. Names carry meaning.
 - Reuse before writing: search this tree, then Parcel, for an existing helper, component or type.
 - Group files into topical subpackages; no flat piles.
-- Never build, compile or run tests on the workstation. Use `scripts/boat.sh '<command>'` from the repository, for example `scripts/boat.sh 'maid services-up && maid ci'`. It pushes only the files git tracks or does not ignore into the boat sandbox `ark-build` (`ARK_BOAT_BOX=ark-web` for web work), which is created with `--no-env` and installs the same tool versions as CI. Never run `boat push` or any sandbox sync on another directory, and never use instabox for Ark. Run `boat delete <id>` when the work is done. Never touch another project's sandbox.
+- Never build, compile or run tests on the workstation. Use `scripts/boat.sh '<command>'` from the repository, for example `scripts/boat.sh 'maid services-up && maid ci'`. It pushes only the files git tracks or does not ignore into the boat sandbox `ark-build` (`ARK_BOAT_BOX=ark-web` for web work), which is created with `--no-env` and installs the same tool versions as CI. Never run `boat push` or any sandbox sync on another directory, and never use instabox for Ark. Run `boat delete --yes <id>` when the work is done. Never touch another project's sandbox.
 - Rely on mature backup engines (restic, kopia, PBS client tooling, database-native tools). No custom cryptography, no custom backup format without an ADR that justifies it.
 - Never manipulate PBS datastore chunks or indexes directly. Never modify PBS-managed S3 objects with Ark retention jobs.
 - Never copy live database files as a backup. Use database-native mechanisms.

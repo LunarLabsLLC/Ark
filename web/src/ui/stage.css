@@ -1,0 +1,109 @@
+.stage {
+  position: relative;
+  isolation: isolate;
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: var(--ark-space-16) var(--ark-space-6);
+  overflow: clip;
+}
+.arch,
+.arch i {
+  position: absolute;
+  border-radius: var(--ark-radius-arch);
+}
+.arch {
+  --outer: var(--ark-fold-4);
+  --middle: var(--ark-fold-3);
+  --inner: var(--ark-fold-2);
+  --inset: clamp(var(--ark-space-4), 3.5vmin, var(--ark-space-12));
+  inset: 0;
+  z-index: -1;
+  border-radius: 0;
+  background: var(--outer);
+}
+.arch i {
+  --room: max(calc(var(--ark-layout-dialog-sm) + var(--ark-space-16)), 75vw);
+  width: var(--room);
+  height: 160%;
+  top: var(--ark-space-12);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--ark-bg-canvas);
+}
+.arch i:first-child {
+  width: calc(var(--room) + 4 * var(--inset));
+  top: calc(var(--ark-space-12) - 2 * var(--inset));
+  background: var(--middle);
+}
+.arch i:nth-child(2) {
+  width: calc(var(--room) + 2 * var(--inset));
+  top: calc(var(--ark-space-12) - var(--inset));
+  background: var(--inner);
+}
+[data-theme="dark"] .arch {
+  --outer: var(--ark-fold-1);
+  --middle: var(--ark-fold-2);
+  --inner: var(--ark-fold-3);
+}
+.stage-tools {
+  position: absolute;
+  top: var(--ark-space-4);
+  right: var(--ark-space-4);
+  background: var(--ark-bg-canvas);
+  border-radius: var(--ark-radius-md);
+}
+.stage section {
+  width: min(100%, var(--ark-layout-dialog-sm));
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ark-space-4);
+  align-items: center;
+  text-align: center;
+  animation: arrive var(--ark-duration-spring) var(--ark-ease-spring);
+}
+.stage form,
+.stage .failure {
+  width: 100%;
+}
+.stage form {
+  margin-top: var(--ark-space-2);
+}
+.stage h1 {
+  font: var(--ark-type-display);
+  letter-spacing: var(--ark-tracking-display);
+}
+.stage input,
+.stage form button {
+  min-height: var(--ark-control-lg);
+}
+.stage .field {
+  gap: var(--ark-space-2);
+}
+.stage .primary {
+  margin-top: var(--ark-space-2);
+}
+.stage .primary .icon {
+  width: var(--ark-icon-sm);
+}
+.rook img {
+  display: block;
+  width: var(--ark-tile-size-xl);
+}
+[data-theme="light"] .dark-mark,
+[data-theme="dark"] .light-mark {
+  display: none;
+}
+@media (max-width: 767px), (max-height: 760px) {
+  .arch i {
+    --room: max(140vw, calc(var(--ark-layout-dialog-sm) + var(--ark-space-20)));
+    top: var(--ark-space-6);
+  }
+  .arch i:first-child {
+    top: calc(var(--ark-space-6) - 2 * var(--inset));
+  }
+  .arch i:nth-child(2) {
+    top: calc(var(--ark-space-6) - var(--inset));
+  }
+}

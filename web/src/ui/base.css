@@ -1,0 +1,312 @@
+@font-face {
+  font-family: Archivo;
+  src: url("../../../packages/brand/design/fonts/Archivo-Latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: Inter;
+  src: url("../../../packages/brand/design/fonts/Inter-Latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+* {
+  box-sizing: border-box;
+}
+:root {
+  --line: var(--ark-line-hairline) solid var(--ark-border-subtle);
+  --control: var(--ark-line-hairline) solid var(--ark-border-control);
+  --fade: var(--ark-duration-fade) var(--ark-ease-out);
+}
+body,
+h1,
+h2,
+h3,
+p,
+dd,
+dl {
+  margin: 0;
+}
+body {
+  color: var(--ark-text-primary);
+  background: var(--ark-bg-canvas);
+  font: var(--ark-type-body);
+  overflow-wrap: anywhere;
+}
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+h1 {
+  font: var(--ark-type-title-1);
+  letter-spacing: var(--ark-tracking-title-1);
+}
+h2 {
+  font: var(--ark-type-title-2);
+  letter-spacing: var(--ark-tracking-title-2);
+}
+h3 {
+  font: var(--ark-type-title-3);
+  letter-spacing: var(--ark-tracking-title-3);
+}
+p {
+  color: var(--ark-text-secondary);
+  text-wrap: pretty;
+}
+a {
+  color: var(--ark-accent-text);
+  text-underline-offset: var(--ark-space-half);
+}
+code {
+  font: var(--ark-type-code);
+}
+button,
+input {
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  border: none;
+  padding: 0;
+  border-radius: var(--ark-radius-md);
+}
+button,
+.option,
+nav a {
+  display: flex;
+  align-items: center;
+  gap: var(--ark-space-2);
+  min-height: var(--ark-control-md);
+  min-width: var(--ark-control-md);
+  padding-inline: var(--ark-space-2);
+  cursor: pointer;
+  transition:
+    background-color var(--fade),
+    transform var(--ark-duration-press) var(--ark-ease-out);
+}
+button {
+  justify-content: center;
+  font-weight: var(--ark-weight-medium);
+}
+button[data-pressed] {
+  transform: scale(var(--ark-press-scale));
+}
+button[data-pending] {
+  cursor: progress;
+}
+button:hover,
+.option[data-hovered],
+.option[data-focused],
+nav a:hover {
+  background: var(--ark-bg-hover);
+}
+:focus-visible,
+[data-focus-visible] {
+  outline: var(--ark-line-focus) solid var(--ark-focus);
+  outline-offset: var(--ark-line-focus-offset);
+}
+.icon,
+.spinner {
+  width: var(--ark-icon-md);
+  height: var(--ark-icon-md);
+  flex: none;
+  fill: currentColor;
+}
+.spinner {
+  width: var(--ark-icon-sm);
+  height: var(--ark-icon-sm);
+  border: var(--ark-line-focus) solid currentColor;
+  border-right-color: transparent;
+  border-radius: var(--ark-radius-full);
+  animation: spin calc(2 * var(--ark-duration-spring)) linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}
+.primary,
+.secondary {
+  padding-inline: var(--ark-space-4);
+}
+.secondary,
+input,
+.react-aria-SearchField {
+  border: var(--control);
+}
+.primary {
+  background: var(--ark-accent-solid);
+  color: var(--ark-accent-on-solid);
+  font-weight: var(--ark-weight-semibold);
+  justify-content: space-between;
+}
+.primary:hover {
+  background: var(--ark-accent-solid-hover);
+}
+.primary[data-pressed] {
+  background: var(--ark-accent-solid-active);
+}
+form,
+.field,
+.identity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ark-space-1);
+  text-align: left;
+}
+form {
+  gap: var(--ark-space-4);
+}
+.field label {
+  font: var(--ark-type-small);
+  font-weight: var(--ark-weight-medium);
+}
+input {
+  min-width: 0;
+  width: 100%;
+  padding-inline: var(--ark-space-3);
+  min-height: var(--ark-control-md);
+  background: var(--ark-bg-surface);
+  font: var(--ark-type-input);
+}
+input::placeholder {
+  color: var(--ark-text-tertiary);
+}
+input[data-invalid] {
+  border-color: var(--ark-danger-border);
+}
+.field [slot="description"],
+.identity span {
+  font: var(--ark-type-small);
+  color: var(--ark-text-secondary);
+}
+.react-aria-FieldError,
+.failure {
+  font: var(--ark-type-small);
+  color: var(--ark-danger-text);
+}
+.failure {
+  display: flex;
+  gap: var(--ark-space-2);
+  padding: var(--ark-space-3);
+  border-radius: var(--ark-radius-md);
+  text-align: left;
+  background: var(--ark-danger-subtle);
+}
+.failure.partial {
+  background: var(--ark-caution-subtle);
+  color: var(--ark-caution-text);
+}
+.failure .secondary {
+  margin-top: var(--ark-space-2);
+}
+.request,
+.waiting {
+  display: flex;
+  align-items: center;
+  gap: var(--ark-space-2);
+  flex-wrap: wrap;
+}
+.request code {
+  font: var(--ark-type-code-small);
+}
+.request .icon {
+  width: var(--ark-icon-sm);
+  height: var(--ark-icon-sm);
+}
+.react-aria-ModalOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--ark-z-scrim);
+  background: var(--ark-scrim);
+  display: grid;
+  place-items: center;
+  padding: var(--ark-space-4);
+  overflow: auto;
+}
+.react-aria-Modal,
+.react-aria-Popover {
+  width: min(var(--ark-layout-dialog-sm), 100%);
+  border-radius: var(--ark-radius-lg);
+  background: var(--ark-bg-raised);
+  box-shadow: var(--ark-shadow-3);
+}
+.react-aria-Modal {
+  min-width: 0;
+  padding: var(--ark-space-6);
+}
+.react-aria-Dialog {
+  display: grid;
+  gap: var(--ark-space-4);
+  min-width: 0;
+  outline: none;
+}
+.react-aria-Modal h1 {
+  font: var(--ark-type-title-2);
+}
+.react-aria-Popover {
+  width: min(var(--ark-layout-sidebar), calc(100vw - var(--ark-space-8)));
+  box-shadow: var(--ark-shadow-2);
+  padding: var(--ark-space-2);
+  overflow: auto;
+}
+.react-aria-Popover .react-aria-Dialog {
+  gap: var(--ark-space-1);
+}
+.react-aria-Modal[data-entering],
+.react-aria-Popover[data-entering] {
+  animation: arrive var(--ark-duration-base) var(--ark-ease-out);
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(var(--ark-distance-md));
+  }
+}
+.react-aria-SearchField {
+  display: flex;
+  align-items: center;
+  border-radius: var(--ark-radius-md);
+  padding-left: var(--ark-space-2);
+}
+.react-aria-SearchField input {
+  border: none;
+  background: transparent;
+}
+.react-aria-SearchField:focus-within {
+  outline: var(--ark-line-focus) solid var(--ark-focus);
+}
+.react-aria-SearchField input:focus {
+  outline: none;
+}
+.react-aria-ListBox {
+  max-height: 50dvh;
+  overflow: auto;
+  padding: var(--ark-space-1);
+}
+.option {
+  border-radius: var(--ark-radius-md);
+  justify-content: flex-start;
+  text-align: left;
+}
+.option[data-selected] {
+  color: var(--ark-accent-text);
+  background: var(--ark-bg-selected);
+  font-weight: var(--ark-weight-semibold);
+  box-shadow: inset var(--ark-line-focus) 0 currentColor;
+}
+.identity {
+  padding: var(--ark-space-2);
+  border-bottom: var(--line);
+}

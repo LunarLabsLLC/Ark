@@ -10,3 +10,4 @@ coverage/
 sbom.*.json
 docs/design/reviews/screens/
 __pycache__/
+web/.screens/

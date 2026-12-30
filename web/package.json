@@ -1,0 +1,35 @@
+{
+  "name": "@ark/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "biome lint --error-on-warnings src scripts tests vite.config.ts",
+    "typecheck": "openapi-typescript ../packages/contracts/openapi.yaml --empty-objects-unknown -o node_modules/ark-api.d.ts && node node_modules/typescript7/bin/tsc --noEmit",
+    "test": "playwright test tests/browser",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "5.109.0",
+    "@tanstack/react-router": "1.172.1",
+    "openapi-fetch": "0.17.0",
+    "react": "19.3.1",
+    "react-aria-components": "1.23.0",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@fontsource-variable/jetbrains-mono": "6.0.1",
+    "@phosphor-icons/core": "2.1.1",
+    "@playwright/test": "1.66.1",
+    "@react-aria/optimize-locales-plugin": "2.1.1",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "openapi-typescript": "7.13.0",
+    "otpauth": "9.4.1",
+    "typescript": "5.9.3",
+    "typescript7": "npm:typescript@7.1.2",
+    "vite": "8.4.6"
+  }
+}

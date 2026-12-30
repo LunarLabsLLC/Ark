@@ -59,3 +59,28 @@ script = "scripts/ci/make-sbom.sh"
 info = "Run every check of CI except the one of commit messages, on one version of Postgres; start services-up first"
 depends = { stdout = true, tasks = ["format-check", "tidy-check", "lint", "vet", "build", "test-integration", "scan", "scan-image", "sbom"] }
 script = "echo all checks passed"
+
+[tasks.web-install]
+info = "Install pinned dashboard dependencies"
+script = "cd web && bun install --frozen-lockfile --ignore-scripts"
+
+[tasks.web-lint]
+info = "Lint the dashboard"
+script = "cd web && bun run lint"
+
+[tasks.web-typecheck]
+info = "Generate API types and check the dashboard"
+script = "cd web && bun run typecheck"
+
+[tasks.web-build]
+info = "Bundle the dashboard and embed it in ark-server"
+script = "bun run --cwd web build && maid build"
+
+[tasks.web-test]
+info = "Run Playwright after services-up and web-build"
+script = "cd web && bun run test"
+
+[tasks.web-ci]
+info = "Check the dashboard with Postgres and Chromium installed"
+depends = { stdout = true, tasks = ["web-install", "web-lint", "web-typecheck", "web-build", "web-test"] }
+script = "echo web checks passed"

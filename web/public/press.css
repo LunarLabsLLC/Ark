@@ -1,0 +1,9 @@
+@layer {
+  [data-react-aria-pressable] {
+    touch-action: pan-x pan-y pinch-zoom;
+  }
+
+  html:has(.react-aria-ModalOverlay) * {
+    overscroll-behavior: contain;
+  }
+}

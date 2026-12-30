@@ -4,7 +4,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 [ -f "$root/go.mod" ] && grep -q '^module github.com/LunarLabsLLC/Ark$' "$root/go.mod" || { echo "boat.sh: $root is not the Ark repository" >&2; exit 2; }
 box="${ARK_BOAT_BOX:-ark-build}"
-id="$(boat list --json | jq -r --arg n "$box" '[.sandboxes[] | select(.name == $n)][0] | .id // empty')"
+id="$(boat list --filter rsp --json | jq -r --arg n "$box" '[.sandboxes[] | select(.name == $n)][0] | .id // empty')"
 if [ -z "$id" ]; then
   id="$(boat new --name "$box" --no-env --label project=ark --json | jq -r 'select(.event == "ready") | .id')"
 else

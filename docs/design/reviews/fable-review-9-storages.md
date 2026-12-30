@@ -120,3 +120,57 @@ I broke 17 places of the fixes one at a time, most of them by going back to the 
 - **N5. Different for facts about the storage.** `locked`, `no_versions`, `wrong_content`, `version_gone` and `lock_unknown` still take the tested state from the credentials in force as well, also when the test ran with a newer one. They do not depend on the key. A key in force would otherwise look tested at a storage that has just failed.
 - **N7. Different: one member is allowed.** An administrator with `CREATEROLE` that may only grant the owner, and neither set nor inherit it, does not stop the migration. PostgreSQL [gives exactly this membership](https://www.postgresql.org/docs/18/role-attributes.html) to a role that is not a superuser and has made another, which is how the command in the error message is run where nobody is a superuser. Such an administrator could still grant itself the rest. The next `migrate` would then stop. Between two migrations nothing looks for it.
 - **N9.** A later phase that wants to try a former credential again has to allow that in `open_credential`.
+
+## Verification
+
+**The fixes are approved · 2026-12-30.** Claude Fable 5.2 checked `main` at `381a958`, the tree as it is committed, with nothing changed beside it. Every fix of the author's table is there and has a test that fails without it. No blocking finding. One new finding, N10, is in code that the fixes did not touch: it is not blocking, and it corrects two rows of my first review.
+
+### What ran
+
+All in the boat sandbox `ark-review-9`, through `scripts/boat.sh`, with Go 1.26.12. The sandbox is deleted.
+
+- `go test -race -count=1 -timeout 20m ./backend/...` on PostgreSQL 18.7: exit 0, 19 packages `ok`. The same on PostgreSQL 16.16, with the image of the CI matrix: exit 0, 19 packages `ok`.
+- `gofmt -l`, `go vet ./...`, `golangci-lint run ./...`, `go mod tidy -diff`: clean, 0 issues. No code comment in the commit.
+- **14 removals of the fixes in the sandbox copy, one at a time.** Each made the named test fail. The files had the same checksum afterwards as before.
+
+| Finding | What I took away | Test that failed |
+| --- | --- | --- |
+| N1 | A save that changes nothing does not stop the test | `a test that hangs`: 15 requests, want 6 |
+| N1 | A save does not store what may be left | `a test that hangs`: names nothing |
+| N2 | A first version that is gone passes | `a storage that lies`: passed, 15 requests |
+| N2 | `version_gone` distrusts maintenance only, the old line | `a storage that lies`: the reader stays `current` |
+| N2 | The content that is read is not compared | `a storage that lies`: passed, 15 requests |
+| N2 | The same version ID twice counts as versions | `a storage that lies`: 8 requests, want 7 |
+| N5 | A missing right distrusts the key in force, the old line | `a new credential without a right`, both identities |
+| N7 | Memberships are not looked at | `TestMigrateGivesTheCredentialsToAnotherRole`, all six |
+| N7 | Four parts of the condition, one at a time | The one case of that part, each time |
+| N9 | A test that did not pass has the result `done` | `bucket-conflict-stops` |
+| N9 | A former credential opens | `credential-as-application` |
+
+- **What PostgreSQL gives a role that makes another,** on 18.7 and on 16.16: a role with `CREATEROLE` that is no superuser makes the owner role and grants it to the user of the migrations. It gets a membership with `admin` and without `inherit` and `set`. That is exactly the one membership that [rights.go:124](/home/luna/Ark/backend/internal/platform/database/rights.go:124) allows.
+
+### The two differences from my proposals
+
+- **N5, agreed.** A missing right now changes only the key that the test used ([run.go:193](/home/luna/Ark/backend/internal/storages/probe/run.go:193)). A fact about the storage still takes the tested state from the keys in force. That refuses too much and never too little. Credentials cannot change while a test runs ([registration.go:266](/home/luna/Ark/backend/internal/storages/registration.go:266)), so the new statement cannot meet a second untested key. One thing follows from N5 and N9 together: after such a failure with a newer key waiting, the key in force is `previous` and is never opened again, so it has to be entered again. Acceptable for Phase 1.
+- **N7, agreed.** The allowed membership is the one PostgreSQL makes by itself, see above. The rest is as the author says: such an administrator could grant itself more, and the next `migrate` would stop.
+
+N3 is done in both parts: [s3.md:51](/home/luna/Ark/docs/integrations/s3.md:51) says what a stop and a crash give, and the text of #9 names VersityGW, #18 for Ceph RGW and the deferred storage classes. N4, N6 and N8 stay later hardening.
+
+### N10 · A conflict that waits is not always stored after the request it waited for
+
+Not blocking. Not from the fixes: the code is the one I reviewed on 2026-12-29, and I did not see it then.
+
+- **What the docs and the test say.** [threat-model.md:225](/home/luna/Ark/docs/security/threat-model.md:225): "a conflict or a removal is stored after the request that is running, and no request follows it." [buckets_test.go:220](/home/luna/Ark/backend/internal/app/buckets_test.go:220) holds request 3, starts `record-pbs-bucket`, waits until it waits for the lock, releases, and expects exactly 3 requests.
+- **What happens.** On the unchanged tree this part failed in 7 of 333 runs without the race detector: once with 8 requests, six times with 4. With the race detector it failed in 0 of 120, which is how CI runs it.
+- **Why.** In a failing run the command waited behind two transactions in turn, the one of request 3 and then a later one. So the row lock was not handed to the command when the request ended. The next request took its share lock first ([0003_storages.sql:141](/home/luna/Ark/backend/internal/platform/database/migrations/0003_storages.sql:141)), and the command at [operator.go:109](/home/luna/Ark/backend/internal/storages/operator/operator.go:109) waited again.
+- **What still holds.** In all six failing runs that I measured, the storage had got 4 requests when the command returned and 4 at the end. No request followed a stored conflict. The test ended as `stopped / credential_closed` every time.
+- **How far it goes.** The command can wait until the running test ends, at most 15 requests and two minutes, and not one request of at most 10 seconds. A removal waits in the same way at [registration.go:235](/home/luna/Ark/backend/internal/storages/registration.go:235), and holds the lock of its organization meanwhile. I did not run the removal.
+- **Fix, the small one.** Say what holds. The sentence: a conflict or a removal that arrives during a test waits for a request to end, is stored before one of the next requests and at the latest when the test ends, and no request follows it. The test: compare the number of requests when the command returned with the number at the end.
+- **Fix, to keep the sentence.** An experiment in the sandbox: `open_credential` first takes `pg_advisory_xact_lock_shared` on the ID of the bucket record, and `find` takes `pg_advisory_xact_lock` on it before the row lock. With it the part failed in 0 of 180 runs, and every storage test, `TestA2` and the real servers passed once. That is an indication and not a proof, against 7 of 333 without it. I did not look up why PostgreSQL treats the two kinds of lock differently, and the removal would need the same lock.
+- **For a later phase.** Phase 1 sends one request after the other for a storage. I did not run requests that overlap. Before a phase sends them, check that a waiting conflict is not held off for as long as the traffic lasts.
+
+**This corrects my first review.** The rows "A6 under races" and "Locks during slow requests", and the row of `bucket-conflict-stops`, say that a conflict during a request waits for that request, at most 10 seconds. That is true in most runs and not in all.
+
+### Not run
+
+The scans, the image and the SBOM of `maid ci`, the web tasks, CI on GitHub, and any provider beside the MinIO and VersityGW containers. N4, N6 and N8 were not reproduced.

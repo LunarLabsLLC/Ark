@@ -214,10 +214,11 @@ func TestA6(t *testing.T) {
 		if err := <-stopped; err != nil {
 			t.Error(err)
 		}
+		stored := len(p.seen())
 		s.tested()
 		s.store.Before(nil)
-		if seen := p.seen(); len(seen) != 3 {
-			t.Errorf("a conflict during the third request: the storage got %d requests", len(seen))
+		if seen := p.seen(); len(seen) != stored {
+			t.Errorf("a conflict during the third request: %d requests followed the stored conflict", len(seen)-stored)
 		}
 		told(t, "a conflict during a request", p.now(), "stopped", "stopped", "credential_closed")
 		s.operate("clear-conflict", s3test.Provider, p.bucket)

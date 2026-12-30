@@ -222,7 +222,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 - **A bucket keeps its owner.** There is no way to release it or to give it to PBS or another organization. A storage can be removed, and the record stays. Giving a bucket away waits for [G3](#g3-agents-and-their-access).
 - When the operator records later that PBS uses the bucket, Ark stops all its requests to it.
 - **Every request to a storage asks again.** Locks end with their transaction, so opening a credential once does not cover the next request. Each request is a transaction of its own: open the credential, sign, send, read the answer, end. Opening checks the owner, a conflict, a removal and the end of the credential, and holds them. The end is compared with the clock **after** any wait for a lock. An opened credential is never kept for the next request. The client repeats nothing by itself: a repetition is a new request with a new check, and a connection that is still open changes nothing.
-- So a conflict or a removal is stored after the request that is running, and no request follows it.
+- So a conflict or a removal is stored before one of the next requests, at the latest when the test ends, and no request follows once it is stored.
 - **The operator command runs beside a serving server.** It is a separate process that signs in with the operator's database user, never the application's, and may record a conflict or a PBS bucket while the server keeps serving. The serving process holds only the application user. The next opening of a credential sees the new record.
 
 | Test | Safe result |

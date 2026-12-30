@@ -43,6 +43,7 @@ h1,
 h2,
 h3 {
   text-wrap: balance;
+  word-spacing: var(--ark-space-half);
 }
 h1 {
   font: var(--ark-type-title-1);
@@ -137,7 +138,8 @@ nav a:hover {
   }
 }
 .primary,
-.secondary {
+.secondary,
+.destructive {
   padding-inline: var(--ark-space-4);
 }
 .secondary,
@@ -156,6 +158,17 @@ input,
 }
 .primary[data-pressed] {
   background: var(--ark-accent-solid-active);
+}
+.destructive {
+  background: var(--ark-danger-solid);
+  color: var(--ark-danger-on-solid);
+  font-weight: var(--ark-weight-semibold);
+}
+.destructive:hover {
+  background: var(--ark-danger-solid-hover);
+}
+.destructive[data-pressed] {
+  background: var(--ark-danger-solid-active);
 }
 form,
 .field,

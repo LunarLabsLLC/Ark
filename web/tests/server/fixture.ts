@@ -8,11 +8,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test as base } from "@playwright/test";
+import { compose, startMinio } from "./minio";
 
-type Instance = { url: string; secret: string; sql: (statement: string) => void };
+type Instance = {
+  url: string;
+  secret: string;
+  sql: (statement: string) => void;
+  operate: (...args: string[]) => void;
+  minio?: ReturnType<typeof startMinio>;
+};
 
-export const test = base.extend<{ ark: Instance }>({
-  ark: async ({ page }, use) => {
+export const test = base.extend<{ ark: Instance; storage: boolean }>({
+  storage: false,
+  ark: async ({ page, storage }, use) => {
     page.setDefaultTimeout(7000);
     const dir = mkdtempSync(join(tmpdir(), "ark-web-"));
     const db = `web_${randomBytes(8).toString("hex")}`;
@@ -20,21 +28,7 @@ export const test = base.extend<{ ark: Instance }>({
     const sql = (statement: string, database = db) => {
       execFileSync(
         "docker",
-        [
-          "compose",
-          "-f",
-          "../deploy/compose/docker-compose.test.yml",
-          "exec",
-          "-T",
-          "postgres",
-          "psql",
-          "-v",
-          "ON_ERROR_STOP=1",
-          "-U",
-          "ark",
-          "-d",
-          database,
-        ],
+        [...compose, "exec", "-T", "postgres", "psql", "-v", "ON_ERROR_STOP=1", "-U", "ark", "-d", database],
         { input: statement },
       );
     };
@@ -83,7 +77,9 @@ export const test = base.extend<{ ark: Instance }>({
     });
     const url = "https://ark.localhost:18443";
     const secret = randomBytes(32).toString("hex");
+    const minio = storage ? startMinio(dir) : undefined;
     const env = {
+      ...minio?.env,
       ARK_PUBLIC_URL: url,
       ARK_DATA_DIR: join(dir, "data"),
       ARK_TRUSTED_PROXIES: "127.0.0.1",
@@ -96,15 +92,18 @@ export const test = base.extend<{ ark: Instance }>({
     const binary = "../bin/ark-server";
     sql(`CREATE DATABASE ${db}; CREATE ROLE ${role} LOGIN PASSWORD 'ark';`, "ark");
     try {
-      execFileSync(binary, ["migrate"], {
-        env: {
-          ...env,
-          ARK_MIGRATION_DATABASE_URL_FILE: file(
-            "migration",
-            `postgres://ark:ark@127.0.0.1:55432/${db}?sslmode=disable`,
-          ),
-        },
-      });
+      const operate = (...args: string[]) => {
+        execFileSync(binary, args, {
+          env: {
+            ...env,
+            ARK_MIGRATION_DATABASE_URL_FILE: file(
+              "migration",
+              `postgres://ark:ark@127.0.0.1:55432/${db}?sslmode=disable`,
+            ),
+          },
+        });
+      };
+      operate("migrate");
       const server = spawn(binary, ["serve"], { env, stdio: ["ignore", "ignore", "inherit"] });
       try {
         proxy.listen(18443, "127.0.0.1");
@@ -115,7 +114,7 @@ export const test = base.extend<{ ark: Instance }>({
           if (ready?.ok) break;
           await delay(50);
         }
-        await use({ url, secret, sql });
+        await use({ url, secret, sql, operate, minio });
       } finally {
         proxy.close();
         proxy.closeAllConnections();
@@ -125,6 +124,7 @@ export const test = base.extend<{ ark: Instance }>({
         }
       }
     } finally {
+      minio?.stop();
       sql(`DROP DATABASE ${db}; DROP ROLE ${role};`, "ark");
       rmSync(dir, { recursive: true, force: true });
     }

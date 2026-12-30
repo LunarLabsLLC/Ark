@@ -4,11 +4,13 @@
   min-height: 100dvh;
 }
 aside {
+  background: var(--ark-bg-sunken);
+  border-right: var(--line);
+}
+.sidebar {
   position: sticky;
   top: 0;
   height: 100dvh;
-  background: var(--ark-bg-sunken);
-  border-right: var(--line);
   display: flex;
   flex-direction: column;
   overflow: auto;
@@ -150,7 +152,7 @@ kbd {
   background: var(--ark-bg-surface);
 }
 .skip:not(:focus-visible) {
-  transform: translateY(-200%);
+  clip-path: inset(50%);
 }
 .area .failure {
   margin-bottom: var(--ark-space-4);

@@ -251,7 +251,7 @@ function Credentials({
               label="Password"
               name="password"
               type="password"
-              autoFocus={!!email}
+              autoFocus={!!email || (!setup && busy === "submit")}
               autoComplete={setup ? "new-password" : "current-password"}
               help={setup ? "Use at least 12 characters and at most 256 bytes." : undefined}
             />

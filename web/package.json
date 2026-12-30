@@ -5,7 +5,7 @@
   "scripts": {
     "lint": "biome lint --error-on-warnings src scripts tests vite.config.ts",
     "typecheck": "openapi-typescript ../packages/contracts/openapi.yaml --empty-objects-unknown -o node_modules/ark-api.d.ts && node node_modules/typescript7/bin/tsc --noEmit",
-    "test": "playwright test tests/browser",
+    "test": "playwright test tests/browser --workers=1",
     "build": "vite build"
   },
   "dependencies": {

@@ -1,0 +1,206 @@
+.stage.wide {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  padding: var(--ark-space-20) var(--ark-space-4) var(--ark-space-8);
+}
+.wide .arch i {
+  --room: max(calc(var(--ark-layout-content-form) + var(--ark-space-24)), 80vw);
+}
+.wide > section {
+  width: min(100%, var(--ark-layout-dialog-md));
+}
+.wide .stage-tools a,
+.steps button,
+.steps li,
+.finish,
+.policy summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--ark-control-lg);
+}
+.wide .stage-tools a {
+  padding-inline: var(--ark-space-3);
+}
+.field:has(input[name="address"][data-invalid]) [slot="description"] {
+  display: none;
+}
+.wide .primary,
+.finish {
+  justify-content: center;
+  margin-top: 0;
+}
+.finish {
+  background: var(--ark-accent-solid);
+  color: var(--ark-accent-on-solid);
+  font-weight: var(--ark-weight-semibold);
+  text-decoration: none;
+  border-radius: var(--ark-radius-md);
+}
+.finish:hover {
+  background: var(--ark-accent-solid-hover);
+}
+.steps {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  list-style: none;
+  font: var(--ark-type-small);
+  gap: var(--ark-space-1);
+}
+.steps li {
+  color: var(--ark-text-secondary);
+  flex: 1;
+  border-bottom: var(--ark-line-focus) solid var(--ark-border-default);
+}
+.steps button {
+  padding: 0;
+  width: 100%;
+}
+.steps [aria-current],
+.steps [data-done="true"] {
+  border-color: var(--ark-accent-text);
+}
+.steps [aria-current] {
+  font-weight: var(--ark-weight-semibold);
+  color: var(--ark-accent-text);
+}
+.stage-body,
+.key-fields fieldset,
+.policies {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  gap: var(--ark-space-3);
+  min-width: 0;
+}
+.stage-body,
+.wide form {
+  width: 100%;
+  animation: arrive var(--ark-duration-base) var(--ark-ease-out);
+}
+.stage-body .primary {
+  min-height: var(--ark-control-lg);
+}
+.stage-body .test-lines {
+  font: var(--ark-type-small);
+}
+.pair,
+.key-fields:has(fieldset + fieldset) {
+  display: grid;
+  gap: var(--ark-space-4);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.react-aria-RadioGroup {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-self: start;
+  gap: var(--ark-space-2) var(--ark-space-4);
+}
+.react-aria-RadioGroup > span {
+  grid-column: 1 / -1;
+}
+.react-aria-RadioGroup > span,
+.field > span:first-child {
+  font: var(--ark-type-small);
+  font-weight: var(--ark-weight-medium);
+}
+.react-aria-Radio,
+.consent,
+.command,
+.policy {
+  display: flex;
+  align-items: center;
+  gap: var(--ark-space-2);
+}
+.react-aria-Radio,
+.consent {
+  cursor: pointer;
+  min-height: var(--ark-control-lg);
+}
+.react-aria-Radio::before,
+.check {
+  content: "";
+  box-sizing: border-box;
+  width: var(--ark-icon-md);
+  height: var(--ark-icon-md);
+  border: var(--control);
+  border-radius: var(--ark-radius-full);
+  flex: none;
+}
+.check {
+  display: grid;
+  place-items: center;
+  border-radius: var(--ark-radius-xs);
+}
+.check .icon {
+  visibility: hidden;
+  width: var(--ark-icon-sm);
+  height: var(--ark-icon-sm);
+}
+[data-selected] .check .icon {
+  visibility: visible;
+}
+.react-aria-Radio[data-selected]::before,
+[data-selected] .check {
+  background: var(--ark-accent-solid);
+  border-color: var(--ark-accent-solid);
+  color: var(--ark-accent-on-solid);
+}
+.react-aria-Radio[data-selected]::before {
+  box-shadow: inset 0 0 0 var(--ark-space-1) var(--ark-bg-canvas);
+}
+.consent[data-invalid] {
+  color: var(--ark-danger-text);
+}
+.consent small {
+  display: block;
+  font: var(--ark-type-small);
+}
+.key-fields fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+.key-fields legend {
+  font: var(--ark-type-title-3);
+  margin-bottom: var(--ark-space-3);
+  padding: 0;
+}
+.command,
+.policy {
+  justify-content: space-between;
+  border-radius: var(--ark-radius-md);
+  background: var(--ark-bg-sunken);
+  padding: var(--ark-space-1) var(--ark-space-3);
+}
+.policy {
+  align-items: start;
+}
+.policy details {
+  min-width: 0;
+  flex: 1;
+}
+.policy summary {
+  display: list-item;
+  cursor: pointer;
+  font-weight: var(--ark-weight-medium);
+  padding-block: var(--ark-space-3);
+}
+.policy pre {
+  white-space: pre-wrap;
+  margin: 0;
+}
+@media (max-width: 600px) {
+  .pair,
+  .key-fields:has(fieldset + fieldset) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .steps {
+    font: var(--ark-type-caption);
+  }
+  .wide .stage-tools {
+    top: var(--ark-space-2);
+  }
+}

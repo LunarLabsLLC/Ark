@@ -45,6 +45,7 @@ export function App() {
     }
     client.setQueryData(["me"], current);
     client.setQueryData(["prompt"], null);
+    void client.invalidateQueries({ queryKey: ["storages"] });
     await client.invalidateQueries({ queryKey: ["orgs"] });
   }
 

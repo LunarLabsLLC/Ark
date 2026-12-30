@@ -50,7 +50,7 @@ export const api = createClient<paths>({
         client.setQueryData<Prompt>(["prompt"], error.status === 401 ? "expired" : "recent");
       } else if (error.status === 403 && path !== "/me") {
         void client.invalidateQueries({ queryKey: ["me"] });
-        if (request.method !== "GET") void client.invalidateQueries({ queryKey: ["orgs"] });
+        if (path !== "/orgs") void client.invalidateQueries({ queryKey: ["orgs"] });
       }
     }
     throw error;

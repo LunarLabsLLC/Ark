@@ -3,6 +3,10 @@ import { Link, Navigate, useLocation, useParams } from "@tanstack/react-router";
 import { Button } from "react-aria-components";
 import { type Account, api, client, type Organization, payload, Problem } from "../api/client";
 import { FirstOrganization } from "../auth/Organization";
+import { StoragePage } from "../storage/detail/StoragePage";
+import { StorageList } from "../storage/list/StorageList";
+import { Setup } from "../storage/setup/Setup";
+import "../storage/storage.css";
 import { Failure, missing, Waiting } from "../ui/Feedback";
 import { Foreign } from "../ui/Foreign";
 import { Icon } from "../ui/Icon";
@@ -34,7 +38,7 @@ type Props = { account: Account; leave: () => Promise<void>; sessionError: Error
 
 export default function Workspace({ account, leave, sessionError, home }: Props) {
   const path = useLocation({ select: (location) => location.pathname });
-  const { org: id } = useParams({ strict: false });
+  const { org: id, storage } = useParams({ strict: false });
   const orgs = useQuery({
     queryKey: ["orgs", account.id, path],
     placeholderData: keepPreviousData,
@@ -43,6 +47,7 @@ export default function Workspace({ account, leave, sessionError, home }: Props)
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ["me"] });
     void orgs.refetch();
+    if (id) void client.invalidateQueries({ queryKey: ["storages", id] });
   };
   const accountMenu = <AccountMenu account={account} leave={leave} />;
   if (orgs.isPending || (orgs.isPlaceholderData && id && !orgs.data.items.some((item) => item.id === id)))
@@ -60,16 +65,18 @@ export default function Workspace({ account, leave, sessionError, home }: Props)
     );
   }
   const { items, partial } = orgs.data ?? { items: [] };
-  const allowed = pages.filter((p) =>
-    p.name === "administration" ? account.instance_admin : !!items.length,
-  );
-  const current = allowed.find((p) => p.path.replace("$org", id) === path);
   const org = id ? items.find((item) => item.id === id) : items[0];
+  const allowed = pages.filter((p) => {
+    if (p.name === "administration") return account.instance_admin;
+    if (p.name === "storage") return org?.permissions.includes("backup:read");
+    return !!org;
+  });
+  const current = allowed.find((p) => (storage ? p.name === "storage" : p.path.replace("$org", id) === path));
   if (["/", "/sign-in", "/setup"].includes(path)) {
     if (!org) return <FirstOrganization account={account} leave={leave} />;
     return <Navigate to="/o/$org/overview" params={{ org: org.id }} replace />;
   }
-  if (!current || (id && !org))
+  if (!current || (id && !org) || (storage === "new" && !org?.permissions.includes("repository:manage")))
     return (
       <Stage tools={accountMenu}>
         <title>Page not found · Ark</title>
@@ -86,6 +93,7 @@ export default function Workspace({ account, leave, sessionError, home }: Props)
         )}
       </Stage>
     );
+  if (org && storage === "new") return <Setup key={org.id} org={org} account={account} />;
   const nav = { pages: allowed, current, org };
   const switcher = org && <Switcher items={items} org={org} />;
   const error =
@@ -99,11 +107,13 @@ export default function Workspace({ account, leave, sessionError, home }: Props)
         Skip to content
       </Button>
       <aside>
-        <div className="scope">
-          <span className="mark" role="img" aria-label="Ark" />
-          {switcher}
+        <div className="sidebar">
+          <div className="scope">
+            <span className="mark" role="img" aria-label="Ark" />
+            {switcher}
+          </div>
+          <Navigation {...nav} />
         </div>
-        <Navigation {...nav} />
       </aside>
       <div className="area">
         <header>
@@ -128,23 +138,36 @@ export default function Workspace({ account, leave, sessionError, home }: Props)
             />
           ) : null}
           <div className="page-title">
-            <h1>{current.title}</h1>
+            {storage && org ? (
+              <Link to="/o/$org/storages" params={{ org: org.id }}>
+                Storage
+              </Link>
+            ) : (
+              <h1>{current.title}</h1>
+            )}
             <Button className="quiet" aria-label="Refresh" onPress={refresh} isPending={orgs.isFetching}>
               {orgs.isFetching ? <span className="spinner" /> : <Icon name="refresh" />}
             </Button>
           </div>
-          {current.name === "overview" && <h2>Needs attention</h2>}
-          <section className="unavailable">
-            <span className="tile">
-              <Icon name={current.name === "overview" ? "storage" : current.name} weight="duotone" />
-            </span>
-            <div>
-              {current.name === "overview" ? <h3>{current.section}</h3> : <h2>{current.section}</h2>}
-              <p>{current.message}</p>
-              {current.name === "administration" && !org && <Link to="/setup">Create organization</Link>}
-            </div>
-          </section>
-          {org && current.name !== "administration" && (
+          {current.name === "storage" && storage && org ? (
+            <StoragePage key={path} org={org} id={storage} account={account} />
+          ) : (current.name === "overview" || current.name === "storage") && org ? (
+            <StorageList key={path} org={org} overview={current.name === "overview"} />
+          ) : (
+            "section" in current && (
+              <section className="unavailable">
+                <span className="tile">
+                  <Icon name={current.name} weight="duotone" />
+                </span>
+                <div>
+                  <h2>{current.section}</h2>
+                  <p>{current.message}</p>
+                  {current.name === "administration" && !org && <Link to="/setup">Create organization</Link>}
+                </div>
+              </section>
+            )
+          )}
+          {org && !storage && current.name !== "administration" && (
             <dl>
               <div>
                 <dt>Organization</dt>

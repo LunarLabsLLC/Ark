@@ -17,9 +17,9 @@ export function Field({
 }: TextFieldProps & { label: string; help?: string }) {
   return (
     <TextField
-      {...props}
       autoFocus={autoFocus && matchMedia("(pointer: fine)").matches}
       isRequired
+      {...props}
       className="field"
     >
       <Label>{label}</Label>
@@ -30,11 +30,11 @@ export function Field({
   );
 }
 
-export function Submit({ label, busy }: { label: string; busy: boolean }) {
+export function Submit({ label, busy, danger }: { label: string; busy: boolean; danger?: boolean }) {
   return (
-    <Button type="submit" className="primary" isPending={busy}>
+    <Button type="submit" className={danger ? "destructive" : "primary"} isPending={busy}>
       {label}
-      {busy ? <span className="spinner" /> : <Icon name="forward" />}
+      {busy ? <span className="spinner" /> : !danger && <Icon name="forward" />}
     </Button>
   );
 }

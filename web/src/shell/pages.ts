@@ -1,17 +1,13 @@
 export const pages = [
   {
     name: "overview",
-    section: "Storage status unavailable",
     title: "Overview",
     path: "/o/$org/overview",
-    message: "Ark can’t show which storages need attention.",
   },
   {
     name: "storage",
-    section: "Registered storages",
     title: "Storage",
     path: "/o/$org/storages",
-    message: "The storage list is unavailable in this build.",
   },
   {
     name: "activity",
@@ -37,4 +33,5 @@ export const pages = [
 ] as const;
 
 export type Page = (typeof pages)[number];
-export const paths = ["/", "/setup", "/sign-in", ...pages.map((page) => page.path)];
+export const storagePath = "/o/$org/storages/$storage";
+export const paths = ["/", "/setup", "/sign-in", ...pages.map((page) => page.path), storagePath];

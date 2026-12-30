@@ -4,9 +4,17 @@ import reverse from "../../../packages/brand/logo/mark/reverse.svg";
 import { ThemeButton } from "./Appearance";
 import "./stage.css";
 
-export function Stage({ children, tools }: { children?: ReactNode; tools?: ReactNode }) {
+export function Stage({
+  children,
+  tools,
+  wide,
+}: {
+  children?: ReactNode;
+  tools?: ReactNode;
+  wide?: boolean;
+}) {
   return (
-    <main className="stage">
+    <main className={wide ? "stage wide" : "stage"}>
       <div className="arch" aria-hidden="true">
         <i />
         <i />

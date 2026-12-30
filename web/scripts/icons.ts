@@ -20,9 +20,14 @@ const controls = {
   fingerprint: "fingerprint",
   signOut: "sign-out",
   copy: "copy",
+  check: "check",
   failed: "x-circle",
   denied: "prohibit",
   caution: "warning",
+  untested: "clock",
+  unknown: "warning",
+  add: "plus",
+  history: "minus-circle",
 };
 
 export type IconName = keyof typeof controls;

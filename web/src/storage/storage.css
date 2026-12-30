@@ -1,0 +1,345 @@
+.storage-row,
+.store-link,
+.status,
+.audit {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ark-space-3);
+}
+.storage-row.end {
+  justify-content: end;
+}
+.list-tools h2 {
+  margin-right: auto;
+}
+.storage-row .push,
+.unavailable button {
+  margin-inline: auto 0;
+}
+.list-tools {
+  margin-bottom: var(--ark-space-4);
+}
+.list-tools [aria-pressed="true"] {
+  background: var(--ark-bg-selected);
+  color: var(--ark-accent-text);
+}
+.release,
+.limits,
+.facts {
+  margin-top: var(--ark-space-5);
+}
+.facts {
+  gap: var(--ark-space-4) var(--ark-space-8);
+  margin-bottom: var(--ark-space-5);
+}
+.status {
+  display: inline-flex;
+  gap: var(--ark-space-2);
+  flex-wrap: nowrap;
+  align-items: baseline;
+  font-weight: var(--ark-weight-medium);
+}
+.status > .icon,
+.status > .spinner {
+  align-self: center;
+}
+.status .icon,
+.store-link .tile .icon {
+  width: var(--ark-icon-sm);
+  height: var(--ark-icon-sm);
+}
+.status[data-mark="normal"],
+.report h3[data-state="passed"] {
+  color: var(--ark-text-secondary);
+}
+.status[data-mark="normal"] {
+  font-weight: var(--ark-weight-regular);
+}
+.status[data-mark="failed"],
+.danger {
+  color: var(--ark-danger-text);
+}
+.status[data-mark="caution"],
+.status[data-mark="unknown"],
+.caution {
+  color: var(--ark-caution-text);
+}
+.status[data-mark="testing"] {
+  color: var(--ark-info-text);
+}
+.status small,
+.audit small,
+.stores small {
+  display: block;
+  font: var(--ark-type-caption);
+  color: var(--ark-text-secondary);
+}
+time {
+  font-variant-numeric: tabular-nums;
+}
+.stores {
+  width: 100%;
+  border-spacing: 0;
+  table-layout: fixed;
+  text-align: left;
+}
+.stores th {
+  position: sticky;
+  top: 0;
+  text-align: left;
+  font: var(--ark-type-caption);
+  color: var(--ark-text-secondary);
+  background: var(--ark-bg-sunken);
+  height: var(--ark-row-header);
+}
+.stores :is(th, td) {
+  padding-inline: var(--ark-space-3);
+}
+.stores td {
+  height: var(--ark-row-two-line);
+  padding-block: var(--ark-space-2);
+  border-bottom: var(--line);
+}
+.stores th:first-child {
+  width: 23%;
+}
+.stores :is(th, td):nth-last-child(-n + 2) {
+  text-align: right;
+}
+.stores tbody tr {
+  cursor: pointer;
+}
+.stores tbody tr:hover {
+  background: var(--ark-bg-hover);
+}
+.store-link {
+  color: inherit;
+  font-weight: var(--ark-weight-semibold);
+  text-decoration: none;
+  flex-wrap: nowrap;
+  min-height: var(--ark-target-min);
+}
+.store-link:hover {
+  color: var(--ark-accent-text);
+}
+.store-link .tile {
+  width: var(--ark-tile-size-md);
+  height: var(--ark-tile-size-md);
+  color: var(--ark-tile-sky-fg);
+  background: var(--ark-tile-sky-bg);
+}
+.react-aria-Tabs {
+  max-width: 68rem;
+}
+.react-aria-Tabs:has(.react-aria-Tab[data-focus-visible]) {
+  outline: none;
+}
+.react-aria-TabList {
+  display: flex;
+  gap: var(--ark-space-6);
+  border-bottom: var(--line);
+  margin: var(--ark-space-6) 0 var(--ark-space-5);
+}
+.react-aria-Tab {
+  cursor: pointer;
+  display: grid;
+  align-items: center;
+  min-height: var(--ark-control-lg);
+  color: var(--ark-text-secondary);
+  font-weight: var(--ark-weight-medium);
+  border-bottom: var(--ark-line-focus) solid transparent;
+}
+.react-aria-Tab[data-selected] {
+  color: var(--ark-accent-text);
+  border-color: currentColor;
+}
+.react-aria-TabPanel {
+  animation: arrive var(--ark-duration-base) var(--ark-ease-out);
+}
+.block + .block {
+  margin-top: var(--ark-space-8);
+  border-top: var(--line);
+  padding-top: var(--ark-space-5);
+}
+.block > p,
+.limits {
+  max-width: var(--ark-layout-content-form);
+}
+.report > p {
+  margin-top: var(--ark-space-2);
+}
+.block > p,
+.limits p + p,
+.report,
+.entry,
+.replace form {
+  margin-top: var(--ark-space-3);
+}
+.test-lines {
+  list-style: none;
+  margin: var(--ark-space-4) 0;
+  padding: 0;
+}
+.test-lines li,
+.key-record,
+.remains > div {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--ark-space-3);
+  align-items: center;
+  min-height: var(--ark-row);
+  padding-block: var(--ark-space-2);
+  border-bottom: var(--line);
+}
+.test-lines .status {
+  justify-self: end;
+}
+.entry {
+  border-top: var(--line);
+  padding-block: var(--ark-space-4);
+}
+.react-aria-TabPanel > .entry:first-child {
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 0;
+}
+.entry > time {
+  font-weight: var(--ark-weight-semibold);
+}
+.remains > div {
+  grid-template-columns: 9rem minmax(0, 1fr) auto;
+  padding-block: var(--ark-space-1);
+  border: 0;
+}
+.remains > div > span:first-child {
+  color: var(--ark-text-secondary);
+  font: var(--ark-type-small);
+}
+.key-record {
+  grid-template-columns: 1fr 2fr 1.5fr 1.5fr;
+  padding-block: var(--ark-space-4);
+}
+.audit {
+  display: grid;
+  grid-template-columns: 2fr 2fr 1fr 1fr;
+  align-items: baseline;
+}
+.audit > div,
+.key-record {
+  font: var(--ark-type-small);
+}
+.key-record:last-child {
+  border-bottom: 0;
+}
+.replace {
+  max-width: var(--ark-layout-dialog-md);
+}
+.skeleton {
+  width: 100%;
+  border-block: var(--line);
+  padding-block: var(--ark-space-4);
+}
+.skeleton::before,
+.skeleton::after {
+  content: "";
+  display: block;
+  width: 85%;
+  height: var(--ark-space-4);
+  background: var(--ark-bg-sunken);
+  border-radius: var(--ark-radius-xs);
+}
+.skeleton::after {
+  margin-top: var(--ark-space-4);
+  width: 65%;
+}
+@media (max-width: 1023px) {
+  .stores :is(th, td):last-child {
+    display: none;
+  }
+  .stores th:first-child {
+    width: 27%;
+  }
+  .key-record,
+  .audit {
+    grid-template-columns: 1fr 2fr;
+  }
+}
+@media (max-width: 767px) {
+  .list-tools h2 {
+    width: 100%;
+  }
+  .unavailable {
+    flex-wrap: wrap;
+  }
+  .unavailable > div {
+    flex: 1;
+    min-width: 60%;
+  }
+  .unavailable button {
+    margin: 0;
+  }
+  .stores,
+  .stores tbody,
+  .stores td {
+    display: block;
+  }
+  .stores thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .stores tbody tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+    gap: var(--ark-space-2);
+    border-block-end: var(--line);
+    padding-block: var(--ark-space-3);
+  }
+  .stores tbody td {
+    height: auto;
+    border: none;
+    padding: 0;
+  }
+  .stores td:nth-child(even) {
+    justify-self: end;
+  }
+  .stores td:nth-child(n + 3) {
+    font: var(--ark-type-small);
+    color: var(--ark-text-secondary);
+  }
+  .stores .tile {
+    display: none;
+  }
+  .react-aria-TabList {
+    gap: var(--ark-space-4);
+  }
+  .remains > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .remains > div > span:first-child {
+    grid-column: 1 / -1;
+  }
+  .remains > div,
+  .key-record,
+  .audit {
+    gap: var(--ark-space-1);
+  }
+  .key-record,
+  .audit {
+    grid-template-columns: 1fr;
+  }
+  .test-lines li {
+    font: var(--ark-type-small);
+    grid-template-columns: 1fr auto;
+  }
+  .test-lines li:has([data-mark="failed"]) {
+    grid-template-columns: 1fr;
+  }
+  .test-lines .status[data-mark="failed"] {
+    justify-self: start;
+  }
+}

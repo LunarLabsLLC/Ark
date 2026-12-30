@@ -5,6 +5,8 @@ import { Foreign } from "./Foreign";
 import { Icon } from "./Icon";
 
 export const missing = "This does not exist, or you do not have access to it.";
+export const stopped = "Ark has stopped every request to this bucket until the operator decides.";
+export const addressError = "Enter an HTTPS address without a path or credentials.";
 
 export function refusalReason(reason: Schema["AuditEvent"]["reason"]) {
   switch (reason) {
@@ -52,6 +54,26 @@ export function refusalReason(reason: Schema["AuditEvent"]["reason"]) {
       return "Ark could not read this request. Reload the page and try again.";
     case "https_required":
       return "Ark answers only over HTTPS.";
+    case "bucket_unusable":
+      return "This bucket cannot be used. Ask the operator of this Ark.";
+    case "bucket_in_use":
+      return "Another storage already uses this bucket. Check the bucket again.";
+    case "name_taken":
+      return "That name is already in use. Choose another name.";
+    case "test_running":
+      return "A test is running. Wait for it to finish.";
+    case "storage_stopped":
+      return stopped;
+    case "storage_removed":
+      return "This storage was removed. Its history is still available.";
+    case "credential_missing":
+      return "Replace the failed credential before testing again.";
+    case "credential_ended":
+      return "Replace the expired credential before testing again.";
+    case "limit_reached":
+      return "The limit is reached. Remove one you no longer need, then try again.";
+    case "recent_sign_in_required":
+      return "The change was not made. Sign in again and repeat the action.";
   }
 }
 
@@ -66,19 +88,66 @@ function explain(error: unknown) {
     if (field === "email") return "Enter a valid email address.";
     if (field === "code") return "Enter a code and try again.";
     if (field === "credential") return "The passkey response was incomplete. Try again.";
+    if (field === "provider")
+      return "Use minio or versitygw, optionally followed by a hyphen and the operator’s name for this server.";
+    if (field === "bucket") return "Use 3–63 lowercase letters, digits, dots or hyphens for the bucket.";
+    if (field === "prefix")
+      return "Use letters, digits, dots, underscores or hyphens between slashes. End the prefix with /.";
+    if (field === "address") return addressError;
+    if (field === "region") return "Use up to 50 lowercase letters, digits or hyphens for the region.";
+    if (field === "addressing") return "Use path addressing for a bucket with a dot in its name.";
+    if (field === "bypass_denied") return "Confirm that both policies deny bypassing a lock.";
+    if (field) {
+      const [identity, key] = field.split(".");
+      const who =
+        identity === "reader" ? "Reader" : identity === "maintenance" ? "Maintenance" : "Replacement";
+      if (key === "access_key_id")
+        return `${who} needs a valid access key ID. Reader and maintenance must use different keys.`;
+      if (key === "secret_access_key") return `${who} needs a valid secret access key without spaces.`;
+      if (key === "session_token")
+        return `${who} needs a valid session token without spaces. Leave it empty for a permanent key.`;
+      if (key === "expires_at") return `${who} needs an end date in the future.`;
+    }
     return "A required value is missing or invalid. Check your entries and try again.";
   }
   if (error.status === 429) {
-    if (!error.retryAt) return "Too many attempts. Try again later.";
+    const message =
+      error.code === "too_many_storage_tests" ? "Too many storage tests." : "Too many attempts.";
+    if (!error.retryAt) return `${message} Try again later.`;
     const date = error.retryAt.toLocaleDateString(undefined, { dateStyle: "medium" });
     const time = error.retryAt
       .toLocaleTimeString(undefined, { timeStyle: "long", hourCycle: "h23" })
       .replaceAll(" ", "\u00a0");
-    return `Too many attempts. Try again on ${date} at ${time}.`;
+    return `${message} Try again on ${date} at ${time}.`;
   }
-  if (error.status === 403) return "You need permission to open this page. Ask an administrator for access.";
+  if (error.status === 403) return "You need permission for this. Ask an administrator for access.";
   if (error.status === 404) return missing;
   return "Ark could not complete this request. Try again.";
+}
+
+export function Copy({ value, label }: { value: string; label: string }) {
+  const [result, setResult] = useState("");
+  useEffect(() => {
+    if (!result) return;
+    const timer = setTimeout(() => setResult(""), 2500);
+    return () => clearTimeout(timer);
+  }, [result]);
+  return (
+    <Button
+      className="quiet"
+      aria-label={`Copy ${label}`}
+      onPress={async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          setResult("Copied");
+        } catch {
+          setResult("Copy failed");
+        }
+      }}
+    >
+      <span aria-live="polite">{result || <Icon name="copy" />}</span>
+    </Button>
+  );
 }
 
 export function Failure({
@@ -92,7 +161,6 @@ export function Failure({
   partial?: string;
   hint?: string;
 }) {
-  const [copied, setCopied] = useState(false);
   const id = error instanceof Problem && error.id;
   return (
     <div role="alert" className={partial ? "failure partial" : "failure"}>
@@ -108,16 +176,7 @@ export function Failure({
             <code>
               <Foreign value={id} />
             </code>
-            <Button
-              className="quiet"
-              aria-label="Copy request ID"
-              onPress={async () => {
-                await navigator.clipboard.writeText(id);
-                setCopied(true);
-              }}
-            >
-              {copied ? "Copied" : <Icon name="copy" />}
-            </Button>
+            <Copy key={id} value={id} label="request ID" />
           </div>
         )}
         {retry && (

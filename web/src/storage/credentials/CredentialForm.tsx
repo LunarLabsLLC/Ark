@@ -1,10 +1,9 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { Fragment, useState, type ReactNode } from "react";
-import { Checkbox, Form } from "react-aria-components";
+import { Form } from "react-aria-components";
 import { api, csrf, payload, type Prompt, type Schema } from "../../api/client";
-import { Field, Submit } from "../../auth/Fields";
+import { Check, Field, Submit } from "../../auth/Fields";
 import { Failure } from "../../ui/Feedback";
-import { Icon } from "../../ui/Icon";
 import { identities, names, type Storage } from "../data";
 
 export type Place = Omit<Schema["NewStorage"], "reader" | "maintenance" | "bypass_denied">;
@@ -108,19 +107,14 @@ export function CredentialForm(props: Props) {
           </fieldset>
         ))}
       </div>
-      <Checkbox isRequired name="bypass_denied" className="consent">
+      <Check isRequired name="bypass_denied">
         {({ isInvalid }) => (
           <>
-            <span className="check" aria-hidden="true">
-              <Icon name="check" />
-            </span>
-            <span>
-              Both policies deny <code>s3:BypassGovernanceRetention</code>. Ark cannot test this.
-              {isInvalid && <small>Confirm that both policies deny this.</small>}
-            </span>
+            Both policies deny <code>s3:BypassGovernanceRetention</code>. Ark cannot test this.
+            {isInvalid && <small>Confirm that both policies deny this.</small>}
           </>
         )}
-      </Checkbox>
+      </Check>
       {error != null && <Failure error={error} hint="Enter the credentials again before saving." />}
       <Submit busy={busy} label={identity ? "Save replacement" : "Register storage"} />
     </Form>

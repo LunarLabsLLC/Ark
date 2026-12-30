@@ -28,3 +28,21 @@ export async function passkey(token: string | undefined, signal: AbortSignal) {
     })
     .then(payload);
 }
+
+export async function createPasskey(name: string, headers: ReturnType<typeof csrf>, signal: AbortSignal) {
+  const { options } = await api.POST("/me/passkeys/challenge", { headers, signal }).then(payload);
+  const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(
+    options as unknown as PublicKeyCredentialCreationOptionsJSON,
+  );
+  const credential = await navigator.credentials.create({ publicKey, signal }).catch((reason) => {
+    if (reason instanceof DOMException && reason.name === "InvalidStateError")
+      throw new Problem(409, "passkey_exists");
+    return null;
+  });
+  if (!(credential instanceof PublicKeyCredential)) throw new Problem(400, "passkey_refused");
+  return api.POST("/me/passkeys", {
+    body: { name, credential: { ...credential.toJSON() } },
+    headers,
+    signal,
+  });
+}

@@ -93,5 +93,21 @@ export function controls(page: Page, width: number) {
     await field("Password").fill(password);
     await click("Create administrator");
   }
-  return { check, administrator, click, field, wait, signIn, signOut, problems };
+  return { check, administrator, click, field, wait, signIn, signOut, problems, password };
+}
+
+export async function virtualAuthenticator(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  return { cdp, authenticatorId };
 }

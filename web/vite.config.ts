@@ -12,7 +12,9 @@ export default defineConfig({
     {
       name: "ark-assets",
       writeBundle({ dir }) {
-        if (dir) copyFileSync(join(dir, "index.html"), join(dir, "sign-in"));
+        if (dir)
+          for (const name of ["sign-in", "invite", "account"])
+            copyFileSync(join(dir, "index.html"), join(dir, name));
       },
       generateBundle() {
         this.emitFile({ type: "asset", fileName: "icons.svg", source: sprite() });

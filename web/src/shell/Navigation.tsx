@@ -18,7 +18,7 @@ import {
 import type { Organization } from "../api/client";
 import { Foreign, visible } from "../ui/Foreign";
 import { Icon } from "../ui/Icon";
-import type { Page } from "./pages";
+import { type Page, pagePath } from "./pages";
 
 type NavigationProps = { pages: Page[]; current: Page; org?: Organization };
 
@@ -83,7 +83,7 @@ export function Navigation({ pages, current, org, close }: NavigationProps & { c
         <TooltipTrigger key={page.name} delay={300}>
           <Focusable>
             <Link
-              to={page.path}
+              to={pagePath(page, org)}
               params={{ org: org?.id }}
               aria-label={page.title}
               data-page={page.name}
@@ -176,7 +176,12 @@ export function Palette({ pages, org }: NavigationProps) {
                   {pages
                     .filter((page) => page.title.toLowerCase().includes(search.trim().toLowerCase()))
                     .map((page) => (
-                      <ListBoxItem key={page.name} id={page.path} textValue={page.title} className="option">
+                      <ListBoxItem
+                        key={page.name}
+                        id={pagePath(page, org)}
+                        textValue={page.title}
+                        className="option"
+                      >
                         <Icon name={page.name} />
                         {page.title}
                       </ListBoxItem>

@@ -167,7 +167,7 @@ function Detail({
           </TabPanel>
         )}
         <TabPanel id="history">
-          {history ? (
+          {tab !== "history" ? null : history ? (
             <History key={item.state} path={access.path} item={item} />
           ) : (
             <p>Ask an organization owner for audit:read to see this storage’s history.</p>

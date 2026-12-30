@@ -13,9 +13,18 @@ const providerSession = "ark.providerSession";
 const returningWithSession = location.pathname === "/sign-in" && sessionStorage.getItem(providerSession);
 sessionStorage.removeItem(providerSession);
 
+export function leaveForProvider(address: string, expired = false) {
+  const target = new URL(address);
+  if (target.protocol !== "https:" || target.username || target.password)
+    throw new Problem(502, "provider_failed");
+  if (!expired && client.getQueryData(["me"])) sessionStorage.setItem(providerSession, "1");
+  location.assign(target);
+}
+
 type Props = {
   setup?: boolean;
   prompt?: Prompt;
+  invitation?: string;
   email?: string;
   complete: (id: string) => Promise<void>;
 };
@@ -70,6 +79,7 @@ function Closed() {
 function Credentials({
   setup,
   initial,
+  invitation,
   prompt,
   email,
   complete,
@@ -285,16 +295,11 @@ function Credentials({
                   const { address } = await api
                     .POST("/auth/providers/{provider}/start", {
                       params: { path: { provider: id } },
-                      body: {},
+                      body: { invitation },
                       signal,
                     })
                     .then(payload);
-                  const target = new URL(address);
-                  if (target.protocol !== "https:" || target.username || target.password)
-                    throw new Problem(502, "provider_failed");
-                  if (prompt !== "expired" && client.getQueryData(["me"]))
-                    sessionStorage.setItem(providerSession, "1");
-                  location.assign(target);
+                  leaveForProvider(address, prompt === "expired");
                   return undefined;
                 })
               }

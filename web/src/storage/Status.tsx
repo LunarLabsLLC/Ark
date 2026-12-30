@@ -1,8 +1,9 @@
+import type { usePages } from "../api/data";
 import type { ReactNode } from "react";
 import { Button } from "react-aria-components";
 import { Failure, Waiting } from "../ui/Feedback";
 import { Icon } from "../ui/Icon";
-import { type Credential, denied, type Storage, type usePages } from "./data";
+import { type Credential, denied, type Storage } from "./data";
 
 export function Time({ at, seconds = false }: { at: string; seconds?: boolean }) {
   return (

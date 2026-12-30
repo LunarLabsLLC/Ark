@@ -1,0 +1,219 @@
+.react-aria-Modal:has(.rights) {
+  width: min(var(--ark-layout-dialog-lg), 100%);
+}
+.rights {
+  max-height: 44dvh;
+  overscroll-behavior: contain;
+  overflow: auto;
+  padding: var(--ark-space-2);
+  margin: calc(-1 * var(--ark-space-2));
+}
+.rights summary {
+  color: var(--ark-accent-text);
+  cursor: pointer;
+  line-height: var(--ark-control-lg);
+}
+@media (min-width: 768px) {
+  .rights,
+  .rights details[open] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--ark-space-5);
+  }
+  .rights :is(h3, p, details, summary) {
+    grid-column: 1 / -1;
+  }
+}
+.settings {
+  max-width: var(--ark-layout-content-form);
+}
+.settings .block + .block {
+  margin-top: var(--ark-space-5);
+}
+.settings h2 + .failure {
+  margin-top: var(--ark-space-3);
+}
+.access-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ark-space-3) var(--ark-space-5);
+  justify-content: space-between;
+  padding-block: var(--ark-space-4);
+}
+.access-row:has(.request) {
+  align-items: start;
+  flex-direction: column;
+}
+.detail .request {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--ark-space-2);
+}
+.access-row + .access-row,
+.team + .team {
+  border-top: var(--line);
+}
+.access-row > div:first-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.access-row > .storage-row {
+  flex: 0 0 auto;
+  justify-content: end;
+  gap: var(--ark-space-2);
+  max-width: 55%;
+}
+.access-row:has(.request) > .storage-row {
+  justify-content: start;
+  max-width: 100%;
+}
+.detail,
+.rights p,
+.access-row .request {
+  margin-top: var(--ark-space-1);
+  font: var(--ark-type-small);
+  color: var(--ark-text-secondary);
+}
+.access-row summary {
+  color: var(--ark-accent-text);
+  width: fit-content;
+  cursor: pointer;
+  line-height: var(--ark-control-md);
+}
+.access-row ul {
+  margin: 0;
+  padding-left: var(--ark-space-5);
+}
+.one-time {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--ark-space-2);
+  padding: var(--ark-space-3);
+  border-radius: var(--ark-radius-md);
+  background: var(--ark-bg-sunken);
+}
+.one-time code {
+  white-space: pre-wrap;
+  user-select: all;
+  direction: ltr;
+}
+form canvas {
+  width: min(100%, var(--ark-layout-sidebar));
+  align-self: center;
+}
+@media print {
+  .one-time,
+  form canvas {
+    display: none;
+  }
+}
+.field select {
+  min-width: 0;
+  width: 100%;
+  min-height: var(--ark-control-md);
+  padding-inline: var(--ark-space-2);
+  border-radius: var(--ark-radius-md);
+  border: var(--control);
+  background: var(--ark-bg-surface);
+  color: var(--ark-text-primary);
+  font: var(--ark-type-input);
+}
+.pair.key-lifetime {
+  grid-template-columns: minmax(0, 1fr) 7.5rem;
+  gap: var(--ark-space-3);
+}
+@media (max-width: 350px) {
+  .pair.key-lifetime {
+    grid-template-columns: 1fr;
+  }
+}
+.rights .consent,
+.react-aria-CheckboxGroup .consent {
+  min-height: var(--ark-control-md);
+  padding-block: var(--ark-space-1);
+  font: var(--ark-type-small);
+}
+.consent[data-disabled] {
+  cursor: default;
+  color: var(--ark-text-secondary);
+}
+.rights p {
+  margin-block: var(--ark-space-3) var(--ark-space-2);
+}
+.administration {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  gap: var(--ark-space-8);
+}
+.administration nav {
+  padding: 0;
+  gap: var(--ark-space-6);
+}
+.administration nav strong {
+  display: block;
+  font: var(--ark-type-caption);
+  color: var(--ark-text-secondary);
+  padding: var(--ark-space-2) var(--ark-space-3);
+}
+.administration .admin-group {
+  display: grid;
+  gap: var(--ark-space-1);
+}
+.admin-panel {
+  min-width: 0;
+  animation: arrive var(--ark-duration-base) var(--ark-ease-out);
+}
+.admin-panel .list-tools {
+  padding-bottom: var(--ark-space-3);
+  margin-bottom: 0;
+  border-bottom: var(--line);
+}
+.admin-panel .list-tools + p {
+  margin-top: var(--ark-space-4);
+}
+.roster {
+  padding: var(--ark-space-4);
+  background: var(--ark-bg-sunken);
+}
+.roster h3 {
+  margin-right: auto;
+}
+@media (max-width: 1023px) {
+  .administration {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ark-space-6);
+  }
+  .administration nav {
+    display: none;
+  }
+  .administration .field.phone {
+    display: flex;
+  }
+}
+@media (min-width: 1024px) {
+  .administration .field.phone {
+    display: none;
+  }
+}
+@media (max-width: 767px) {
+  .access-row {
+    align-items: start;
+    flex-direction: column;
+  }
+  .rights {
+    margin-bottom: 0;
+    border-bottom: var(--line);
+  }
+  .access-row > .storage-row {
+    justify-content: start;
+    max-width: 100%;
+  }
+  .admin-panel .list-tools h2 {
+    width: auto;
+  }
+  .one-time {
+    flex-wrap: wrap;
+  }
+}

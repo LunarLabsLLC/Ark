@@ -1,8 +1,9 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useLayoutEffect, useState } from "react";
 import { Button, Dialog, Modal, ModalOverlay } from "react-aria-components";
 import { api, client, csrf, payload, Problem, type Prompt, session } from "../api/client";
+import { Invitation } from "../auth/Invitation";
 import { SignIn } from "../auth/SignIn";
 import { Failure, Waiting } from "../ui/Feedback";
 import { Stage } from "../ui/Stage";
@@ -10,6 +11,21 @@ import { Stage } from "../ui/Stage";
 const Workspace = lazy(() => import("./Workspace"));
 
 export function App() {
+  const [invitation, clearInvitation] = useState(() =>
+    location.pathname === "/invite" ? location.hash.slice(1) : null,
+  );
+  useLayoutEffect(() => {
+    if (invitation === null) return;
+    history.replaceState(null, "", "/invite");
+    const clear = () => clearInvitation("");
+    const reopen = () => location.reload();
+    window.addEventListener("pagehide", clear);
+    window.addEventListener("hashchange", reopen);
+    return () => {
+      window.removeEventListener("pagehide", clear);
+      window.removeEventListener("hashchange", reopen);
+    };
+  }, [invitation]);
   const navigate = useNavigate();
   const path = useLocation({ select: (location) => location.pathname });
   const { data: prompt } = useQuery<Prompt | null>({ queryKey: ["prompt"], queryFn: skipToken });
@@ -26,7 +42,7 @@ export function App() {
       }
     }
     client.clear();
-    window.location.replace("/#/sign-in");
+    window.history.replaceState(null, "", "/#/sign-in");
     window.location.reload();
   }
 
@@ -46,6 +62,7 @@ export function App() {
     client.setQueryData(["me"], current);
     client.setQueryData(["prompt"], null);
     void client.invalidateQueries({ queryKey: ["storages"] });
+    void client.invalidateQueries({ queryKey: ["access"] });
     await client.invalidateQueries({ queryKey: ["orgs"] });
   }
 
@@ -63,7 +80,7 @@ export function App() {
       </Stage>
     );
   }
-  if (!account || providerReturn)
+  if ((!account && invitation === null) || providerReturn)
     return (
       <Stage>
         <SignIn setup={path === "/setup"} complete={complete} />
@@ -75,16 +92,24 @@ export function App() {
   };
   return (
     <>
-      <Suspense fallback={<Stage />}>
-        <Workspace
-          key={account.id}
-          account={account}
-          leave={leave}
-          sessionError={prompt ? null : me.error}
-          home={() => navigate({ to: "/", replace: true })}
-        />
-      </Suspense>
-      {prompt && (
+      {invitation !== null ? (
+        <Stage>
+          <Invitation token={invitation} account={account} complete={complete} leave={leave} />
+        </Stage>
+      ) : (
+        account && (
+          <Suspense fallback={<Stage />}>
+            <Workspace
+              key={account.id}
+              account={account}
+              leave={leave}
+              sessionError={prompt ? null : me.error}
+              home={() => navigate({ to: "/", replace: true })}
+            />
+          </Suspense>
+        )
+      )}
+      {prompt && account && (
         <ModalOverlay
           isOpen
           isDismissable={prompt === "recent"}

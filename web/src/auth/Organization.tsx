@@ -4,20 +4,25 @@ import { Form } from "react-aria-components";
 import { type Account, api, client, csrf, payload, Problem } from "../api/client";
 import { Failure } from "../ui/Feedback";
 import { Stage } from "../ui/Stage";
+import { accountPath } from "../shell/pages";
 import { AccountMenu } from "../shell/AccountMenu";
 import { Field, Submit } from "./Fields";
+
+export function createOrganization(name: string, headers: ReturnType<typeof csrf>) {
+  return api.POST("/admin/organizations", { headers, body: { name } });
+}
+
+export function OrganizationName() {
+  return (
+    <Field label="Organization name" name="name" autoComplete="organization" maxLength={100} autoFocus />
+  );
+}
 
 export function FirstOrganization({ account, leave }: { account: Account; leave: () => Promise<void> }) {
   const navigate = useNavigate();
   const create = useMutation({
     networkMode: "always",
-    mutationFn: (name: string) =>
-      api
-        .POST("/admin/organizations", {
-          headers: csrf(account.csrf_token),
-          body: { name },
-        })
-        .then(payload),
+    mutationFn: (name: string) => createOrganization(name, csrf(account.csrf_token)).then(payload),
     onSuccess: async (org) => {
       await navigate({ to: "/o/$org/overview", params: { org: org.id }, replace: true });
       await client.invalidateQueries({ queryKey: ["orgs"] });
@@ -39,13 +44,7 @@ export function FirstOrganization({ account, leave }: { account: Account; leave:
               create.mutate(String(new FormData(event.currentTarget).get("name")).trim());
             }}
           >
-            <Field
-              label="Organization name"
-              name="name"
-              autoComplete="organization"
-              maxLength={100}
-              autoFocus
-            />
+            <OrganizationName />
             {create.isError && !refused && <Failure error={create.error} />}
             <Submit label="Create organization" busy={create.isPending} />
           </Form>
@@ -58,6 +57,7 @@ export function FirstOrganization({ account, leave }: { account: Account; leave:
           <p>No organization has you as a member. Ask for an invitation.</p>
         </>
       )}
+      <Link to={accountPath}>Settings</Link>
     </Stage>
   );
 }

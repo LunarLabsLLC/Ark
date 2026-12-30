@@ -1,10 +1,11 @@
+import { usePages } from "../../api/data";
 import { createLink, useNavigate, useSearch } from "@tanstack/react-router";
 import { Button, Cell, Column, Link, Row, Table, TableBody, TableHeader } from "react-aria-components";
 import { api, type Organization } from "../../api/client";
 import { Foreign, visible } from "../../ui/Foreign";
 import { Icon } from "../../ui/Icon";
 import { storagePath } from "../../shell/pages";
-import { identities, names, type Storage, usePages } from "../data";
+import { identities, names, type Storage } from "../data";
 import { expired, Results, StorageState, Time } from "../Status";
 
 const RowLink = createLink(Link);
@@ -88,7 +89,7 @@ function Rows({
 }) {
   const navigate = useNavigate();
   const list = usePages(
-    [org, "list", removed],
+    ["storages", org, "list", removed],
     (query, signal) =>
       api.GET("/orgs/{org}/storages", {
         params: { path: { org }, query: { ...query, removed: removed ? "true" : undefined } },

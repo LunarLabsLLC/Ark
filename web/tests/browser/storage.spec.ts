@@ -354,9 +354,14 @@ for (const [width, height] of dimensions.filter(([w]) => [1440, 834, 390].includ
       await expect(page.locator(".audit")).toContainText(Array(4).fill("Ada Vale"));
       await expect(main.getByText("Ark does not repeat a test by itself.")).toHaveCount(2);
       await check("history-unknown");
+      await page.getByRole("tabpanel", { name: "History" }).evaluate((panel) => {
+        panel.animate([{ opacity: 1 }, { opacity: 1 }], 5000);
+      });
       await tab("Summary").click();
       ark.sql("UPDATE memberships SET role_id = (SELECT id FROM roles WHERE key = 'viewer')");
+      const audit = page.waitForResponse("**/audit-events?**");
       await tab("History").click();
+      expect((await audit).status()).toBe(403);
       await expect(main).toContainText("Ask an organization owner for audit:read");
       await expect(button(page, "Change")).toHaveCount(0);
     });

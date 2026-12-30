@@ -5,7 +5,17 @@ import { TOTP } from "otpauth";
 import { paths } from "../../src/shell/pages";
 import { refusalReason } from "../../src/ui/Feedback";
 import { test } from "../server/fixture";
-import { button, capture, checkPost, claims, controls, dimensions, email, post } from "./controls";
+import {
+  button,
+  capture,
+  checkPost,
+  claims,
+  controls,
+  dimensions,
+  email,
+  post,
+  virtualAuthenticator,
+} from "./controls";
 
 async function beginPasskey(page: Page, url: string) {
   const challenge = await page.request.post(`${url}/api/v1/auth/passkey/challenge`, {
@@ -64,7 +74,10 @@ for (const [width, height] of dimensions) {
       await page.reload();
       await wait("No organization");
       await check("empty");
-      await page.reload();
+      await page.getByRole("link", { name: "Settings" }).press("Enter");
+      await wait("Settings");
+      await expect(page.getByText("Join an organization to use API keys.")).toBeVisible();
+      await page.goto(ark.url);
       await wait("Create organization");
       await field("Organization name").fill("Northwind");
       ark.sql("UPDATE sessions SET authenticated_at = now() - interval '61 minutes'");
@@ -409,18 +422,7 @@ for (const [width, height] of dimensions) {
       await field("Authenticator code").fill(totp.generate());
       await click("Continue");
       await wait("Overview");
-      const cdp = await page.context().newCDPSession(page);
-      await cdp.send("WebAuthn.enable");
-      const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
-        options: {
-          protocol: "ctap2",
-          transport: "internal",
-          hasResidentKey: true,
-          hasUserVerification: true,
-          isUserVerified: true,
-          automaticPresenceSimulation: true,
-        },
-      });
+      const { cdp, authenticatorId } = await virtualAuthenticator(page);
       const { options } = await post(page, "/me/passkeys/challenge");
       const credential = await page.evaluate(async (value) => {
         const key = await navigator.credentials.create({
@@ -504,6 +506,8 @@ test("Phase 1 web surface and build language", () => {
     "/o/$org/storages",
     "/o/$org/activity/audit",
     "/o/$org/settings/general",
+    "/o/$org/administration",
+    "/account",
     "/admin/organizations",
     "/o/$org/storages/$storage",
   ]);

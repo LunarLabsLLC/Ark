@@ -1,14 +1,15 @@
+import { usePages } from "../../api/data";
 import { useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { api, client, type Schema } from "../../api/client";
 import { Foreign } from "../../ui/Foreign";
-import { type Access, type Credential, identities, names, type Storage, storageKey, usePages } from "../data";
+import { type Access, type Credential, identities, names, type Storage, storageKey } from "../data";
 import { KeyState, Results, Time } from "../Status";
 import { CredentialForm } from "./CredentialForm";
 
 export function useKeys(path: Access["path"], item: Storage, allowed: boolean) {
   return usePages(
-    [path.org, path.storage, "keys", item.last_test?.id, item.state],
+    ["storages", path.org, path.storage, "keys", item.last_test?.id, item.state],
     (query, signal) =>
       api.GET("/orgs/{org}/storages/{storage}/credentials", { params: { path, query }, signal }),
     undefined,

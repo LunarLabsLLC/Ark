@@ -10,6 +10,32 @@ export const addressError = "Enter an HTTPS address without a path or credential
 
 export function refusalReason(reason: Schema["AuditEvent"]["reason"]) {
   switch (reason) {
+    case "administrator_stays":
+      return "Only an administrator can give up their own rights. Ask them to step down first.";
+    case "last_owner":
+      return "This organization needs an owner. Make someone else an owner first.";
+    case "role_exceeds_your_own":
+      return "This role includes a right you do not have. Choose a role within your permissions.";
+    case "role_in_use":
+      return "This role is still assigned. Move its members, invitations, service accounts and project access first.";
+    case "built_in_role":
+      return "Built-in roles cannot be changed.";
+    case "already_member":
+      return "This person already belongs to the organization.";
+    case "last_sign_in_method":
+      return "This is your only way to sign in. Add another method first.";
+    case "password_changed_elsewhere":
+      return "Your password changed in another session. Enter the current password.";
+    case "passkey_exists":
+      return "This passkey is already registered. Choose another passkey.";
+    case "setup_stopped":
+      return "Setup expired. Close this dialog and start again.";
+    case "two_step_off":
+      return "Add a passkey or authenticator app first.";
+    case "provider_exists":
+      return "A provider with this issuer already exists.";
+    case "provider_already_connected":
+      return "This provider is already connected to your account.";
     case "provider_needed":
       return "At least one account depends on this provider. Ask those users to add a password or passkey before removing it.";
     case "proof_failed":
@@ -34,6 +60,8 @@ export function refusalReason(reason: Schema["AuditEvent"]["reason"]) {
       return "Your session ended. Sign in again.";
     case "email_taken":
       return "An account already uses this email address. Sign in to that account.";
+    case "invitation_for_another_email":
+      return "Sign in with the invited email address and open this invitation again.";
     case "invitation_invalid":
       return "This invitation no longer works.";
     case "invalid_credentials":
@@ -84,9 +112,19 @@ function explain(error: unknown) {
   if (error.status === 422 || error.code === "validation_failed") {
     const field = error.fields?.[0]?.field;
     if (field === "name") return "Enter a name of 1 to 100 characters without control characters.";
+    if (field === "current_password")
+      return "Your current password did not match. Enter both passwords again.";
+    if (field === "new_password") return "Use at least 12 characters and at most 256 bytes.";
+    if (field === "actor" || field === "target") return "Enter the full actor or target ID from an event.";
+    if (field === "scopes") return "Select at least one scope this key can use.";
+    if (field === "issuer")
+      return "Enter the provider’s HTTPS issuer address without credentials or a query.";
+    if (field === "client_id" || field === "client_secret")
+      return "Check the client ID and enter the client secret again.";
+    if (field === "expires_at") return "Choose an end date within the next 366 days.";
     if (field === "password") return "Enter your password and try again.";
     if (field === "email") return "Enter a valid email address.";
-    if (field === "code") return "Enter a code and try again.";
+    if (field === "code") return refusalReason("invalid_code");
     if (field === "credential") return "The passkey response was incomplete. Try again.";
     if (field === "provider")
       return "Use minio or versitygw, optionally followed by a hyphen and the operator’s name for this server.";

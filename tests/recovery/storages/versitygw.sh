@@ -1,5 +1,5 @@
 server=http://ark:ark-at-test@127.0.0.1:57070
-inside=http://versitygw:7070
+inside=http://versitygw:7070 ending=deleted
 storage_version() { docker compose -f "$compose" exec -T versitygw versitygw --version | sed -n 's/^Version *: /VersityGW /p'; }
 create_credential() {
   s3 PATCH "$server/create-user" "<Account><Access>$1</Access><Secret>$3</Secret><Role>user</Role></Account>"

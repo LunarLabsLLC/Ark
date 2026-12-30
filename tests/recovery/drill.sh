@@ -5,6 +5,7 @@ distribution="$1" storage="$2"
 id="$(printf '%s' "${work##*.}" | tr '[:upper:]' '[:lower:]')-$distribution-$storage"
 bucket="ark-$id" network=ark-test_default compose="$bed/../../deploy/compose/docker-compose.test.yml"
 stops=("docker rm -f source-$id empty-$id provider-$id" "docker volume rm source-$id restored-$id provider-$id")
+restic_sha256="$(awk -v archive="$restic_archive" '$2 == archive { print $1 }' "$bed/restic.sha256")"
 environment=()
 s3() { curl --silent --show-error --fail-with-body --aws-sigv4 aws:amz:us-east-1:s3 --request "$1" --data-binary "${3:-}" "$2" "${@:4}"; }
 policy() { jq -c --arg bucket "$bucket" '(.. | strings) |= gsub("BUCKET"; $bucket) | (.. | strings) |= gsub("PREFIX/"; "") | del(.Statement[].Condition)' "$here/policies/$1.json"; }
@@ -13,12 +14,15 @@ credential() {
   local value; value="$(secret)"
   create_credential "$1-$id" "$2" "$value"
   environment=(-e "AWS_ACCESS_KEY_ID=$1-$id" -e "AWS_SECRET_ACCESS_KEY=$value")
+  login="$1-$id:$value"
 }
 machine() {
   docker run -d --name "$1-$id" --hostname "$1" --privileged --cgroupns private --tmpfs /run --tmpfs /tmp --network "$network" "${@:2}" \
     "ark-recovery-$distribution" /usr/lib/systemd/systemd systemd.mask={systemd-udevd,systemd-sysctl,systemd-modules-load,getty@tty1}.service >/dev/null
-  for _ in $(seq 150); do [[ "$(on "$1" 'systemctl is-system-running')" =~ running|degraded ]] && return; sleep 0.2; done
+  for _ in $(seq 150); do [[ "$(on "$1" 'systemctl is-system-running')" =~ running|degraded ]] && break; sleep 0.2; done
+  route "$1" add unreachable 169.254.169.254 || exit 1
 }
+route() { sudo nsenter -t "$(docker inspect -f '{{.State.Pid}}' "$1-$id")" -n ip route "${@:2}"; }
 on() { docker exec -i "${environment[@]}" "$1-$id" bash -c "$2" 2>&1; }
 run() {
   printf '%s$ %s\n' "$1" "$2"
@@ -29,14 +33,15 @@ run() {
 must() { run "$@"; [ "$status" = 0 ] || { printf '```\n\nStopped, the drill cannot go on\n'; exit 1; }; }
 block() { printf '\n```console\n'; "$@"; printf '```\n'; }
 place() { docker volume inspect -f '{{.Mountpoint}}' "$1-$id"; }
-compare() { sudo python3 -I "$here/engines.py" "$(place source)/$1" "$(place restored)/$2/srv/$1"; }
+compare() { sudo python3 -I "$bed/compare.py" "$(place source)/$1" "$(place restored)/$2/srv/$1"; }
 lost() {
   [ "$(wc -l < "$1")" = 15 ] || echo "the comparison did not finish"
-  sed -E '/ \| ([1-9][0-9]*) of \1 \|$/d; /^\| names .* \| none \|$/d; s/^\| (.*) \| .*$/\1/' "$1"
+  sed -E '/ \| ([1-9][0-9]*) of \1 \|$/d; /^\| every other attribute \| none \|$/d; s/^\| (.*) \| .*$/\1/' "$1"
 }
+tried() { s3 "$1" "${server/ark:ark-at-test/$login}/$bucket/$2" "" -o /dev/null -w '%{http_code}' 2>/dev/null; }
 joined() { paste -sd'|' | sed 's/|/, /g; s/^$/none/'; }
 missing() {
-  printf '\n**Without %s**\n' "$1"
+  printf '\n**Without %s.** %s\n' "$1" "${5:-Nothing else is changed}"
   block run empty "$4"
   row "$1: exit code" "$2" "$status" >> "$work/missing"
   row "$1: the message names it" "$3" "$(grep -oF -m1 -- "$3" "$work/out")" >> "$work/missing"
@@ -50,20 +55,20 @@ mkdir "$work/kit"
 head -c 32 /dev/urandom | base64 > "$work/kit/recovery-password"
 s3 PUT "$server/$bucket"
 printf '# Cold restore of two repositories: %s, %s\n\n' "$distribution" "$storage"
-machine source -v "source-$id:/srv" -v "$here:/replay:ro" -v "$given:/downloads:ro"
+machine source -v "source-$id:/srv" -v "$here:/replay:ro" -v "$given:/downloads:ro" -v "$bed/restic.sha256:/restic.sha256:ro"
 printf '%s\n' "- Run $(date -u +%FT%TZ)" \
   "- Machines: $(on source '. /etc/os-release; echo "$PRETTY_NAME"'), $(on source 'systemctl --version | head -1'), image from \`$(sed -n "s/^FROM \(.*\) AS $distribution\$/\1/p" "$bed/machines/Dockerfile")\`" \
   "- Kernel: $(on source 'uname -srm'). **Containers share the kernel of their host.** The host runs $(. /etc/os-release && echo "$PRETTY_NAME") with $(uname -sr) and these security modules: $(sudo cat /sys/kernel/security/lsm). The machines run privileged, so SELinux and AppArmor are untested" \
   "- Storage: $(storage_version), image \`$(docker compose -f "$compose" config --images "$storage")\`" \
   "- Docker $(docker version --format '{{.Server.Version}}'), file system of the data $(findmnt -no FSTYPE -T "$(docker info -f '{{.DockerRootDir}}')")" \
-  "- restic from \`$restic_archive\`, published SHA-256 \`$(cut -d' ' -f1 "$given/$restic_archive.sha256")\`" ''
+  "- restic from \`$restic_archive\`, published SHA-256 \`$restic_sha256\`" ''
 
 printf '## cold-restore-two-repositories\n\n**The machine that is lost.** Two repositories in one bucket, each with a daily password of its own and the recovery password\n'
 prepare() {
-  must source "cd /downloads && sha256sum -c $restic_archive.sha256 && bunzip2 < $restic_archive > /usr/local/bin/restic && chmod 755 /usr/local/bin/restic && restic version"
+  must source "cd /downloads && sha256sum --check /restic.sha256 && bunzip2 < $restic_archive > /usr/local/bin/restic && chmod 755 /usr/local/bin/restic && restic version"
   must source 'mkdir -p /data/ark-replay; sudo() { "$@"; }; . /replay/lib.sh
 for name in web db; do
-  mkdir /srv/$name; files=/srv/$name/files; metadata_fixture $files; head -c 1M /dev/urandom > $files/origin
+  mkdir /srv/$name; files=/srv/$name/files; metadata_fixture $files; head -c 1M /dev/urandom > $files/origin; setfattr -n user.second -v kept $files/user
   mkdir $files/folder; setfattr -n user.note -v kept $files/folder; setfacl -d -m u:1234:rx $files/folder; chmod 750 $files/folder
   secret > /root/daily-$name
 done
@@ -86,7 +91,7 @@ sealed_repository >&2
 {
   cat <<KIT
 restic_archive=$restic_archive
-restic_sha256=$(cut -d' ' -f1 "$given/$restic_archive.sha256")
+restic_sha256=$restic_sha256
 storage='$(storage_version)'
 storage_account='user ark of the server, its password is with the operator'
 provider_key='none, the provider does not encrypt this bucket'
@@ -109,8 +114,8 @@ KIT
   echo "db_source_keys='LUKS key of vault.luks, with the custodian operations'"
 } > "$work/kit/inventory"
 
-printf '\n**The old credential ends** at %s. Then the machine is gone. Its files stay in a volume that only the comparison reads\n' "$(date -u +%TZ)"
 disable_credential "old-$id"
+printf '\n**The old credential is %s,** done at %s. restic repeats the refusal until `timeout` ends it, so the cause is in the repeated lines and not in the last one. Then the machine is gone. Its files stay in a volume that only the comparison reads\n' "$ending" "$(date -u +%TZ)"
 block run source "timeout 10 restic -r s3:$inside/$bucket/web --password-file /root/daily-web snapshots"
 refusal="$(grep -oE 'account is disabled|does not exist in our records' "$work/out" | head -1) $status"
 docker rm -f "source-$id" >/dev/null
@@ -127,8 +132,10 @@ docker cp -q "$work/kit" "empty-$id:/root/kit"
 docker cp -q "$given/$restic_archive" "empty-$id:/root/"
 restore() {
   run empty 'cd /root && . kit/inventory && echo "$restic_sha256  $restic_archive" | sha256sum -c - && bunzip2 < $restic_archive > /usr/local/bin/restic && chmod 755 /usr/local/bin/restic && restic version'
+  local options="${ARK_RECOVERY_RESTORE:+ $ARK_RECOVERY_RESTORE}"
   for name in web db; do
-    run empty ". /root/kit/inventory && restic -r \$${name}_address --no-lock --password-file /root/kit/recovery-password restore latest --target /restored/$name"
+    run empty ". /root/kit/inventory && restic -r \$${name}_address --no-lock --password-file /root/kit/recovery-password restore latest$options --target /restored/$name"
+    options=
     restored[$name]="$status"
   done
 }
@@ -137,10 +144,12 @@ block restore
 [ -z "${ARK_RECOVERY_PLANT:-}" ] || on empty "cd /restored/web/srv/web/files && $ARK_RECOVERY_PLANT"
 for name in web db; do
   compare "$name" "$name" > "$work/kept-$name"
-  printf '\nKept in `%s`, compared by [`engines.py`](../../../docs/adr/spikes/0002-replay/engines.py):\n\n| | restored |\n| --- | --- |\n' "$name"
+  printf '\n`%s`, source and restored, with the top directory and in both directions by [`compare.py`](../compare.py):\n\n| | Equal |\n| --- | --- |\n' "$name"
   cat "$work/kept-$name"
 done
 
+printf '\nNot compared: access and change times, inode flags, and holes. restic fills the holes of a sparse file unless it runs with `--sparse`, so the restored files take %s KiB on the disk and the source %s KiB\n' \
+  "$(sudo du -skc "$(place restored)"/{web,db}/srv | tail -1 | cut -f1)" "$(sudo du -sk "$(place source)" | cut -f1)"
 heading "Cold restore of two repositories"
 row "state of systemd on the empty machine" running "$(on empty 'systemctl is-system-running')"
 row "kernel of the machine is the one of the host" "$(uname -r)" "$(on empty 'uname -r')"
@@ -152,6 +161,7 @@ for name in web db; do
   row "$name: ID of the repository is the one in the inventory" "$(sed -n "s/^${name}_id=//p" "$work/kit/inventory")" "$(on empty ". /root/kit/inventory && restic -q -r \$${name}_address --no-lock --password-file /root/kit/recovery-password cat config" | jq -r .id)"
   row "$name: checks that found a difference to the source" none "$(lost "$work/kept-$name" | joined)"
 done
+row "answers to the new credential when it writes an object and deletes \`config\`" "403 403" "$(tried PUT web/data/new) $(tried DELETE web/config)"
 row "the two sources are not equal to each other" yes "$(sudo cmp -s "$(place source)/web/files/origin" "$(place source)/db/files/origin" && echo no || echo yes)"
 
 printf '\n## cold-restore-one-thing-missing\n\nEach line of the table in [threat 20](../../../docs/security/threat-model.md#20-loss-of-keys-or-of-ark-itself) is missing once, everything else is there\n'
@@ -168,11 +178,13 @@ missing "the key file that fits the password" 12 "wrong password or no key found
 s3 PUT "$server/$bucket/web/keys/$key" "@$work/kit/web/keys/$key"
 back "the key file, put back from the inventory" "$open"
 environment=()
-missing "access to the storage" 1 "no credentials found" "$open"
+row "ways of the machine to 169.254.169.254" "unreachable 169.254.169.254" "$(route empty show type unreachable | xargs)" >> "$work/missing"
+missing "access to the storage" 1 "no credentials found" "$open" "restic first asks 169.254.169.254, where a cloud hands out credentials. The machines have no route to it, so nobody answers and restic says so at once"
 without_provider_key
 environment=("${new[@]}")
 docker cp -q "$given/." "empty-$id:/root/downloads"
-missing "a restic that reads the format" 1 "unsupported repository version" "cd /root/downloads && sha256sum -c $old_archive.sha256 && bunzip2 < $old_archive > /root/old-restic && chmod 755 /root/old-restic && . /root/kit/inventory && /root/old-restic -r \$web_address --no-lock --no-cache --password-file /root/kit/recovery-password snapshots"
+docker cp -q "$bed/restic.sha256" "empty-$id:/root/downloads/"
+missing "a restic that reads the format" 1 "unsupported repository version" "cd /root/downloads && sha256sum --check restic.sha256 && bunzip2 < $old_archive > /root/old-restic && chmod 755 /root/old-restic && . /root/kit/inventory && /root/old-restic -r \$web_address --no-lock --no-cache --password-file /root/kit/recovery-password snapshots"
 vault='cryptsetup open --test-passphrase --key-file'
 missing "the key of the source" 2 "No key available with this passphrase" "$vault /root/kit/recovery-password /restored/db/srv/db/files/vault.luks"
 docker cp -q "$work/custodian-key" "empty-$id:/root/custodian-key"

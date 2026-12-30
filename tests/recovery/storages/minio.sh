@@ -1,5 +1,5 @@
 server=http://ark:ark-at-test@127.0.0.1:59000
-inside=http://minio:9000
+inside=http://minio:9000 ending=disabled
 mc() { docker run --rm --network "$network" -e MC_HOST_root="http://ark:ark-at-test@minio:9000" -v "$work/policy.json:/policy.json:ro" cgr.dev/chainguard/minio-client@sha256:58b0008d2ad5b459cd384453030c8348b4002f592c3f85bb32e71f5e20b6538d admin "$@" >&2; }
 storage_version() { docker compose -f "$compose" exec -T minio minio --version | head -1; }
 create_credential() {
@@ -26,7 +26,7 @@ without_provider_key() {
   environment=(-e AWS_ACCESS_KEY_ID=ark -e AWS_SECRET_ACCESS_KEY=ark-at-test)
   local open="timeout 10 restic -r s3:http://provider-$id:9000/sealed/web --no-lock --password-file /root/kit/recovery-password snapshots"
   provider
-  missing "the provider's own encryption key" 124 "KMS is not configured" "$open"
+  missing "the provider's own encryption key" 124 "KMS is not configured" "$open" "restic repeats the answer of the storage until \`timeout\` ends it. The cause is in the repeated lines, the last one names something else"
   provider -e "MINIO_KMS_SECRET_KEY=$provider_secret"
   back "the provider's own encryption key" "$open"
 }

@@ -1,15 +1,27 @@
-entry with its name and type, owner and group, mode, with setuid, time, to the nanosecond|rm fifo; touch -r "$as" .
+entry with its name and type|rm fifo; touch -r "$as" .
+entry with its name and type|touch extra; touch -r "$as" .
+entry with its name and type, hard link|ln owner extra; touch -r "$as" .
 contents|printf X | dd of=user conv=notrunc status=none; touch -r "$as/user" user
 owner and group|chown 1:1 time
+owner and group|chown 1:1 ..
 mode, with setuid|chmod u-s setuid
+mode, with setuid|chmod 700 ..
 time, to the nanosecond|touch -d "2024-02-03 04:05:06.123456788" time
+time, to the nanosecond|touch -d 2001-01-01 ..
 target of a symbolic link|ln -sfn elsewhere link; touch -h -r "$as/link" link; touch -r "$as" .
 time of a symbolic link|touch -h link
 hard link|cp -a hard2 copy; mv copy hard2; touch -r "$as" .
 device number|rm device; mknod -m 644 device c 1 5; touch -r "$as/device" device; touch -r "$as" .
 `user.*` attribute|setfattr -n user.note -v other user
+`user.*` attribute|setfattr -x user.second user
+`user.*` attribute|setfattr -n user.leak -v new user
 `trusted.*` attribute|setfattr -x trusted.note trusted
+`trusted.*` attribute|setfattr -n trusted.leak -v new ..
 file capability|setcap -r capability
+file capability|setcap cap_sys_admin+ep setuid
 ACL|setfacl -b acl
+ACL|setfacl -m u:5:r acl
+ACL|setfacl -m u:5:r hard
 default ACL of a directory|setfacl -k folder
-names that the source does not have|touch extra; touch -r "$as" .
+default ACL of a directory|setfacl -d -m u:5:r ..
+every other attribute|setfattr -n security.leak -v new user

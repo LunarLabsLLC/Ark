@@ -11,6 +11,7 @@ CHECKS = [
     "target of a symbolic link",
     "time of a symbolic link",
     "hard link",
+    "links from outside the folder",
     "device number",
     "`user.*` attribute",
     "`trusted.*` attribute",
@@ -35,7 +36,7 @@ def stop(error):
 
 
 def read(root):
-    found, linked = {check: {} for check in CHECKS}, collections.defaultdict(list)
+    found, linked, counted = {check: {} for check in CHECKS}, collections.defaultdict(list), {}
     below = (os.path.join(folder, name) for folder, folders, files in os.walk(root, onerror=stop) for name in folders + files)
     for path in (root, *below):
         info, name = os.lstat(path), os.path.relpath(path, root)
@@ -55,9 +56,13 @@ def read(root):
         for attribute in os.listxattr(path, follow_symlinks=False):
             found[check_of(attribute)][name, attribute] = os.getxattr(path, attribute, follow_symlinks=False)
         linked[info.st_dev, info.st_ino].append(name)
-    for names in linked.values():
+        if not stat.S_ISDIR(info.st_mode):
+            counted[info.st_dev, info.st_ino] = info.st_nlink
+    for inode, names in linked.items():
         if len(names) > 1:
             found["hard link"].update({(name, ""): sorted(names) for name in names})
+        if counted.get(inode, len(names)) != len(names):
+            found["links from outside the folder"].update({(name, ""): counted[inode] - len(names) for name in names})
     return found
 
 

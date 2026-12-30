@@ -35,8 +35,8 @@ block() { printf '\n```console\n'; "$@"; printf '```\n'; }
 place() { docker volume inspect -f '{{.Mountpoint}}' "$1-$id"; }
 compare() { sudo python3 -I "$bed/compare.py" "$(place source)/$1" "$(place restored)/$2/srv/$1"; }
 lost() {
-  [ "$(wc -l < "$1")" = 15 ] || echo "the comparison did not finish"
-  sed -E '/ \| ([1-9][0-9]*) of \1 \|$/d; /^\| every other attribute \| none \|$/d; s/^\| (.*) \| .*$/\1/' "$1"
+  [ "$(wc -l < "$1")" = 16 ] || echo "the comparison did not finish"
+  sed -E '/ \| ([1-9][0-9]*) of \1 \|$/d; /^\| (every other attribute|links from outside the folder) \| none \|$/d; s/^\| (.*) \| .*$/\1/' "$1"
 }
 tried() { s3 "$1" "${server/ark:ark-at-test/$login}/$bucket/$2" "" -o /dev/null -w '%{http_code}' 2>/dev/null; }
 joined() { paste -sd'|' | sed 's/|/, /g; s/^$/none/'; }
@@ -141,15 +141,15 @@ restore() {
 }
 declare -A restored
 block restore
-[ -z "${ARK_RECOVERY_PLANT:-}" ] || on empty "cd /restored/web/srv/web/files && $ARK_RECOVERY_PLANT"
+[ -z "${ARK_RECOVERY_PLANT:-}" ] || on empty "cd /restored/web/srv/web/files && $ARK_RECOVERY_PLANT" >&2 || { echo "the plant failed: $ARK_RECOVERY_PLANT" >&2; exit 1; }
 for name in web db; do
   compare "$name" "$name" > "$work/kept-$name"
   printf '\n`%s`, source and restored, with the top directory and in both directions by [`compare.py`](../compare.py):\n\n| | Equal |\n| --- | --- |\n' "$name"
   cat "$work/kept-$name"
 done
 
-printf '\nNot compared: access and change times, inode flags, and holes. restic fills the holes of a sparse file unless it runs with `--sparse`, so the restored files take %s KiB on the disk and the source %s KiB\n' \
-  "$(sudo du -skc "$(place restored)"/{web,db}/srv | tail -1 | cut -f1)" "$(sudo du -sk "$(place source)" | cut -f1)"
+printf '\nNot compared: access, change and birth times, inode flags such as `nodump`, the mode of a symbolic link, which Linux ignores, and holes. restic fills the holes of a sparse file unless it runs with `--sparse`, so the restored trees take %s KiB on the disk and the source trees %s KiB\n' \
+  "$(sudo du -skc "$(place restored)"/web/srv/web "$(place restored)"/db/srv/db | tail -1 | cut -f1)" "$(sudo du -skc "$(place source)"/{web,db} | tail -1 | cut -f1)"
 heading "Cold restore of two repositories"
 row "state of systemd on the empty machine" running "$(on empty 'systemctl is-system-running')"
 row "kernel of the machine is the one of the host" "$(uname -r)" "$(on empty 'uname -r')"
@@ -158,6 +158,7 @@ case "$storage" in minio) says='account is disabled 124' ;; *) says='does not ex
 row "old credential before the restore: message and exit code" "$says" "$refusal"
 for name in web db; do
   row "$name: exit code of the restore" 0 "${restored[$name]}"
+  row "$name: ID in the inventory is a repository ID" yes "$([[ "$(sed -n "s/^${name}_id=//p" "$work/kit/inventory")" =~ ^[0-9a-f]{64}$ ]] && echo yes || echo no)"
   row "$name: ID of the repository is the one in the inventory" "$(sed -n "s/^${name}_id=//p" "$work/kit/inventory")" "$(on empty ". /root/kit/inventory && restic -q -r \$${name}_address --no-lock --password-file /root/kit/recovery-password cat config" | jq -r .id)"
   row "$name: checks that found a difference to the source" none "$(lost "$work/kept-$name" | joined)"
 done
@@ -194,9 +195,13 @@ cat "$work/missing"
 printf '\n## recovery-runner-finds-difference\n\nOne thing is changed in a copy of the restored `db`, and the same comparison has to name it\n'
 heading "Planted"
 while IFS='|' read -r expected plant <&3; do
-  on empty "rm -rf /restored/planted && cp -a /restored/db /restored/planted && cd /restored/planted/srv/db/files && as=/restored/db/srv/db/files && $plant" >&2
-  compare db planted > "$work/kept"
-  row "\`$(sed 's/|/\\|/g' <<< "$plant")\`" "$expected" "$(lost "$work/kept" | joined)"
+  if on empty "rm -rf /restored/planted && cp -a /restored/db /restored/planted && cd /restored/planted/srv/db/files && as=/restored/db/srv/db/files && $plant" >&2; then
+    compare db planted > "$work/kept"
+    got="$(lost "$work/kept" | joined)"
+  else
+    got="the copy or the change failed"
+  fi
+  row "\`$(sed 's/|/\\|/g' <<< "$plant")\`" "$expected" "$got"
 done 3< "$bed/plants"
 printf '\nDifferences: %s\n' "$differences"
 [ "$differences" = 0 ]

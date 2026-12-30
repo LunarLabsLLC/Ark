@@ -25,3 +25,4 @@ ACL|setfacl -m u:5:r hard
 default ACL of a directory|setfacl -k folder
 default ACL of a directory|setfacl -d -m u:5:r ..
 every other attribute|setfattr -n security.leak -v new user
+links from outside the folder|cp -a time /restored/outside && ln -f /restored/outside time; touch -r "$as" .

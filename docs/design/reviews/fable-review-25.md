@@ -91,3 +91,39 @@ All in the boat sandbox `ark-review-25`: Ubuntu 24.04.4 LTS, Linux 7.0.0-44-gene
 ## Agreement with the pages
 
 [readiness.md:7](/home/luna/Ark/docs/readiness.md:7) says what D7 decided: a container with systemd counts as tested, the kernel is the host's, SELinux and AppArmor are untested, and one run on real virtual machines comes before "production-ready". Each evidence file says the same at its top and proves the shared kernel with a row. The row for the Linux agent marks nothing and says that the drill opens no gate. G1 asks for the commands, the storage with its version and the comparison, and all three are in each file. The table of threat 20 has six lines, and the drill takes each away once, `config` and the key file separately. The inventory is a shell file that the empty machine reads with `.`, which is fine for a file written by hand, and is not the JSON with a schema that the threat model asks of a kit Ark will import. When B1 and B2 are closed and the evidence is new, the row can name this review.
+
+## Re-check of 19f99fa (Astra)
+
+**G1’s cold-restore precondition is not approved yet · 2026-12-30.** The 16 restores passed in my last unchanged run. All six cases from B1 now fail as they should, and B2 is closed. I found another difference that passes on both storages and two ways a failed command can earn a `same` row.
+
+I reviewed [#25](https://github.com/LunarLabsLLC/Ark/issues/25) independently of the drill’s author against [G1](/home/luna/Ark/docs/security/threat-model.md:699) and [threat 20](/home/luna/Ark/docs/security/threat-model.md:1642). All runs and changed copies were in the Boat sandbox `ark-astra-25-19f99fa`, now deleted. Only this review changed in the checkout. The ADR 0002 replay is unchanged.
+
+### B1 · A hard link between the two restores still passes
+
+[drill.sh:146](/home/luna/Ark/tests/recovery/drill.sh:146) compares one repository at a time. [compare.py:57–60](/home/luna/Ark/tests/recovery/compare.py:57) groups names it sees together. It never checks the link count on the file.
+
+On Debian I used `ARK_RECOVERY_PLANT` in the unchanged runner. In `/restored/web/srv/web/files` I saved the directory’s modification time, ran `ln -f /restored/db/srv/db/files/time time` and put the directory time back. Before, `stat` showed two different inodes with one link each. Afterwards both names had the same inode and two links. Writing one file would now change the other repository’s copy.
+
+**MinIO and VersityGW both passed.** Each comparison said `hard link | 2 of 2`, each drill said `Differences: 0` and the runner exited 0. For these self-contained fixtures, check that each non-directory’s `st_nlink` equals the number of names found for it under that root. Keep the existing check of which names belong together. Plant this case across the two restores.
+
+### B3 · A failed command can count as a match
+
+- **Two missing IDs.** In an unchanged Fedora run on MinIO, the `db` ID row had two empty cells and said `same`. Another row failed that run. In a Debian copy on VersityGW I made just the two `db` reads of `cat config` return 1 without output. The whole drill passed. Require a successful read and a valid repository ID on each side before comparing [the inventory](/home/luna/Ark/tests/recovery/drill.sh:108) with [the restored machine’s answer](/home/luna/Ark/tests/recovery/drill.sh:161).
+- **A plant that never ran.** On Arch with VersityGW I made just the call for `setfacl -m u:5:r hard` return 1 before it ran. [drill.sh:197–199](/home/luna/Ark/tests/recovery/drill.sh:197) compared the previous copy again. That plant also changed an ACL, so the row said `ACL | ACL | same` and the drill passed. Require the copy and mutation to succeed before comparing.
+
+[The optional plant](/home/luna/Ark/tests/recovery/drill.sh:144) also needs its exit code checked. Debian lacked `chattr` and the runner still passed. I repeated that check from the sandbox host against the restored volume and verified the flag with `lsattr`. Separately, failing only the `db` key listing on Ubuntu left two filenames in the inventory assignment. That drill **did** fail, on the ID rows.
+
+### What ran
+
+- **Unchanged `tests/recovery/run.sh`.** The first two runs each passed five of eight. Docker reported paused containers during both. The third passed all eight in 77 seconds. The version lines, comparison tables and missing-piece explanations matched the committed files after replacing IDs in the tables. Each MinIO run had 58 `same` rows, each VersityGW run 56.
+- **Unchanged `finds-difference.sh`.** All seven rows matched [the evidence](/home/luna/Ark/tests/recovery/evidence/planted-difference.md). Taking away an ACL, adding a capability, ACL entry or attribute, changing the top directory’s mode or time, and a real `restic restore --exclude-xattr user.second` each gave the expected check alone, one difference and exit 1.
+- **Five further plants on Debian with VersityGW.** The runner rejected a change of owner and group on a dangling symlink, a symlink redirected to a directory, a FIFO replaced by a regular file, an empty attribute added to the top directory and `user.second` renamed to `user.third` with the value kept. It named both the lost and the added attribute.
+- **B2 · Closed.** I repeated [the same command](/home/luna/Ark/tests/recovery/drill.sh:169) five times per distribution and storage. All 40 returned 1 and `no credentials found` in 32–127 ms including `docker exec`. On Debian with VersityGW I dropped packets to the metadata address throughout three more tries to simulate a silent network. With the unreachable route the call took 79 ms. Removing only that route gave the same message after 31.066 seconds and exit 124. Putting it back gave 56 ms and exit 1.
+
+### N1–N7 and the limits of the comparison
+
+**N1, N2, N3 and N7.** Both storages refused the new credential’s write and delete with 403. [The timestamp](/home/luna/Ark/tests/recovery/drill.sh:117) follows the call that disables the old account on MinIO or deletes it on VersityGW. The evidence explains where the retry lines give the cause and why `timeout` gives 124, including the missing MinIO provider key.
+
+**N4.** [The exclusions](/home/luna/Ark/tests/recovery/drill.sh:151) are accurate but incomplete. I changed the access time to 1999 and set `nodump`. The change time moved, the modification time stayed and the comparison passed. **Birth time** also differs on ext4 and is omitted. The mode check skips symlinks. The hard-link limit is above. I measured `sparse` going from 8 to 16,384 blocks and `vault.luks` from 4,096 to 8,192. The reported KiB include two parent directories on restore and one at source. Counting just the two trees on Debian gave 22,712 versus 4,288 KiB.
+
+**N5 and N6.** [Readiness](/home/luna/Ark/docs/readiness.md:17) still says CI has not run on the fixes. I checked [run 52802840318](https://github.com/LunarLabsLLC/Ark/actions/runs/52802840318) on `19f99fa`. Both recovery steps passed. Both restic archives are now [pinned](/home/luna/Ark/tests/recovery/restic.sha256). Changing one digit of the 0.20.0 pin in the sandbox stopped the runner with exit 1 even with the archive cached.

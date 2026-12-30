@@ -1,4 +1,14 @@
 vulnerabilities: []
-misconfigurations: []
+misconfigurations:
+  - id: DS-0002
+    paths:
+      - tests/recovery/machines/Dockerfile
+    expired_at: 2027-12-30
+    statement: throwaway test machines whose first process is systemd, which has to be root
+  - id: DS-0026
+    paths:
+      - tests/recovery/machines/Dockerfile
+    expired_at: 2027-12-30
+    statement: the drill reads the state of systemd itself, nothing else runs these machines
 secrets: []
 licenses: []

@@ -1,0 +1,15 @@
+entry with its name and type, owner and group, mode, with setuid, time, to the nanosecond|rm fifo; touch -r "$as" .
+contents|printf X | dd of=user conv=notrunc status=none; touch -r "$as/user" user
+owner and group|chown 1:1 time
+mode, with setuid|chmod u-s setuid
+time, to the nanosecond|touch -d "2024-02-03 04:05:06.123456788" time
+target of a symbolic link|ln -sfn elsewhere link; touch -h -r "$as/link" link; touch -r "$as" .
+time of a symbolic link|touch -h link
+hard link|cp -a hard2 copy; mv copy hard2; touch -r "$as" .
+device number|rm device; mknod -m 644 device c 1 5; touch -r "$as/device" device; touch -r "$as" .
+`user.*` attribute|setfattr -n user.note -v other user
+`trusted.*` attribute|setfattr -x trusted.note trusted
+file capability|setcap -r capability
+ACL|setfacl -b acl
+default ACL of a directory|setfacl -k folder
+names that the source does not have|touch extra; touch -r "$as" .

@@ -15,9 +15,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/LunarLabsLLC/Ark/backend/internal/apikeys"
+	"github.com/LunarLabsLLC/Ark/backend/internal/authz"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/transport"
+	"github.com/LunarLabsLLC/Ark/backend/internal/identity/sessions"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/problem"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/ratelimit"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/reqctx"
@@ -25,33 +29,69 @@ import (
 
 type Access int
 
-const Everyone Access = 1
+const (
+	Everyone Access = iota + 1
+	AtSignIn
+	DuringSignIn
+	SignedIn
+	InstanceAdministrator
+	Member
+)
 
 type Route struct {
-	Method  string
-	Path    string
-	Access  Access
-	MaxBody int64
-	List    bool
-	Query   []string
-	Quiet   bool
-	Handler transport.Handler
+	Method     string
+	Path       string
+	Access     Access
+	Needs      authz.Permission
+	AnyProject bool
+	Recent     bool
+	Action     string
+	MaxBody    int64
+	List       bool
+	Query      []string
+	Quiet      bool
+	Handler    transport.Handler
 }
 
 func (r Route) Pattern() string { return r.Method + " " + r.Path }
+
+func (r Route) Changes() bool { return r.Method != http.MethodGet }
+
+func (r Route) check() error {
+	inOrganization := strings.Contains(r.Path, "/{org}")
+	switch {
+	case r.Access < Everyone || r.Access > Member:
+		return fmt.Errorf("route %s has no access rule", r.Pattern())
+	case (r.Access == Member) != inOrganization || (r.Access == Member) != (r.Needs != ""):
+		return fmt.Errorf("route %s does not say which right it needs in which organization", r.Pattern())
+	case r.Action != "" && !r.Changes(), r.Action == "" && r.Changes() && r.Access >= SignedIn:
+		return fmt.Errorf("route %s changes something without an audit action, or names one without a change", r.Pattern())
+	case r.Recent && r.Access < SignedIn, r.Access == Everyone && r.Changes():
+		return fmt.Errorf("route %s asks for too little", r.Pattern())
+	}
+	return nil
+}
 
 type Options struct {
 	Log            *slog.Logger
 	Durations      *prometheus.HistogramVec
 	TrustedProxies []netip.Prefix
+	PublicURL      string
+	Pool           *pgxpool.Pool
+	Now            func() time.Time
 }
 
 type Router struct {
 	Options
-	routes  []Route
-	quiet   map[string]bool
-	mux     *http.ServeMux
-	limiter *ratelimit.Limiter
+	routes        []Route
+	quiet         map[string]bool
+	mux           *http.ServeMux
+	limiter       *ratelimit.Limiter
+	refusals      *ratelimit.Limiter
+	actors        *ratelimit.Limiter
+	organizations *ratelimit.Limiter
+	sessions      *sessions.Store
+	keys          *apikeys.Service
 }
 
 const unmatched = "/"
@@ -59,15 +99,23 @@ const unmatched = "/"
 var redirect = reflect.TypeOf(http.RedirectHandler("/", http.StatusFound))
 
 func New(routes []Route, options Options) (*Router, error) {
-	rt := &Router{Options: options, routes: routes, quiet: map[string]bool{}, mux: http.NewServeMux(), limiter: ratelimit.New(perSecond, burst)}
+	rt := &Router{
+		Options: options, routes: routes, quiet: map[string]bool{}, mux: http.NewServeMux(),
+		limiter: ratelimit.New(perSecond, burst), refusals: ratelimit.New(refusalsPerSecond, refusalBurst),
+		actors: ratelimit.New(ofActor, actorBurst), organizations: ratelimit.New(ofOrg, orgBurst),
+		sessions: sessions.NewStore(options.Pool), keys: apikeys.New(options.Pool),
+	}
+	if rt.Now == nil {
+		rt.Now = time.Now
+	}
 	rt.mux.HandleFunc(unmatched, func(w http.ResponseWriter, r *http.Request) { rt.fail(w, r, problem.NoSuchRoute()) })
 	for _, route := range routes {
-		if route.Access != Everyone {
-			return nil, fmt.Errorf("route %s has no access rule", route.Pattern())
+		if err := route.check(); err != nil {
+			return nil, err
 		}
 		rt.quiet[route.Pattern()] = route.Quiet
 		rt.mux.HandleFunc(route.Pattern(), func(w http.ResponseWriter, r *http.Request) {
-			if err := serve(route, w, r); err != nil {
+			if err := rt.guard(route, w, r); err != nil {
 				rt.fail(w, r, err)
 			}
 		})
@@ -76,19 +124,6 @@ func New(routes []Route, options Options) (*Router, error) {
 }
 
 func (rt *Router) Routes() []Route { return slices.Clone(rt.routes) }
-
-func serve(route Route, w http.ResponseWriter, r *http.Request) error {
-	rq := &transport.Request{Request: declaredInput(route, r), W: w}
-	if err := limitBody(rq, route.MaxBody); err != nil {
-		return err
-	}
-	if route.List {
-		if err := readPage(rq); err != nil {
-			return err
-		}
-	}
-	return route.Handler(rq)
-}
 
 func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
@@ -112,9 +147,12 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			panic(http.ErrAbortHandler)
 		}
 	}()
-	if wait, ok := rt.limiter.Allow(ratelimit.ClientKey(info.ClientIP), start); !ok {
-		answer.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-		rt.fail(answer, r, problem.New(http.StatusTooManyRequests, "rate_limited", "Too many requests. Wait and try again."))
+	if wait, ok := rt.limiter.Allow(ratelimit.ClientKey(info.ClientIP), rt.Now()); !ok {
+		rt.fail(answer, r, problem.TooMany(wait))
+		return
+	}
+	if sendsSecret(r) && !rt.overHTTPS(r) {
+		rt.fail(answer, r, httpsRequired())
 		return
 	}
 	if handler, _ := rt.mux.Handler(r); reflect.TypeOf(handler) == redirect {
@@ -159,7 +197,7 @@ func (rt *Router) record(r *http.Request, answer *response, info reqctx.Info, el
 		"bytes", answer.bytes, "duration_ms", elapsed.Milliseconds(), "client_ip", info.ClientIP.String())
 }
 
-func (rt *Router) clientIP(r *http.Request) netip.Addr {
+func peer(r *http.Request) netip.Addr {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return netip.Addr{}
@@ -168,10 +206,14 @@ func (rt *Router) clientIP(r *http.Request) netip.Addr {
 	if err != nil {
 		return netip.Addr{}
 	}
-	ip = ip.Unmap().WithZone("")
+	return ip.Unmap().WithZone("")
+}
+
+func (rt *Router) clientIP(r *http.Request) netip.Addr {
+	ip := peer(r)
 	forwarded := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 	for _, hop := range slices.Backward(forwarded) {
-		if !slices.ContainsFunc(rt.TrustedProxies, func(p netip.Prefix) bool { return p.Contains(ip) }) {
+		if !rt.trusts(ip) {
 			break
 		}
 		next, err := netip.ParseAddr(strings.TrimSpace(hop))

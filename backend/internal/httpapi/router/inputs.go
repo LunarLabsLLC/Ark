@@ -8,7 +8,8 @@ import (
 )
 
 var Headers = []string{
-	"Accept", "Accept-Encoding", "If-Match", "If-Modified-Since", "If-None-Match", "If-Range", "If-Unmodified-Since", "Range",
+	"Accept", "Accept-Encoding", "Authorization", "Content-Type", "Cookie", "If-Match", "If-Modified-Since", "If-None-Match", "If-Range",
+	"If-Unmodified-Since", "Origin", "Range", "X-Csrf-Token",
 }
 
 func (r Route) QueryNames() []string {

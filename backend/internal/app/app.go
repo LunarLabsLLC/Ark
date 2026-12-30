@@ -9,19 +9,33 @@ import (
 	"os"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/LunarLabsLLC/Ark/backend/internal/authz"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi"
+	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/instance"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/router"
+	"github.com/LunarLabsLLC/Ark/backend/internal/identity"
+	"github.com/LunarLabsLLC/Ark/backend/internal/identity/openid"
+	"github.com/LunarLabsLLC/Ark/backend/internal/identity/passkeys"
+	"github.com/LunarLabsLLC/Ark/backend/internal/identity/providers"
+	"github.com/LunarLabsLLC/Ark/backend/internal/identity/twostep"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/config"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database"
+	"github.com/LunarLabsLLC/Ark/backend/internal/platform/egress"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/fault"
+	"github.com/LunarLabsLLC/Ark/backend/internal/platform/sealing"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/telemetry"
+	"github.com/LunarLabsLLC/Ark/backend/internal/tenancy"
 	"github.com/LunarLabsLLC/Ark/backend/internal/webapp"
 )
 
-const drainTimeout = 30 * time.Second
+const (
+	drainTimeout = 30 * time.Second
+	sweepPause   = time.Minute
+)
 
 type App struct {
 	API     *router.Router
@@ -30,6 +44,8 @@ type App struct {
 	log     *slog.Logger
 	version string
 	drain   time.Duration
+	sweep   func(context.Context) error
+	pause   time.Duration
 }
 
 func Run(ctx context.Context, cfg config.Config, log *slog.Logger, version string) error {
@@ -41,7 +57,7 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger, version strin
 		return err
 	}
 	defer pool.Close()
-	a, err := Build(ctx, cfg, pool, log, version)
+	a, err := Build(ctx, cfg, pool, egress.Internet(), log, version)
 	if err != nil {
 		return err
 	}
@@ -59,28 +75,63 @@ func prepareDataDir(path string) error {
 	return fault.Wrap("write to the data directory", errors.Join(probe.Close(), os.Remove(probe.Name())))
 }
 
-func Build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, log *slog.Logger, version string) (*App, error) {
-	applied, err := database.Migrate(ctx, pool)
+func Migrate(ctx context.Context, cfg config.Migration, log *slog.Logger) error {
+	pool, err := database.Connect(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	application, err := database.UserOf(cfg.ApplicationURL)
+	if err != nil {
+		return err
+	}
+	applied, err := database.Migrate(ctx, pool, func(tx pgx.Tx) error {
+		if err := authz.SyncBuiltInRoles(ctx, tx); err != nil {
+			return err
+		}
+		return database.GrantRights(ctx, tx, application)
+	})
+	if err != nil {
+		return err
+	}
+	log.InfoContext(ctx, "the database is ready", "applied", applied)
+	return nil
+}
+
+func Build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network egress.Network, log *slog.Logger, version string) (*App, error) {
+	if err := database.CheckRights(ctx, pool); err != nil {
+		return nil, err
+	}
+	vault, err := sealing.New(cfg.SecretKey)
 	if err != nil {
 		return nil, err
 	}
-	if len(applied) > 0 {
-		log.InfoContext(ctx, "applied migrations", "names", applied)
+	if err := vault.Check(ctx, pool); err != nil {
+		return nil, err
 	}
 	files, err := webapp.Files()
 	if err != nil {
 		return nil, err
 	}
-	reg := telemetry.NewRegistry(pool, version)
-	options := router.Options{Log: log, Durations: telemetry.NewRequestDurations(reg), TrustedProxies: cfg.TrustedProxies}
-	ready := func(ctx context.Context) error {
-		err := pool.Ping(ctx)
-		if err != nil {
-			log.WarnContext(ctx, "not ready", "cause", fault.Describe(err))
-		}
-		return err
+	accounts, err := buildAccounts(cfg, pool, vault, network, log)
+	if err != nil {
+		return nil, err
 	}
-	api, err := router.New(httpapi.Routes(ready, webapp.Handler(files)), options)
+	reg := telemetry.NewRegistry(pool, version)
+	options := router.Options{
+		Log: log, Durations: telemetry.NewRequestDurations(reg), TrustedProxies: cfg.TrustedProxies, PublicURL: cfg.PublicURL.String(), Pool: pool,
+	}
+	api, err := router.New(httpapi.Routes(httpapi.Services{
+		Ready: func(ctx context.Context) error {
+			err := pool.Ping(ctx)
+			if err != nil {
+				log.WarnContext(ctx, "not ready", "cause", fault.Describe(err))
+			}
+			return err
+		},
+		Web: webapp.Handler(files), Pool: pool, Accounts: accounts, Organizations: tenancy.New(pool),
+		System: instance.System{Version: version, PublicURL: options.PublicURL},
+	}), options)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +139,18 @@ func Build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, log *slog
 	if err != nil {
 		return nil, err
 	}
-	return &App{API: api, Metrics: metrics, cfg: cfg, log: log, version: version, drain: drainTimeout}, nil
+	return &App{API: api, Metrics: metrics, cfg: cfg, log: log, version: version, drain: drainTimeout, sweep: accounts.EndExpired, pause: sweepPause}, nil
+}
+
+func buildAccounts(cfg config.Config, pool *pgxpool.Pool, vault *sealing.Vault, network egress.Network, log *slog.Logger) (*identity.Service, error) {
+	keys, err := passkeys.New(pool, cfg.PublicURL, log)
+	if err != nil {
+		return nil, err
+	}
+	internal := func() []string { return append(database.Endpoints(pool), cfg.HTTPAddr, cfg.MetricsAddr) }
+	client := openid.New(egress.NewClient(network, egress.Rules{Private: cfg.PrivateTargets, Internal: internal}))
+	store := providers.New(pool, vault, client, cfg.PublicURL.String(), keys.Host(), log)
+	return identity.New(pool, cfg.SetupSecret, client, store, twostep.New(pool, vault, cfg.PublicURL.Host, keys.Host()), keys, log), nil
 }
 
 func (a *App) Serve(ctx context.Context) error {
@@ -106,7 +168,23 @@ func (a *App) Serve(ctx context.Context) error {
 			return a.serve(ctx, listener, listen.handler)
 		})
 	}
+	group.Go(func() error {
+		a.keepSweeping(ctx)
+		return nil
+	})
 	return group.Wait()
+}
+
+func (a *App) keepSweeping(ctx context.Context) {
+	for ctx.Err() == nil {
+		if err := a.sweep(ctx); err != nil && ctx.Err() == nil {
+			a.log.WarnContext(ctx, "what has expired is still there", "cause", fault.Describe(err))
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(a.pause):
+		}
+	}
 }
 
 func (a *App) serve(ctx context.Context, listener net.Listener, handler http.Handler) error {

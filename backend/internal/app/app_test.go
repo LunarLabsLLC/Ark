@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,6 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/app"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/router"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/transport"
-	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database/databasetest"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/secret"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/telemetry"
@@ -27,7 +27,7 @@ import (
 
 func TestRunServesObservesAndStops(t *testing.T) {
 	t.Parallel()
-	cfg, logs := configure(t, databasetest.URL(t).String()), &syncBuffer{}
+	cfg, logs := configure(t, migrated(t).application.String()), &syncBuffer{}
 	s := serve(t, logs, func(ctx context.Context) error { return app.Run(ctx, cfg, jsonLog(logs), "1.2.3-test") })
 	if info, err := os.Stat(cfg.DataDir); err != nil || info.Mode().Perm() != 0o700 {
 		t.Errorf("data directory: %v %v", info, err)
@@ -62,7 +62,7 @@ func TestRunServesObservesAndStops(t *testing.T) {
 		}
 		logged[strings.TrimSpace(entry.Msg+" "+entry.Route)] = true
 	}
-	for _, want := range []string{"applied migrations", "listening", "request GET /api/v1/openapi.yaml"} {
+	for _, want := range []string{"listening", "request GET /api/v1/openapi.yaml"} {
 		if !logged[want] {
 			t.Errorf("the log has no %q:\n%s", want, logs)
 		}
@@ -123,7 +123,7 @@ func TestTheRunEndsWhenOneListenerCannotStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := configure(t, databasetest.URL(t).String())
+	cfg := configure(t, migrated(t).application.String())
 	cfg.HTTPAddr, cfg.MetricsAddr = free.Addr().String(), taken.Addr().String()
 	free.Close()
 	ended := make(chan error, 1)
@@ -155,13 +155,8 @@ func TestShutdownEndsARequestThatDoesNotFinish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, logs := configure(t, databasetest.URL(t).String()), &syncBuffer{}
-	pool, err := database.Connect(t.Context(), cfg.DatabaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	a, err := app.Build(t.Context(), cfg, pool, jsonLog(logs), "")
+	cfg, logs := configure(t, migrated(t).application.String()), &syncBuffer{}
+	a, err := app.Build(t.Context(), cfg, connect(t, cfg.DatabaseURL.Reveal()), nowhere(), jsonLog(logs), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,13 +201,35 @@ func TestShutdownEndsARequestThatDoesNotFinish(t *testing.T) {
 
 type marks map[string]string
 
+type excerpt struct{ place, text string }
+
 func (m marks) search(t *testing.T, place, text string) {
 	t.Helper()
+	m.searchAll(t, []excerpt{{place, text}})
+}
+
+func (m marks) searchAll(t *testing.T, excerpts []excerpt) {
+	t.Helper()
+	for _, found := range m.find(excerpts) {
+		t.Error(found)
+	}
+}
+
+func (m marks) find(excerpts []excerpt) (found []string) {
+	var all strings.Builder
+	starts := make([]int, len(excerpts))
+	for i, one := range excerpts {
+		starts[i] = all.Len()
+		all.WriteString(strings.ToLower(one.text) + "\n")
+	}
+	text := all.String()
 	for name, value := range m {
-		if strings.Contains(strings.ToLower(text), strings.ToLower(value)) {
-			t.Errorf("%s contains the %s", place, name)
+		if at := strings.Index(text, strings.ToLower(value)); at >= 0 {
+			after, _ := slices.BinarySearch(starts, at+1)
+			found = append(found, excerpts[after-1].place+" contains the "+name)
 		}
 	}
+	return found
 }
 
 func (m marks) searchAnswer(t *testing.T, place string, r answer) {
@@ -227,6 +244,7 @@ func (m marks) searchAnswer(t *testing.T, place string, r answer) {
 func (m marks) searchLog(t *testing.T, logs *syncBuffer) {
 	t.Helper()
 	number := 0
+	var values []excerpt
 	for line := range strings.Lines(logs.String()) {
 		number++
 		var fields map[string]json.RawMessage
@@ -234,23 +252,24 @@ func (m marks) searchLog(t *testing.T, logs *syncBuffer) {
 			t.Errorf("log line %d is not JSON", number)
 		}
 		for name, value := range fields {
-			m.search(t, fmt.Sprintf("log line %d: field %.20s", number, name), string(value))
+			values = append(values, excerpt{fmt.Sprintf("log line %d: field %.20s", number, name), string(value)})
 		}
 	}
+	m.searchAll(t, values)
 }
 
 func TestLogsHoldNoSecrets(t *testing.T) {
 	t.Parallel()
 	const marked = "marked-secret"
-	own := databasetest.URL(t)
+	own := migrated(t).application
 	password, _ := own.User.Password()
-	secrets := marks{"marked text": marked, "database password": password}
+	secrets := marks{"marked text": marked, "database password": password, "setup secret": setupSecret, "sealing key": sealingKey}
 	cfg, logs := configure(t, own.String()), &syncBuffer{}
 	s := serve(t, logs, func(ctx context.Context) error {
 		jsonLog(logs).InfoContext(ctx, "configuration", "config", cfg)
 		return app.Run(ctx, cfg, jsonLog(logs), "1.2.3-test")
 	})
-	headers := []string{"Authorization: Bearer " + marked, "Cookie: session=" + marked, "User-Agent: " + marked, "Referer: https://" + marked, "X-Forwarded-For: fe80::1%" + marked}
+	headers := []string{"Authorization: Bearer " + marked, "Cookie: session=" + marked, "User-Agent: " + marked, "Referer: https://" + marked, "X-Forwarded-For: fe80::1%" + marked, "X-Forwarded-Proto: https"}
 	for listener, base := range map[string]string{"api": s.api, "metrics": s.metrics} {
 		for path, want := range map[string]map[string]int{
 			"/healthz":                       {"api": 200, "metrics": 404},
@@ -350,7 +369,7 @@ func TestTextOfTheDatabaseStaysOutOfLogs(t *testing.T) {
 
 	in := start(t)
 	name := in.pool.Config().ConnConfig.Database
-	if _, err := in.pool.Exec(t.Context(), "ALTER DATABASE "+name+" CONNECTION LIMIT 0"); err != nil {
+	if _, err := in.owner.Exec(t.Context(), "ALTER DATABASE "+name+" CONNECTION LIMIT 0"); err != nil {
 		t.Fatal(err)
 	}
 	in.pool.Reset()

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"io/fs"
+	"path"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
@@ -19,21 +20,21 @@ var embedded embed.FS
 
 const migrationLock = 7230418851
 
-func Migrate(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
+func Migrate(ctx context.Context, pool *pgxpool.Pool, finish func(tx pgx.Tx) error) ([]string, error) {
 	migrations, err := fs.Sub(embedded, "migrations")
 	if err != nil {
 		return nil, err
 	}
-	return migrate(ctx, pool, migrations)
+	return migrate(ctx, pool, migrations, finish)
 }
 
-func migrate(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) ([]string, error) {
+func migrate(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS, finish func(tx pgx.Tx) error) ([]string, error) {
 	names, err := fs.Glob(migrations, "*.sql")
 	if err != nil {
 		return nil, err
 	}
 	var applied []string
-	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	err = InTx(ctx, pool, func(tx pgx.Tx) error {
 		applied = nil
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, migrationLock); err != nil {
 			return fault.Wrap("lock migrations", err)
@@ -79,12 +80,33 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) ([]strin
 			}
 			applied = append(applied, name)
 		}
-		return nil
+		return finish(tx)
 	})
 	return applied, fault.Wrap("migrate the database", err)
 }
 
-func appliedMigrations(ctx context.Context, tx pgx.Tx) (map[string][]byte, error) {
+func pending(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+	names, err := fs.Glob(embedded, "migrations/*.sql")
+	if err != nil {
+		return false, err
+	}
+	done, err := appliedMigrations(ctx, pool)
+	if err != nil {
+		return false, err
+	}
+	for _, name := range names {
+		body, err := fs.ReadFile(embedded, name)
+		if err != nil {
+			return false, err
+		}
+		if sum := sha256.Sum256(body); !bytes.Equal(done[path.Base(name)], sum[:]) {
+			return true, nil
+		}
+	}
+	return len(done) != len(names), nil
+}
+
+func appliedMigrations(ctx context.Context, tx Querier) (map[string][]byte, error) {
 	rows, err := tx.Query(ctx, `SELECT name, checksum FROM schema_migrations`)
 	if err != nil {
 		return nil, fault.Wrap("read applied migrations", err)

@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,26 +20,37 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/LunarLabsLLC/Ark/backend/internal/authz"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/router"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/transport"
+	"github.com/LunarLabsLLC/Ark/backend/internal/identity"
+	"github.com/LunarLabsLLC/Ark/backend/internal/platform/secret"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/telemetry"
+	"github.com/LunarLabsLLC/Ark/backend/internal/platform/token"
 	"github.com/LunarLabsLLC/Ark/backend/internal/webapp"
 	"github.com/LunarLabsLLC/Ark/packages/contracts"
 )
 
 func routerWith(routes ...router.Route) (*router.Router, error) {
-	return router.New(routes, router.Options{Log: slog.New(slog.DiscardHandler), Durations: telemetry.NewRequestDurations(prometheus.NewRegistry())})
+	return router.New(routes, router.Options{
+		Log: slog.New(slog.DiscardHandler), Durations: telemetry.NewRequestDurations(prometheus.NewRegistry()),
+		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
+	})
+}
+
+func withoutServices(web transport.Handler) httpapi.Services {
+	return httpapi.Services{Ready: func(context.Context) error { return nil }, Web: web, Accounts: &identity.Service{}}
 }
 
 func TestA1(t *testing.T) {
 	t.Run("authz-route-without-rule", func(t *testing.T) {
-		existing := append(httpapi.Routes(nil, nil), httpapi.MetricsRoutes(prometheus.NewRegistry())...)
+		existing := append(httpapi.Routes(withoutServices(nil)), httpapi.MetricsRoutes(prometheus.NewRegistry())...)
 		if _, err := routerWith(existing...); err != nil {
 			t.Fatalf("the real routes do not start: %v", err)
 		}
 		for i, route := range existing {
-			for _, rule := range []router.Access{0, -1, 99} {
+			for _, rule := range []router.Access{0, -1, 7, 99} {
 				routes := slices.Clone(existing)
 				routes[i].Access = rule
 				rt, err := routerWith(routes...)
@@ -85,6 +97,41 @@ func strict(t *testing.T, name string, header http.Header) {
 }
 
 func TestA9(t *testing.T) {
+	t.Run("web-foreign-origin", func(t *testing.T) {
+		t.Parallel()
+		s := populate(t)
+		for _, route := range s.app.API.Routes() {
+			if !route.Changes() {
+				continue
+			}
+			ready := s.visitor(route, authz.RoleOwner).ready(route)
+			attempts := map[string][]string{"foreign_origin": {
+				"Origin: https://evil.example", "Origin: null", "Origin: ", "Origin: http://ark.test", "Origin: https://ark.test:8443", "Origin: https://ark.test.evil.example",
+			}}
+			if route.Access >= router.DuringSignIn {
+				attempts["csrf_token_invalid"] = []string{"X-Csrf-Token: ", "X-Csrf-Token: " + transport.CSRFToken(secret.New("another session"))}
+			}
+			s.unchanged(route.Pattern(), func() {
+				for code, headers := range attempts {
+					for _, header := range headers {
+						r := ready.perform(header)
+						refused(t, route.Pattern()+" with "+header, r, http.StatusForbidden, code)
+						if len(r.Cookies()) > 0 || r.Header.Get("Access-Control-Allow-Origin") != "" {
+							t.Errorf("%s with %s sets a cookie or allows another origin", route.Pattern(), header)
+						}
+					}
+				}
+			})
+			if r := ready.perform(); r.StatusCode >= http.StatusBadRequest {
+				t.Errorf("%s with the right origin = %d %s", route.Pattern(), r.StatusCode, r.body)
+			}
+			if route.Access == router.AtSignIn {
+				s.entersWithCookies(route)
+			}
+			s.run(`DELETE FROM identity_providers`)
+		}
+	})
+
 	t.Run("web-headers-every-route", func(t *testing.T) {
 		t.Parallel()
 		in := start(t)
@@ -94,12 +141,13 @@ func TestA9(t *testing.T) {
 			statuses[r.StatusCode] = true
 			strict(t, name+" ("+r.Status+")", r.Header)
 		}
-		for _, call := range in.everyRoute() {
-			for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodOptions, "OTHER"} {
-				check(call.name+" as "+method, send(t, method, call.url, nil))
+		for i, call := range in.everyRoute() {
+			from := fmt.Sprintf("X-Forwarded-For: 198.51.100.%d", i)
+			for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions, "OTHER"} {
+				check(call.name+" as "+method, send(t, method, call.url, nil, from))
 			}
-			check(call.name+" with a body", send(t, call.method, call.url, strings.NewReader("x")))
-			check(call.name+" with an impossible range", send(t, call.method, call.url, nil, "Range: bytes=999999999-"))
+			check(call.name+" with a body", send(t, call.method, call.url, strings.NewReader("x"), from))
+			check(call.name+" with an impossible range", send(t, call.method, call.url, nil, from, "Range: bytes=999999999-"))
 		}
 		for _, base := range []string{in.api, in.metrics} {
 			for _, path := range []string{"/nothing/here", "/api/v1/nothing", "/index.html", "//healthz", "/%2e%2e/healthz", "/api/v1/../v1/openapi.yaml"} {
@@ -157,6 +205,49 @@ func TestA9(t *testing.T) {
 	})
 }
 
+func (s *scene) entersWithCookies(route router.Route) {
+	s.t.Helper()
+	for state, c := range map[string]struct {
+		session, attempt, live bool
+	}{
+		"a session": {true, false, true}, "a sign-in that has begun": {false, true, true}, "both": {true, true, true},
+		"dead cookies": {true, true, false}, "no cookie": {false, false, false},
+	} {
+		execute(s.t, s.owner, `ALTER TABLE instance DISABLE TRIGGER USER`, `UPDATE instance SET setup_closed_at = NULL`, `ALTER TABLE instance ENABLE TRIGGER USER`)
+		ready := s.visitor(route, "").ready(route)
+		if c.attempt {
+			ready.challenge(aloneWithPasskey)
+		}
+		if c.session {
+			ready.session = s.person(s.home, "viewer").session
+		}
+		wrong := []string{"X-Csrf-Token: ", "X-Csrf-Token: " + transport.CSRFToken(secret.New("another"))}
+		if c.session && c.attempt {
+			wrong = append(wrong, "X-Csrf-Token: "+transport.CSRFToken(secret.New(ready.attempt)))
+		}
+		if c.live {
+			s.unchanged(route.Pattern()+" with "+state, func() {
+				for _, header := range wrong {
+					r := ready.perform(header)
+					refused(s.t, route.Pattern()+" with "+state+" and "+header, r, http.StatusForbidden, "csrf_token_invalid")
+					if len(r.Cookies()) > 0 {
+						s.t.Errorf("%s with %s and %s sets a cookie", route.Pattern(), state, header)
+					}
+				}
+			})
+			if r := ready.perform(); r.StatusCode >= http.StatusBadRequest {
+				s.t.Errorf("%s with %s and its token = %d %s", route.Pattern(), state, r.StatusCode, r.body)
+			}
+			continue
+		}
+		s.run(`DELETE FROM sessions WHERE token_hash = $1`, token.Hash(ready.session))
+		s.run(`DELETE FROM sign_in_attempts WHERE token_hash = $1`, token.Hash(ready.attempt))
+		if r := ready.perform("X-Csrf-Token: "); r.StatusCode >= http.StatusBadRequest {
+			s.t.Errorf("%s with %s and without a token = %d %s", route.Pattern(), state, r.StatusCode, r.body)
+		}
+	}
+}
+
 func raw(t *testing.T, base, request string) []answer {
 	t.Helper()
 	conn, err := new(net.Dialer).DialContext(t.Context(), "tcp", strings.TrimPrefix(base, "http://"))
@@ -212,16 +303,18 @@ func tooFast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ready := func(context.Context) error { return nil }
-	for _, routes := range [][]router.Route{httpapi.Routes(ready, webapp.Handler(files)), httpapi.MetricsRoutes(prometheus.NewRegistry())} {
+	for _, routes := range [][]router.Route{httpapi.Routes(withoutServices(webapp.Handler(files))), httpapi.MetricsRoutes(prometheus.NewRegistry())} {
 		for _, route := range routes {
 			rt, err := routerWith(routes...)
 			if err != nil {
 				t.Fatal(err)
 			}
-			name, path := route.Pattern(), validPathValues.Replace(route.Path)
+			name, path, want := route.Pattern(), anyPath(route), http.StatusOK
+			if route.Access != router.Everyone {
+				want = http.StatusForbidden
+			}
 			for i := range burst {
-				if r := visit(t, rt, route.Method, path, greedy); r.StatusCode != http.StatusOK {
+				if r := visit(t, rt, route.Method, path, greedy); r.StatusCode != want {
 					t.Fatalf("%s: request %d = %d", name, i+1, r.StatusCode)
 				}
 			}
@@ -230,11 +323,11 @@ func tooFast(t *testing.T) {
 			if wait := r.Header.Get("Retry-After"); wait != "1" {
 				t.Errorf("%s: Retry-After = %q", name, wait)
 			}
-			if r := visit(t, rt, route.Method, path, other); r.StatusCode != http.StatusOK {
+			if r := visit(t, rt, route.Method, path, other); r.StatusCode != want {
 				t.Errorf("%s: another address got %d", name, r.StatusCode)
 			}
 			time.Sleep(time.Second)
-			if r := visit(t, rt, route.Method, path, greedy); r.StatusCode != http.StatusOK {
+			if r := visit(t, rt, route.Method, path, greedy); r.StatusCode != want {
 				t.Errorf("%s: a second later = %d", name, r.StatusCode)
 			}
 		}
@@ -245,16 +338,31 @@ func TestA10Limits(t *testing.T) {
 	t.Run("limits-every-list-and-body", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, tooFast)
-		in := start(t)
+		s := populate(t)
+		in := s.instance
+		for _, route := range slices.Concat(in.app.API.Routes(), in.app.Metrics.Routes()) {
+			handler, v := in.app.API, s.visitor(route, authz.RoleOwner)
+			if route.Path == "/metrics" {
+				handler = in.app.Metrics
+			}
+			v.body(route)
+			large := strings.Repeat("x", int(route.MaxBody)+1)
+			for kind, body := range map[string]io.Reader{"known": strings.NewReader(large), "unknown": unsized{strings.NewReader(large)}} {
+				refused(t, route.Pattern()+" with a too large body of "+kind+" size", v.send(handler, route.Method, v.path(route), body), http.StatusRequestEntityTooLarge, "body_too_large")
+			}
+			for _, limit := range []string{"0", "201", "all"} {
+				if route.List {
+					refused(t, route.Pattern()+" with the limit "+limit, v.call(route.Method, v.path(route)+"?limit="+limit, nil), http.StatusUnprocessableEntity, "validation_failed")
+				}
+			}
+		}
 		for _, call := range in.everyRoute() {
-			refused(t, call.name+" with a body", send(t, call.method, call.url, strings.NewReader("x")), http.StatusRequestEntityTooLarge, "body_too_large")
-			refused(t, call.name+" with a body of unknown size", send(t, call.method, call.url, unsized{strings.NewReader("x")}), http.StatusRequestEntityTooLarge, "body_too_large")
 			if r := send(t, call.method, call.url, nil, "X-Filler: "+strings.Repeat("x", 80<<10)); r.StatusCode != http.StatusRequestHeaderFieldsTooLarge {
 				t.Errorf("%s with 80 KiB of headers = %d", call.name, r.StatusCode)
 			}
 		}
 		probes, err := routerWith(
-			router.Route{Method: "POST", Path: "/body", Access: router.Everyone, MaxBody: 10, Handler: func(rq *transport.Request) error {
+			router.Route{Method: "POST", Path: "/body", Access: router.AtSignIn, MaxBody: 10, Handler: func(rq *transport.Request) error {
 				body, err := io.ReadAll(rq.Body)
 				if err != nil {
 					return fmt.Errorf("read body: %w", err)
@@ -272,7 +380,7 @@ func TestA10Limits(t *testing.T) {
 		defer probe.Close()
 		for _, size := range []int{0, 10, 11, 1 << 20} {
 			for kind, body := range map[string]io.Reader{"known": strings.NewReader(strings.Repeat("x", size)), "unknown": unsized{strings.NewReader(strings.Repeat("x", size))}} {
-				name, r := fmt.Sprintf("%d bytes of %s size", size, kind), send(t, http.MethodPost, probe.URL+"/body", body)
+				name, r := fmt.Sprintf("%d bytes of %s size", size, kind), send(t, http.MethodPost, probe.URL+"/body", body, "X-Forwarded-Proto: https")
 				if size > 10 {
 					refused(t, name, r, http.StatusRequestEntityTooLarge, "body_too_large")
 				} else if r.StatusCode != http.StatusOK || strings.TrimSpace(r.body) != strconv.Itoa(size) {

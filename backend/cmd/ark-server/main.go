@@ -23,6 +23,7 @@ var version = "dev"
 
 var commands = map[string]func(context.Context) error{
 	"serve":       serve,
+	"migrate":     migrate,
 	"healthcheck": healthcheck,
 	"version": func(context.Context) error {
 		fmt.Println(version)
@@ -51,24 +52,34 @@ func run(args []string) error {
 	return command(ctx)
 }
 
-func load() (config.Config, error) {
-	cfg, err := config.Load(os.LookupEnv)
+func load[T any](read func(func(string) (string, bool)) (T, error)) (T, error) {
+	cfg, err := read(os.LookupEnv)
 	if err != nil {
 		return cfg, fmt.Errorf("configuration is not valid:\n%w", err)
 	}
 	return cfg, nil
 }
 
+func logger() *slog.Logger { return slog.New(slog.NewJSONHandler(os.Stdout, nil)) }
+
 func serve(ctx context.Context) error {
-	cfg, err := load()
+	cfg, err := load(config.Load)
 	if err != nil {
 		return err
 	}
-	return app.Run(ctx, cfg, slog.New(slog.NewJSONHandler(os.Stdout, nil)), version)
+	return app.Run(ctx, cfg, logger(), version)
+}
+
+func migrate(ctx context.Context) error {
+	cfg, err := load(config.LoadMigration)
+	if err != nil {
+		return err
+	}
+	return app.Migrate(ctx, cfg, logger())
 }
 
 func healthcheck(ctx context.Context) error {
-	cfg, err := load()
+	cfg, err := load(config.Load)
 	if err != nil {
 		return err
 	}

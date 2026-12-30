@@ -2,7 +2,7 @@
 
 Ark plans backups of machines, virtual machines, clusters and databases, runs them, proves that they can be restored, and restores them. This page explains the parts, how they talk, and in which order they are built. The reasons are in the [decision records](../adr/0001-stack.md), the tables of Phase 1 in the [data model](data-model.md), a [sketch of later tables](data-model-later.md) beside it, the attacks in the [threat model](../security/threat-model.md).
 
-**Only the skeleton of `ark-server` (#7) is implemented.** The [readiness page](../readiness.md) says what works. Values marked *(proposed)* are settled in the phase that builds them.
+**Of `ark-server`, only the skeleton (#7) and the accounts, organizations and permissions (#8) are implemented.** The [readiness page](../readiness.md) says what works. Values marked *(proposed)* are settled in the phase that builds them.
 
 **This page shows the whole product, so most of it is a plan.** What the code of Phase 1 must keep is the [Phase 1 baseline](../security/threat-model.md#phase-1-baseline). Agents, jobs, the gateway, repositories, restores, deletion, locks and every change in Proxmox do not exist in Phase 1. Each stays off until its [gate](../security/threat-model.md#later-phase-gates) is open, and where this page and a gate differ, the gate is right.
 
@@ -397,7 +397,7 @@ Each has its own time, method and job, and names the exact recovery points. **Th
 | PostgreSQL | On the same machine | External, with its own replication |
 | Worker | Built in. Under Compose a container of its own | Separate, in zones |
 | Storage | Disk through the gateway, or S3 | S3. A disk gateway stays on its one server |
-| Limits | In the process | Valkey |
+| Limits | In the process. The wrong guesses of a day at a sign-in are in PostgreSQL | Valkey |
 | Installation | System package. Compose for all of Ark when the profile of the worker has passed | Helm or Compose for the control plane. A worker in Kubernetes or Compose only when the profile for exactly this platform has passed, otherwise as a system package |
 
 - Several servers share work through PostgreSQL. Each planning round takes a lock in the database, so nothing is planned twice.

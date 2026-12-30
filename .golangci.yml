@@ -27,7 +27,7 @@ linters:
       - path: backend/internal/authz/permission\.go
         linters: [gosec]
         text: G101
-      - path: backend/internal/httpapi/accounts\.go
+      - path: backend/internal/httpapi/transport/cookies\.go
         linters: [gosec]
         text: G124
       - path: backend/internal/platform/config/config\.go

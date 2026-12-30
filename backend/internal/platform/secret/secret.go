@@ -29,3 +29,8 @@ func (Secret) Format(state fmt.State, _ rune) {
 func (Secret) MarshalText() ([]byte, error) {
 	return []byte(redacted), nil
 }
+
+func (s *Secret) UnmarshalText(text []byte) error {
+	*s = New(string(text))
+	return nil
+}

@@ -3,14 +3,22 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"slices"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/account"
+	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/instance"
+	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/organization"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/router"
+	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/signin"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/transport"
+	"github.com/LunarLabsLLC/Ark/backend/internal/identity"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/problem"
+	"github.com/LunarLabsLLC/Ark/backend/internal/tenancy"
 	"github.com/LunarLabsLLC/Ark/packages/contracts"
 )
 
@@ -20,7 +28,21 @@ type health struct {
 	Status string `json:"status"`
 }
 
-func Routes(ready func(context.Context) error, web transport.Handler) []router.Route {
+type Services struct {
+	Ready         func(context.Context) error
+	Web           transport.Handler
+	Pool          *pgxpool.Pool
+	Accounts      *identity.Service
+	Organizations *tenancy.Service
+	System        instance.System
+}
+
+func Routes(s Services) []router.Route {
+	return slices.Concat(public(s.Ready, s.Web), signin.Routes(s.Accounts), account.Routes(s.Accounts, s.Organizations),
+		organization.Routes(s.Pool, s.Organizations, s.System.PublicURL), instance.Routes(s.Pool, s.Organizations, s.Accounts.Providers, s.System))
+}
+
+func public(ready func(context.Context) error, web transport.Handler) []router.Route {
 	return []router.Route{
 		{Method: http.MethodGet, Path: "/healthz", Access: router.Everyone, Quiet: true, Handler: healthy},
 		{Method: http.MethodGet, Path: "/readyz", Access: router.Everyone, Quiet: true, Handler: func(rq *transport.Request) error {

@@ -1,0 +1,102 @@
+package organization
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/LunarLabsLLC/Ark/backend/internal/access"
+	"github.com/LunarLabsLLC/Ark/backend/internal/apikeys"
+	"github.com/LunarLabsLLC/Ark/backend/internal/audit"
+	"github.com/LunarLabsLLC/Ark/backend/internal/authz"
+	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/router"
+	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/transport"
+	"github.com/LunarLabsLLC/Ark/backend/internal/platform/paging"
+	"github.com/LunarLabsLLC/Ark/backend/internal/tenancy"
+)
+
+const (
+	root    = "/api/v1/orgs/{org}"
+	maxBody = 16 << 10
+)
+
+type handlers struct {
+	pool          *pgxpool.Pool
+	organizations *tenancy.Service
+	access        *access.Service
+	keys          *apikeys.Service
+	publicURL     string
+}
+
+func Routes(pool *pgxpool.Pool, organizations *tenancy.Service, publicURL string) []router.Route {
+	h := handlers{pool: pool, organizations: organizations, access: access.New(pool), keys: apikeys.New(pool), publicURL: publicURL}
+	routes := []router.Route{
+		show("", authz.OrgRead, transport.Show(h.show)),
+		change(http.MethodPatch, "", authz.OrgUpdate, "organization.update", transport.Change(http.StatusOK, h.rename)),
+		sensitive(http.MethodDelete, "/membership", authz.OrgRead, "member.leave", transport.Do(h.leave)),
+		filtered(list("/audit-events", authz.AuditRead, transport.Show(h.events))),
+	}
+	return append(append(append(routes, h.people()...), h.projects()...), h.machines()...)
+}
+
+func show(path string, needs authz.Permission, handler transport.Handler) router.Route {
+	return router.Route{Method: http.MethodGet, Path: root + path, Access: router.Member, Needs: needs, Handler: handler}
+}
+
+func list(path string, needs authz.Permission, handler transport.Handler) router.Route {
+	route := show(path, needs, handler)
+	route.List = true
+	return route
+}
+
+func filtered(route router.Route) router.Route {
+	route.Query = audit.FilterNames
+	return route
+}
+
+func change(method, path string, needs authz.Permission, action string, handler transport.Handler) router.Route {
+	route := router.Route{Method: method, Path: root + path, Access: router.Member, Needs: needs, Action: action, Handler: handler}
+	if method != http.MethodDelete {
+		route.MaxBody = maxBody
+	}
+	return route
+}
+
+func sensitive(method, path string, needs authz.Permission, action string, handler transport.Handler) router.Route {
+	route := change(method, path, needs, action, handler)
+	route.Recent = true
+	return route
+}
+
+func page[T any](read func(context.Context, authz.Grant, paging.Page) (paging.List[T], error)) transport.Handler {
+	return transport.Show(func(rq *transport.Request) (paging.List[T], error) { return read(rq.Context(), rq.Grant, rq.Page) })
+}
+
+func remove(path string, change func(context.Context, authz.Grant, string) error) transport.Handler {
+	return transport.Do(func(rq *transport.Request) error { return change(rq.Context(), rq.Grant, rq.PathValue(path)) })
+}
+
+func (h handlers) show(rq *transport.Request) (tenancy.Organization, error) {
+	return h.organizations.Organization(rq.Context(), rq.Grant)
+}
+
+type named struct {
+	Name string `json:"name"`
+}
+
+func (h handlers) rename(rq *transport.Request, body named) (tenancy.Organization, error) {
+	return h.organizations.Rename(rq.Context(), rq.Grant, body.Name)
+}
+
+func (h handlers) leave(rq *transport.Request) error {
+	return h.organizations.Leave(rq.Context(), rq.Grant)
+}
+
+func (h handlers) events(rq *transport.Request) (paging.List[audit.Event], error) {
+	filter, err := audit.ReadFilter(rq.URL.Query().Get)
+	if err != nil {
+		return paging.List[audit.Event]{}, err
+	}
+	return audit.List(rq.Context(), h.pool, rq.Grant.OrgID, filter, rq.Page)
+}

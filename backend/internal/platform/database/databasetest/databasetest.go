@@ -19,24 +19,43 @@ import (
 
 func URL(t testing.TB) *url.URL {
 	t.Helper()
-	server := os.Getenv("ARK_TEST_DATABASE_URL")
-	if server == "" {
+	owner, _ := URLs(t)
+	return owner
+}
+
+func server(t testing.TB) string {
+	t.Helper()
+	address := os.Getenv("ARK_TEST_DATABASE_URL")
+	if address == "" {
 		if testing.Short() {
 			t.Skip("integration test")
 		}
 		t.Fatal("ARK_TEST_DATABASE_URL is not set; run with -short to skip integration tests")
 	}
-	own, err := url.Parse(server)
+	return address
+}
+
+func URLs(t testing.TB) (owner, application *url.URL) {
+	t.Helper()
+	at, err := url.Parse(server(t))
 	if err != nil {
 		t.Fatal(err)
 	}
+	owner, application = new(*at), new(*at)
+	owner.User, application.User = role(t), role(t)
+	name := owner.User.Username()
+	Administer(t, "CREATE DATABASE "+name+" OWNER "+name)
+	t.Cleanup(func() { Administer(t, "DROP DATABASE "+name+" WITH (FORCE)") })
+	owner.Path, application.Path = "/"+name, "/"+name
+	return owner, application
+}
+
+func role(t testing.TB) *url.Userinfo {
+	t.Helper()
 	name, password := "ark_test_"+strings.ToLower(rand.Text()), rand.Text()
-	administer(t, server, "CREATE ROLE "+name+" LOGIN PASSWORD '"+password+"'")
-	t.Cleanup(func() { administer(t, server, "DROP ROLE "+name) })
-	administer(t, server, "CREATE DATABASE "+name+" OWNER "+name)
-	t.Cleanup(func() { administer(t, server, "DROP DATABASE "+name+" WITH (FORCE)") })
-	own.User, own.Path = url.UserPassword(name, password), "/"+name
-	return own
+	Administer(t, "CREATE ROLE "+name+" LOGIN PASSWORD '"+password+"'")
+	t.Cleanup(func() { Administer(t, "DROP ROLE "+name) })
+	return url.UserPassword(name, password)
 }
 
 func New(t testing.TB) *pgxpool.Pool {
@@ -73,10 +92,10 @@ func Refusing(t testing.TB, message string) string {
 	return "postgres://ark:ark@" + listener.Addr().String() + "/ark?sslmode=disable"
 }
 
-func administer(t testing.TB, server, statement string) {
+func Administer(t testing.TB, statement string) {
 	t.Helper()
 	ctx := context.WithoutCancel(t.Context())
-	conn, err := pgx.Connect(ctx, server)
+	conn, err := pgx.Connect(ctx, server(t))
 	if err != nil {
 		t.Fatal(err)
 	}

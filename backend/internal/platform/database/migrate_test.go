@@ -6,12 +6,15 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database/databasetest"
 )
+
+func nothing(pgx.Tx) error { return nil }
 
 func TestMigrateAppliesOnceUnderConcurrency(t *testing.T) {
 	t.Parallel()
@@ -20,7 +23,7 @@ func TestMigrateAppliesOnceUnderConcurrency(t *testing.T) {
 	var group errgroup.Group
 	for i := range runs {
 		group.Go(func() (err error) {
-			runs[i], err = database.Migrate(t.Context(), pool)
+			runs[i], err = database.Migrate(t.Context(), pool, nothing)
 			return err
 		})
 	}
@@ -53,10 +56,10 @@ func TestMigrateRefusesUnsafeHistory(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			pool := databasetest.New(t)
-			if _, err := database.MigrateFrom(t.Context(), pool, first); err != nil {
+			if _, err := database.MigrateFrom(t.Context(), pool, first, nothing); err != nil {
 				t.Fatal(err)
 			}
-			_, err := database.MigrateFrom(t.Context(), pool, tc.next)
+			_, err := database.MigrateFrom(t.Context(), pool, tc.next, nothing)
 			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 				t.Errorf("error = %v, want %q", err, tc.want)
 			}
@@ -72,11 +75,11 @@ func TestMigrateRefusesAnEarlierMigrationAfterALaterOne(t *testing.T) {
 	t.Parallel()
 	pool := databasetest.New(t)
 	files := fstest.MapFS{"0002_b.sql": {Data: []byte("CREATE TABLE b (id int)")}}
-	if _, err := database.MigrateFrom(t.Context(), pool, files); err != nil {
+	if _, err := database.MigrateFrom(t.Context(), pool, files, nothing); err != nil {
 		t.Fatal(err)
 	}
 	files["0001_a.sql"] = &fstest.MapFile{Data: []byte("CREATE TABLE a (id int)")}
-	if applied, err := database.MigrateFrom(t.Context(), pool, files); err == nil || !strings.Contains(err.Error(), "0001_a.sql") {
+	if applied, err := database.MigrateFrom(t.Context(), pool, files, nothing); err == nil || !strings.Contains(err.Error(), "0001_a.sql") {
 		t.Errorf("applied %v with the error %v", applied, err)
 	}
 	var made bool
@@ -88,7 +91,7 @@ func TestMigrateRefusesAnEarlierMigrationAfterALaterOne(t *testing.T) {
 func TestKeepHistoryRefusesTheChange(t *testing.T) {
 	t.Parallel()
 	pool := databasetest.New(t)
-	if _, err := database.Migrate(t.Context(), pool); err != nil {
+	if _, err := database.Migrate(t.Context(), pool, nothing); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(t.Context(), `

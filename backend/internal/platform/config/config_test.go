@@ -3,13 +3,17 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 )
 
-const databaseURL = "postgres://ark:hunter2@db/ark"
+const (
+	databaseURL = "postgres://ark:hunter2@db/ark"
+	longSecret  = "hunter2-hunter2-hunter2-hunter2-hunter2"
+)
 
 func write(t *testing.T, content string, mode os.FileMode) string {
 	t.Helper()
@@ -22,7 +26,10 @@ func write(t *testing.T, content string, mode os.FileMode) string {
 
 func env(t *testing.T, overrides map[string]string) func(string) (string, bool) {
 	t.Helper()
-	values := map[string]string{"ARK_DATABASE_URL_FILE": write(t, databaseURL+"\n", 0o600), "ARK_DATA_DIR": "/data"}
+	values := map[string]string{
+		"ARK_DATABASE_URL_FILE": write(t, databaseURL+"\n", 0o600), "ARK_DATA_DIR": "/data",
+		"ARK_PUBLIC_URL": "https://ark.example.com", "ARK_SECRET_KEY_FILE": write(t, longSecret+"\n", 0o600),
+	}
 	for name, value := range overrides {
 		values[name] = value
 	}
@@ -32,16 +39,57 @@ func env(t *testing.T, overrides map[string]string) func(string) (string, bool) 
 	}
 }
 
-func TestLoadNeedsOnlyPostgresAndADataDir(t *testing.T) {
+func TestLoadNeedsOnlyWhatArkCannotGuess(t *testing.T) {
 	c, err := Load(env(t, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.DatabaseURL.Reveal() != databaseURL || c.DataDir != "/data" {
+	if c.DatabaseURL.Reveal() != databaseURL || c.DataDir != "/data" || c.SecretKey.Reveal() != longSecret || c.PublicURL.String() != "https://ark.example.com" {
 		t.Errorf("config = %+v", c)
 	}
 	if c.HTTPAddr != "127.0.0.1:8080" || c.MetricsAddr != "127.0.0.1:9090" {
 		t.Errorf("without a setting the server listens on %s and %s, want loopback", c.HTTPAddr, c.MetricsAddr)
+	}
+	if c.SetupSecret.Reveal() != "" || len(c.PrivateTargets) != 0 {
+		t.Errorf("without a setting there is a setup secret or a private target: %v", c.PrivateTargets)
+	}
+}
+
+func TestPublicURL(t *testing.T) {
+	for address, want := range map[string]string{
+		"https://Ark.Example.com/": "https://ark.example.com", "https://ark.example.com:443": "https://ark.example.com",
+		"https://ark.example.com:8443": "https://ark.example.com:8443",
+		"":                             "", "http://ark.example.com": "", "ark.example.com": "", "https://": "", "https://a:hunter2@ark.example.com": "",
+		"https://ark.example.com/ark": "", "https://ark.example.com?a=hunter2": "", "https://ark.example.com#a": "",
+	} {
+		c, err := Load(env(t, map[string]string{"ARK_PUBLIC_URL": address}))
+		if want == "" {
+			if err == nil || !strings.Contains(err.Error(), "ARK_PUBLIC_URL is required and must be an https address") || strings.Contains(err.Error(), "hunter2") {
+				t.Errorf("%q: error = %v", address, err)
+			}
+			continue
+		}
+		if err != nil || c.PublicURL.String() != want {
+			t.Errorf("%q is read as %v, %v, want %s", address, c.PublicURL, err, want)
+		}
+	}
+}
+
+func TestPrivateTargets(t *testing.T) {
+	c, err := Load(env(t, map[string]string{"ARK_PRIVATE_TARGETS": "Storage.internal:9000, [fd12::1]:443,"}))
+	if err != nil || !slices.Equal(c.PrivateTargets, []string{"storage.internal:9000", "[fd12::1]:443"}) {
+		t.Errorf("targets = %v, %v", c.PrivateTargets, err)
+	}
+}
+
+func TestMigrationKeepsItsOwnDatabaseUser(t *testing.T) {
+	const owner = "postgres://owner:hunter2@db/ark"
+	m, err := LoadMigration(env(t, map[string]string{migrationURL: write(t, owner, 0o600)}))
+	if err != nil || m.DatabaseURL.Reveal() != owner || m.ApplicationURL.Reveal() != databaseURL {
+		t.Errorf("migration = %+v, %v", m, err)
+	}
+	if _, err := LoadMigration(env(t, nil)); err == nil || !strings.Contains(err.Error(), migrationURL+" is required") {
+		t.Errorf("without %s: %v", migrationURL, err)
 	}
 }
 
@@ -78,10 +126,17 @@ func TestLoadReportsEveryProblemWithoutValues(t *testing.T) {
 		env  map[string]string
 		want []string
 	}{
-		"nothing set": {map[string]string{"ARK_DATABASE_URL_FILE": "", "ARK_DATA_DIR": ""}, []string{"ARK_DATABASE_URL_FILE is required", "ARK_DATA_DIR is required"}},
+		"nothing set": {
+			map[string]string{"ARK_DATABASE_URL_FILE": "", "ARK_DATA_DIR": "", "ARK_PUBLIC_URL": "", "ARK_SECRET_KEY_FILE": ""},
+			[]string{"ARK_DATABASE_URL_FILE is required", "ARK_DATA_DIR is required", "ARK_PUBLIC_URL is required", "ARK_SECRET_KEY_FILE is required"},
+		},
 		"wrong values": {
-			map[string]string{"ARK_DATA_DIR": "hunter2", "ARK_HTTP_ADDR": "hunter2", "ARK_METRICS_ADDR": "localhost:hunter2", "ARK_TRUSTED_PROXIES": "10.0.0.0/8, hunter2"},
-			[]string{"ARK_DATA_DIR", "ARK_HTTP_ADDR", "ARK_METRICS_ADDR", "ARK_TRUSTED_PROXIES entry 2"},
+			map[string]string{"ARK_DATA_DIR": "hunter2", "ARK_HTTP_ADDR": "hunter2", "ARK_METRICS_ADDR": "localhost:hunter2", "ARK_TRUSTED_PROXIES": "10.0.0.0/8, hunter2", "ARK_PRIVATE_TARGETS": "a:1,hunter2,b:hunter2"},
+			[]string{"ARK_DATA_DIR", "ARK_HTTP_ADDR", "ARK_METRICS_ADDR", "ARK_TRUSTED_PROXIES entry 2", "ARK_PRIVATE_TARGETS entry 2", "ARK_PRIVATE_TARGETS entry 3"},
+		},
+		"short keys": {
+			map[string]string{"ARK_SECRET_KEY_FILE": write(t, "hunter2", 0o600), "ARK_SETUP_SECRET_FILE": write(t, "hunter2", 0o600)},
+			[]string{"ARK_SECRET_KEY_FILE must name a file with at least 32", "ARK_SETUP_SECRET_FILE must name a file with at least 32"},
 		},
 		"connection string instead of a path": {map[string]string{"ARK_DATABASE_URL_FILE": databaseURL}, []string{"ARK_DATABASE_URL_FILE cannot be read: no such file"}},
 		"missing config file":                 {map[string]string{"ARK_CONFIG_FILE": "/nothing/hunter2"}, []string{"ARK_CONFIG_FILE cannot be read: no such file"}},

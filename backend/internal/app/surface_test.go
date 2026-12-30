@@ -16,6 +16,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/LunarLabsLLC/Ark/backend/internal/authz"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/router"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/transport"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/config"
@@ -35,8 +36,9 @@ func TestA10Surface(t *testing.T) {
 		block, _, _ = strings.Cut(block, "\n```\n")
 		named := strings.Split(block, "\n")
 
-		in := start(t)
-		existing := slices.Concat(commands(t), settings(t), in.stored(), modes(t), in.reached())
+		s := populate(t)
+		in := s.instance
+		existing := slices.Concat(commands(t), settings(t), in.stored(), modes(t), s.reached())
 		for _, entry := range existing {
 			if !slices.Contains(named, entry) {
 				t.Errorf("%q exists, but the threat model does not name it", entry)
@@ -47,7 +49,7 @@ func TestA10Surface(t *testing.T) {
 				t.Errorf("the threat model names %q, which does not exist", entry)
 			}
 		}
-		for _, difference := range differences(t) {
+		for _, difference := range hiddenWork.differences(t) {
 			t.Errorf("%s: the reviewed list does not have this number of uses, so one can hide a setting or a task", difference)
 		}
 		for statement, want := range map[string]string{
@@ -59,7 +61,7 @@ func TestA10Surface(t *testing.T) {
 			"CREATE FUNCTION hidden.run() RETURNS int RETURN 1":        "function hidden.run",
 			"CREATE TABLE hidden.kinds (kind text CHECK (kind <> ''))": "value hidden.kinds CHECK ((kind <> ''::text))",
 		} {
-			tx, err := in.pool.Begin(t.Context())
+			tx, err := in.owner.Begin(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -90,7 +92,7 @@ func TestA10Surface(t *testing.T) {
 		}
 		probe := httptest.NewServer(rt)
 		defer probe.Close()
-		r := get(t, probe.URL+"/?debug=1&name=ark&%64ebug=2", "Host: debug", "X-Ark-Debug: 1", "Cookie: debug=1", "User-Agent: debug", "Connection: close", "Accept: text/plain")
+		r := get(t, probe.URL+"/?debug=1&name=ark&%64ebug=2", "Host: debug", "X-Ark-Debug: 1", "Cookie: debug=1", "User-Agent: debug", "Connection: close", "Accept: text/plain", "X-Forwarded-Proto: https")
 		if want := `[false,"","ark","text/plain"]`; strings.TrimSpace(r.body) != want {
 			t.Errorf("a handler sees %s, want %s", r.body, want)
 		}
@@ -129,15 +131,15 @@ func TestA10Surface(t *testing.T) {
 			`import "net/http"; func f() { http.Get("http://203.0.113.1") }`:                "code x.go f net/http.Get",
 			`import "strings"; import "time"; func f() { strings.Cut("", ""); time.Now() }`: "",
 		} {
-			if found := strings.Join(uses(t, "x.go", []byte("package x; "+body)), "; "); found != want {
+			if found := strings.Join(hiddenWork.uses(t, "x.go", []byte("package x; "+body)), "; "); found != want {
 				t.Errorf("%s: found %q, want %q", body, found, want)
 			}
 		}
 		for want, edit := range map[string][]string{
 			"+1 code backend/internal/app/app.go Serve Go":             {"return group.Wait()", "group.Go(work); return group.Wait()"},
-			"+1 code backend/cmd/ark-server/main.go load os.LookupEnv": {"config.Load(os.LookupEnv)", `config.Load(os.LookupEnv); os.LookupEnv("ARK_DEBUG")`},
+			"+1 code backend/cmd/ark-server/main.go load os.LookupEnv": {"read(os.LookupEnv)", `read(os.LookupEnv); os.LookupEnv("ARK_DEBUG")`},
 		} {
-			if found := strings.Join(differences(t, edit...), "; "); found != want {
+			if found := strings.Join(hiddenWork.differences(t, edit...), "; "); found != want {
 				t.Errorf("%s: found %q, want %q", edit[1], found, want)
 			}
 		}
@@ -157,36 +159,40 @@ func commands(t *testing.T) []string {
 
 func settings(t *testing.T) []string {
 	t.Helper()
-	var asked []string
-	_, _ = config.Load(func(name string) (string, bool) {
+	var asked, asService []string
+	lookup := func(name string) (string, bool) {
 		asked = append(asked, name)
 		return "", false
-	})
-	slices.Sort(asked)
+	}
+	_, _ = config.Load(lookup)
+	asService = slices.Clone(asked)
+	_, _ = config.LoadMigration(lookup)
+	if slices.Contains(asService, "ARK_MIGRATION_DATABASE_URL_FILE") {
+		t.Error("the serving process reads the database user that owns the tables")
+	}
+	asked = slices.Compact(slices.Sorted(slices.Values(asked)))
 	if declared := slices.Sorted(slices.Values(config.Settings)); !slices.Equal(asked, declared) {
 		t.Errorf("the server reads the settings %v but declares %v", asked, declared)
 	}
 	return prefixed("setting ", config.Settings)
 }
 
-func (in *instance) reached() []string {
-	in.t.Helper()
-	calls := in.everyRoute()
+func (s *scene) reached() []string {
+	s.t.Helper()
 	entries := prefixed("header ", router.Headers)
-	for _, call := range calls {
-		entries = append(entries, "route "+call.name)
-		r := send(in.t, call.method, call.url, nil, "Accept: text/event-stream")
-		if r.StatusCode != http.StatusOK || eventStream(r.Header) {
-			in.t.Errorf("%s = %d %s", call.name, r.StatusCode, r.Header.Get("Content-Type"))
-		}
-	}
-	for _, route := range slices.Concat(in.app.API.Routes(), in.app.Metrics.Routes()) {
-		entries = append(entries, prefixed("query "+route.Pattern()+" ", route.QueryNames())...)
-	}
-	metrics := get(in.t, in.metrics+"/metrics").body
-	for _, call := range calls {
-		if counted := fmt.Sprintf("ark_http_request_duration_seconds_count{method=%q,route=%q,status=\"200\"}", call.method, call.pattern); !strings.Contains(metrics, counted) {
-			in.t.Errorf("%s was answered by another handler", call.name)
+	for listener, handler := range map[string]*router.Router{"api": s.app.API, "metrics": s.app.Metrics} {
+		for _, route := range handler.Routes() {
+			entries = append(entries, "route "+listener+" "+route.Pattern())
+			entries = append(entries, prefixed("query "+route.Pattern()+" ", route.QueryNames())...)
+			v := s.visitor(route, authz.RoleOwner)
+			body := v.body(route)
+			r := v.send(handler, route.Method, v.path(route), asJSON(s.t, body), "Accept: text/event-stream")
+			if r.StatusCode < 200 || r.StatusCode >= 400 || eventStream(r.Header) {
+				s.t.Errorf("%s = %d %s %s", route.Pattern(), r.StatusCode, r.Header.Get("Content-Type"), r.body)
+			}
+			if counted := fmt.Sprintf("ark_http_request_duration_seconds_count{method=%q,route=%q,status=\"%d\"}", route.Method, route.Pattern(), r.StatusCode); !strings.Contains(get(s.t, s.metrics+"/metrics").body, counted) {
+				s.t.Errorf("%s was answered by another handler", route.Pattern())
+			}
 		}
 	}
 	return entries
@@ -194,7 +200,7 @@ func (in *instance) reached() []string {
 
 func (in *instance) stored() []string {
 	in.t.Helper()
-	return objects(in.t, in.pool)
+	return objects(in.t, in.owner)
 }
 
 type querier interface {

@@ -2,10 +2,8 @@ package httpapi_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
-	"mime"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -16,36 +14,15 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi"
+	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/contracttest"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/router"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/transport"
+	"github.com/LunarLabsLLC/Ark/backend/internal/identity"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/problem"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/telemetry"
-	"github.com/LunarLabsLLC/Ark/packages/contracts"
 )
 
 const pages = "GET /{path...}"
-
-func documented(t *testing.T) map[string]*openapi3.Operation {
-	t.Helper()
-	doc, err := openapi3.NewLoader().LoadFromData(contracts.OpenAPI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := doc.Validate(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	operations := map[string]*openapi3.Operation{}
-	for path, item := range doc.Paths.Map() {
-		servers := item.Servers
-		if len(servers) == 0 {
-			servers = doc.Servers
-		}
-		for method, operation := range item.Operations() {
-			operations[method+" "+strings.TrimSuffix(servers[0].URL, "/")+path] = operation
-		}
-	}
-	return operations
-}
 
 func isList(operation *openapi3.Operation) bool {
 	for status, answer := range operation.Responses.Map() {
@@ -67,8 +44,8 @@ func queryParameters(operation *openapi3.Operation) []string {
 }
 
 func TestRoutesMatchContract(t *testing.T) {
-	operations := documented(t)
-	for _, route := range httpapi.Routes(nil, nil) {
+	operations := contracttest.Documented(t)
+	for _, route := range httpapi.Routes(httpapi.Services{Accounts: &identity.Service{}}) {
 		name := route.Pattern()
 		if name == pages {
 			continue
@@ -79,8 +56,15 @@ func TestRoutesMatchContract(t *testing.T) {
 			t.Errorf("%s is served but not documented", name)
 			continue
 		}
-		if public := operation.Security != nil && len(*operation.Security) == 0; public != (route.Access == router.Everyone) {
+		if public := operation.Security != nil && len(*operation.Security) == 0; public != (route.Access < router.SignedIn) {
 			t.Errorf("%s documents public=%v but has access rule %v", name, public, route.Access)
+		}
+		takesKeys := operation.Security != nil && slices.ContainsFunc(*operation.Security, func(one openapi3.SecurityRequirement) bool { return one["apiKey"] != nil })
+		if takesKeys != (route.Access == router.Member && !route.Changes()) {
+			t.Errorf("%s documents keys=%v", name, takesKeys)
+		}
+		if !strings.Contains(operation.Description, string(route.Needs)) || strings.Contains(operation.Description, "from the last hour") != route.Recent {
+			t.Errorf("%s needs %q and recent=%v, but documents: %s", name, route.Needs, route.Recent, operation.Description)
 		}
 		if body := operation.RequestBody != nil; body != (route.MaxBody > 0) {
 			t.Errorf("%s documents body=%v but accepts %d bytes", name, body, route.MaxBody)
@@ -100,13 +84,17 @@ func TestRoutesMatchContract(t *testing.T) {
 func TestAnswersMatchContract(t *testing.T) {
 	noPages := func(*transport.Request) error { return problem.NoSuchRoute() }
 	for _, failure := range []error{nil, errors.New("no database")} {
-		handler, err := router.New(httpapi.Routes(func(context.Context) error { return failure }, noPages),
+		routes := httpapi.Routes(httpapi.Services{Ready: func(context.Context) error { return failure }, Web: noPages, Accounts: &identity.Service{}})
+		handler, err := router.New(routes,
 			router.Options{Log: slog.New(slog.DiscardHandler), Durations: telemetry.NewRequestDurations(prometheus.NewRegistry())})
 		if err != nil {
 			t.Fatal(err)
 		}
-		for name, operation := range documented(t) {
+		for name, operation := range contracttest.Documented(t) {
 			method, path, _ := strings.Cut(name, " ")
+			if public := operation.Security != nil && len(*operation.Security) == 0; !public || strings.HasPrefix(path, "/api/v1/auth") || path == "/api/v1/setup" {
+				continue
+			}
 			for _, body := range []string{"", "refused"} {
 				w := httptest.NewRecorder()
 				handler.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body)))
@@ -119,35 +107,8 @@ func TestAnswersMatchContract(t *testing.T) {
 				if w.Code != want {
 					t.Errorf("%s with body %q = %d, want %d", name, body, w.Code, want)
 				}
-				matches(t, name, operation, w)
+				contracttest.Matches(t, name, operation, w.Code, w.Header(), w.Body.String())
 			}
 		}
-	}
-}
-
-func matches(t *testing.T, name string, operation *openapi3.Operation, w *httptest.ResponseRecorder) {
-	t.Helper()
-	answer := operation.Responses.Status(w.Code)
-	if answer == nil {
-		answer = operation.Responses.Default()
-	}
-	mediaType, _, err := mime.ParseMediaType(w.Header().Get("Content-Type"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	content := answer.Value.Content[mediaType]
-	if content == nil {
-		t.Errorf("%s answers %d with undocumented %s", name, w.Code, mediaType)
-		return
-	}
-	if !slices.Contains([]string{"application/json", "application/problem+json"}, mediaType) {
-		return
-	}
-	var body any
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	if err := content.Schema.Value.VisitJSON(body); err != nil {
-		t.Errorf("%s answers %d with %s: %v", name, w.Code, w.Body, err)
 	}
 }

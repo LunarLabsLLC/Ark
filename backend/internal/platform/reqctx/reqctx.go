@@ -20,3 +20,10 @@ func From(ctx context.Context) Info {
 	info, _ := ctx.Value(key{}).(Info)
 	return info
 }
+
+func (i Info) IP() *netip.Addr {
+	if !i.ClientIP.IsValid() {
+		return nil
+	}
+	return &i.ClientIP
+}

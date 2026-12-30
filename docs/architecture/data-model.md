@@ -2,7 +2,7 @@
 
 The PostgreSQL schema of **Phase 1**: accounts, organizations, audit, and the storages an organization registers. It shows what has to be stored and which rules the database itself enforces. The words are explained in the [architecture overview](overview.md#repositories-and-credentials).
 
-- State: draft, 2026-12-29, for the [Phase 1 baseline](../security/threat-model.md#phase-1-baseline). #7 made the first migration, with `keep_history` alone. #8 and #9 write the rest
+- State: draft, 2026-12-29, for the [Phase 1 baseline](../security/threat-model.md#phase-1-baseline). #7 made the first migration, with `keep_history` alone. #8 made the second, [`0002_accounts.sql`](../../backend/internal/platform/database/migrations/0002_accounts.sql), with the tables of accounts and organizations. #9 writes the rest
 - **Agents, jobs, repositories, recovery points, approvals, integrations and deletion are not here.** They have no table, no route and no job in Phase 1. A [sketch for later phases](data-model-later.md) collects ideas for them and binds nobody
 - The statements in the two blocks marked `sql` were run on PostgreSQL 16 and 18, together with [checks of the rules](#checked). The [replay](replay/run.sh) takes them from this page, so page and test cannot differ
 - **One function of that draft must not go into a migration as it stands.** [Rights of the database users](#rights-of-the-database-users) has the `open_credential` that #9 writes. That version has not run anywhere
@@ -26,7 +26,20 @@ END $$;
 
 ## From Parcel
 
-These tables are taken over with their rules: `users`, `user_identities`, `sessions`, `passkeys`, `authenticator_apps`, `recovery_codes`, `sign_in_attempts`, `identity_providers`, `organizations`, `roles`, `memberships`, `invitations`, `teams`, `team_members`, `service_accounts`, `projects`, `project_access`, `api_keys`, `audit_events`, `idempotency_keys`.
+These tables are taken over with their rules: `users`, `user_identities`, `sessions`, `passkeys`, `authenticator_apps`, `recovery_codes`, `sign_in_attempts`, `identity_providers`, `organizations`, `roles`, `memberships`, `invitations`, `teams`, `team_members`, `service_accounts`, `projects`, `project_access`, `api_keys`, `audit_events`.
+
+What differs from Parcel, all in `0002_accounts.sql`:
+
+- **`instance` is new.** It has one row. The row says when the setup was closed and holds a sealed value that shows whether `ARK_SECRET_KEY_FILE` still fits this database. Neither can be changed once it is set.
+- **`sign_in_method_setups` is new.** It holds a passkey or an authenticator app that someone is adding, until the first use has worked. It belongs to one session and has an end.
+- **`sign_in_attempts` also keeps the request ID and the address** of the request that began the sign-in. When nobody finishes it, its last event names them. A sign-in with a passkey or at a provider also keeps which place it took in `sign_in_guesses`, and gives it back when its session begins.
+- **`sign_in_guesses` is new.** It counts the wrong guesses at an account and from an address for 24 hours, for each kind of proof separately, and the sign-ins with a passkey or at a provider that an address has begun and not finished, so that a restart or a second server does not begin again. It holds a hash instead of the email address or the network address.
+- **The view `project_permissions` is new.** It lists the rights in a project from all three ways: person, team and service account.
+- **Built-in roles have no organization,** so a foreign key with both columns cannot protect them. The trigger `role_of_same_organization` refuses a role of another organization instead.
+- **Every API key has an end and an issuer.** `expires_at` and `created_by` cannot be empty. The issuer matters for a key of a service account, whose owner is not a person.
+- **`audit_events` can only grow.** A trigger refuses changing, deleting and emptying the table, and the application has no right to do it. `ark-server migrate` gives the application its rights on the tables of Ark only, and refuses a database user that owns them, is a superuser, or is a member of a role that can change them.
+- **`idempotency_keys` is not taken over.** No route of Phase 1 accepts such a key.
+- **Not stored:** the user agent of a browser, and whether an account is disabled. Phase 1 has no page and no route for either.
 
 "Infrastructure groups" of the brief are projects: they already have members, roles and service accounts. The replay uses [short stand-ins](replay/stubs.sql) for the four tables that others point to.
 
@@ -133,7 +146,20 @@ $$;
 
 ### Rights of the database users
 
-**Not run.** The replay works as the superuser of the database, so it shows nothing about rights. #8 makes the users, #9 gives the rights of these tables, and [`credential-as-application`, `operator-record-as-application` and `credential-ends-while-waiting`](../security/threat-model.md#which-issue-writes-which-test) prove them with the real users.
+**For the tables of #8 this is built.** The operator makes two users in PostgreSQL. `ark-server migrate` signs in with `ARK_MIGRATION_DATABASE_URL_FILE`, applies the migrations, and gives the user of `ARK_DATABASE_URL_FILE` its rights in the same transaction:
+
+| Tables | Rights of the application |
+| --- | --- |
+| `audit_events` | Reads, adds |
+| `users`, `organizations`, `projects`, `api_keys` | Reads, adds, changes. **Never deletes** |
+| `instance` | Reads, changes |
+| `team_members` | Reads, adds, deletes |
+| `schema_migrations`, `project_permissions` | Reads |
+| All others of #8 | Reads, adds, changes, deletes |
+
+`ark-server serve` does not start when its user can change the audit log, owns a table or may create objects in the schema `public`. It does not start either when a migration is missing. The test `audit-change-as-application` runs as this user.
+
+**For the tables of #9 it has not run.** The replay works as the superuser of the database, so it shows nothing about rights. #9 gives the rights of these tables, and [`credential-as-application`, `operator-record-as-application` and `credential-ends-while-waiting`](../security/threat-model.md#which-issue-writes-which-test) prove them with the real users.
 
 | | User of the migrations | User of the application | Owner of `open_credential` |
 | --- | --- | --- | --- |
@@ -201,10 +227,10 @@ Run on 2026-12-29 in a sandbox with [`replay/run.sh`](replay/run.sh), on Postgre
 
 Both result files begin with the versions and the SHA-256 of the statements of both pages and of the four fixture files, so an older result cannot pass for this one.
 
-**What this does not show:** that Ark keeps these rules. The code has `keep_history` and no rule for accounts or storages yet. The tables from Parcel are short stand-ins. The [rights of the database users](#rights-of-the-database-users) and the `open_credential` written there, a conflict between two requests, the audit log, sealing, the API and the network are not part of it. Those are the [tests of the baseline](../security/threat-model.md#phase-1-baseline), and #7 to #9 write them against the real migrations.
+**What this does not show:** that Ark keeps these rules. The tables from Parcel are short stand-ins here. Their real rules are in `0002_accounts.sql` and are tested there. The code has no rule for storages yet. The [rights of the database users](#rights-of-the-database-users) and the `open_credential` written there, a conflict between two requests, the audit log, sealing, the API and the network are not part of it. Those are the [tests of the baseline](../security/threat-model.md#phase-1-baseline), and #7 to #9 write them against the real migrations.
 
 ## Left open
 
 | Question | Phase |
 | --- | --- |
-| Row-level security of PostgreSQL as a second wall between organizations | 1, in #8 |
+| Row-level security of PostgreSQL as a second wall between organizations. #8 did not build it: one place in the code decides about access, and `authz-every-route-as-outsider` asks every route as a stranger | Not decided |

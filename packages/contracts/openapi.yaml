@@ -12,16 +12,53 @@ info:
     refused before it reaches a path does not. One that is not valid HTTP, or has more than 64 KiB of headers, gets a short
     plain text. One with an `Expect` other than `100-continue` gets `417` without a body.
 
-    **Limits.** Each client address may send 100 requests in a second, with 400 at once. More answer `429` with
-    `Retry-After`. A body that is larger than its path accepts answers `413`. A path without a documented body accepts none.
+    **Limits.** Each client address may send 100 requests in a second, with 400 at once. Each account and each service
+    account may send 30, with 300 at once, and all callers of one organization together 50, with 500 at once. More answer
+    `429` with `Retry-After`. A body that is larger than its path accepts answers `413`. A path without a documented body
+    accepts none. Guesses at a sign-in are slowed down for each account and each address. They stop after 100 wrong ones for
+    an account and 300 for an address, until 24 hours after the first one. Only a proof that was checked and is wrong counts.
+    Setup secrets, invitations, passwords, passwords of a person who is signed in, codes and passkeys are counted
+    separately. An address can also begin 300 sign-ins with a passkey, and 300 at sign-in providers, in 24 hours that do not
+    lead to a session. The next start answers `429`, and `Retry-After` can be as long as a day. A sign-in that leads to a
+    session does not count. So the other ways still work while one is stopped, also from the same address.
+
+    **Bodies.** A body has every field that its path requires. One that is missing, or `null` where the contract does not
+    allow it, answers `422` `validation_failed`. Nothing is assumed for it. A field that the path does not have, that is there
+    twice, or that is not spelled exactly as here, capitals included, answers `400` `invalid_body`.
 
     **Lists.** Lists take `limit`, from 1 to 200 and 50 without it, and `cursor`. They return `data` and `next_cursor`.
     Pass `next_cursor` back as `cursor` until it is null.
+
+    **Who is calling.** A person has a session cookie, a program an API key in `Authorization: Bearer ark_…`. A key only
+    reads: everything that changes something is for people and answers a key with `403` `people_only`. Something that the
+    caller cannot see answers `404`, the same as something that does not exist.
+
+    **Browsers.** Every changing request needs an `Origin` that is the address of this Ark. With a session, or a sign-in that
+    has begun, it also needs the header `X-Csrf-Token` with the token from the last answer that had one. The web app can ask
+    for it again with `GET /me` and `GET /auth/attempt`. This includes the requests that begin a sign-in: in a browser that is
+    signed in they need the token of the session, otherwise the one of the sign-in that has begun. Without either, the
+    `Origin` is enough.
+
+    **HTTPS.** Over plain HTTP the sign-in, and every request with a cookie or a key, answers `403` `https_required`.
 servers:
   - url: /api/v1
 tags:
   - name: Instance
     description: The server itself.
+  - name: Sign-in
+    description: How a person gets in.
+  - name: Own account
+    description: What a person decides about their own account.
+  - name: Organizations
+    description: The border between customers.
+  - name: People
+    description: Members, roles, invitations and teams.
+  - name: Projects
+    description: A part of an organization, with access of its own.
+  - name: Machines
+    description: Service accounts and API keys.
+  - name: Administration
+    description: This installation of Ark.
 paths:
   /openapi.yaml:
     get:
@@ -68,7 +105,1898 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /auth/config:
+    get:
+      operationId: getSignInConfig
+      summary: See how one can sign in
+      tags: [Sign-in]
+      security: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignInConfig"
+        default:
+          $ref: "#/components/responses/Problem"
+  /setup:
+    post:
+      operationId: setUp
+      summary: Make the first administrator
+      description: >-
+        Works once, with the setup secret of the operator. While the setup is open, a missing secret, a wrong one and a
+        server that has none all answer `403` `setup_refused`. Afterwards the only answer is `409` `already_set_up`,
+        whatever the body is.
+      tags: [Sign-in]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Setup"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Arrival"
+        default:
+          $ref: "#/components/responses/Problem"
+  /auth/sign-in:
+    post:
+      operationId: signIn
+      summary: Sign in with a password
+      description: Answers `401` `invalid_credentials` in the same way for an unknown address and a wrong password.
+      tags: [Sign-in]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Credentials"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Arrival"
+        default:
+          $ref: "#/components/responses/Problem"
+  /auth/invitations/preview:
+    post:
+      operationId: previewInvitation
+      summary: See what an invitation offers
+      tags: [Sign-in]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationToken"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Offer"
+        default:
+          $ref: "#/components/responses/Problem"
+  /auth/invitations/register:
+    post:
+      operationId: register
+      summary: Make an account with an invitation
+      description: The address of the account is the one that was invited.
+      tags: [Sign-in]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Registration"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Arrival"
+        default:
+          $ref: "#/components/responses/Problem"
+  /auth/passkey/challenge:
+    post:
+      operationId: startPasskeySignIn
+      summary: Start a sign-in with a passkey
+      description: >-
+        Each start counts for the address until its sign-in leads to a session. After 300 in 24 hours the answer is `429`.
+      tags: [Sign-in]
+      security: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignInChallenge"
+        default:
+          $ref: "#/components/responses/Problem"
+  /auth/providers/{provider}/start:
+    parameters:
+      - $ref: "#/components/parameters/provider"
+    post:
+      operationId: startProviderSignIn
+      summary: Start a sign-in at a sign-in provider
+      description: >-
+        Each start counts for the address until its sign-in leads to a session. After 300 in 24 hours the answer is `429`.
+      tags: [Sign-in]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProviderStart"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderAddress"
+        default:
+          $ref: "#/components/responses/Problem"
+  /auth/providers/{provider}/callback:
+    parameters:
+      - $ref: "#/components/parameters/provider"
+    get:
+      operationId: returnFromProvider
+      summary: Come back from a sign-in provider
+      description: The browser arrives here from the provider and is sent on to a page of the web app.
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/code"
+        - $ref: "#/components/parameters/error"
+        - $ref: "#/components/parameters/iss"
+        - $ref: "#/components/parameters/state"
+      responses:
+        "303":
+          description: The page to go to is in `Location`.
+        default:
+          $ref: "#/components/responses/Problem"
+  /auth/attempt:
+    get:
+      operationId: getSignInAttempt
+      summary: See how the sign-in of this browser goes on
+      tags: [Sign-in]
+      security: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignInAttempt"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: dropSignInAttempt
+      summary: Give up the sign-in of this browser
+      description: >-
+        Belongs to the sign-in that this browser has started. The audit log shows it as `cancelled`, unless it already had a
+        result. When its time had already passed, the answer is the same and the audit log shows `expired`.
+      tags: [Sign-in]
+      security: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /auth/attempt/register:
+    post:
+      operationId: registerWithProvider
+      summary: Make an account with a sign-in provider and an invitation
+      description: >-
+        Belongs to the sign-in that this browser has started. A refusal because of the invitation, the email address or the
+        account at the provider ends this sign-in. After `422` and `429` the same sign-in goes on.
+      tags: [Sign-in]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Name"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Arrival"
+        default:
+          $ref: "#/components/responses/Problem"
+  /auth/attempt/code:
+    post:
+      operationId: finishSignInWithCode
+      summary: Finish the sign-in with a code
+      description: Belongs to the sign-in that this browser has started.
+      tags: [Sign-in]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SecondStepCode"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Arrival"
+        default:
+          $ref: "#/components/responses/Problem"
+  /auth/attempt/passkey:
+    post:
+      operationId: finishSignInWithPasskey
+      summary: Finish the sign-in with a passkey
+      description: >-
+        Belongs to the sign-in that this browser has started. Each challenge is good for one answer. A passkey that is
+        refused ends a sign-in with a passkey alone. In a second step the sign-in goes on, and needs a new challenge.
+      tags: [Sign-in]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasskeyAnswer"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Arrival"
+        default:
+          $ref: "#/components/responses/Problem"
+  /auth/attempt/passkey/challenge:
+    post:
+      operationId: startSecondStepWithPasskey
+      summary: Ask for a passkey as the second step
+      description: Belongs to the sign-in that this browser has started.
+      tags: [Sign-in]
+      security: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignInChallenge"
+        default:
+          $ref: "#/components/responses/Problem"
+  /auth/sign-out:
+    post:
+      operationId: signOut
+      summary: Sign out
+      description: Ends the session on the server.
+      tags: [Own account]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs:
+    get:
+      operationId: listOwnOrganizations
+      summary: List the own organizations
+      tags: [Organizations]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Organization"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+  /invitations/accept:
+    post:
+      operationId: acceptInvitation
+      summary: Accept an invitation
+      description: The sign-in must be from the last hour.
+      tags: [Own account]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationToken"
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /me:
+    get:
+      operationId: getOwnAccount
+      summary: See the own account and the CSRF token of this session
+      tags: [Own account]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OwnAccount"
+        default:
+          $ref: "#/components/responses/Problem"
+    patch:
+      operationId: updateOwnAccount
+      summary: Change the own name
+      tags: [Own account]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Name"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        default:
+          $ref: "#/components/responses/Problem"
+  /me/password:
+    put:
+      operationId: changePassword
+      summary: Change or set the own password
+      description: The sign-in must be from the last hour. Ends all other sessions.
+      tags: [Own account]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordChange"
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /me/sessions:
+    get:
+      operationId: listSessions
+      summary: List the own sessions
+      tags: [Own account]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Session"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: endOtherSessions
+      summary: End all other own sessions
+      tags: [Own account]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /me/sessions/{session}:
+    parameters:
+      - $ref: "#/components/parameters/session"
+    delete:
+      operationId: endSession
+      summary: End one own session
+      tags: [Own account]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /me/sign-in-methods:
+    get:
+      operationId: getSignInMethods
+      summary: See the own ways to sign in
+      tags: [Own account]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignInMethods"
+        default:
+          $ref: "#/components/responses/Problem"
+  /me/providers/{provider}/connect:
+    parameters:
+      - $ref: "#/components/parameters/provider"
+    post:
+      operationId: connectProvider
+      summary: Start to connect a sign-in provider
+      description: The sign-in must be from the last hour.
+      tags: [Own account]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderAddress"
+        default:
+          $ref: "#/components/responses/Problem"
+  /me/providers/{provider}:
+    parameters:
+      - $ref: "#/components/parameters/provider"
+    delete:
+      operationId: disconnectProvider
+      summary: Disconnect a sign-in provider
+      description: >-
+        The sign-in must be from the last hour. Ends all other sessions. The last way to sign in cannot be removed.
+      tags: [Own account]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /me/authenticator-app:
+    post:
+      operationId: startAuthenticatorApp
+      summary: Start to add an authenticator app
+      description: The sign-in must be from the last hour. Shows the secret this one time.
+      tags: [Own account]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthenticatorAppSetup"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: removeAuthenticatorApp
+      summary: Remove the authenticator app
+      description: The sign-in must be from the last hour. Ends all other sessions.
+      tags: [Own account]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /me/authenticator-app/confirm:
+    post:
+      operationId: confirmAuthenticatorApp
+      summary: Add the authenticator app
+      description: >-
+        The sign-in must be from the last hour. Ends all other sessions. The first second step also makes the recovery
+        codes, which are shown this one time.
+      tags: [Own account]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthenticatorAppCode"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryCodes"
+        default:
+          $ref: "#/components/responses/Problem"
+  /me/passkeys/challenge:
+    post:
+      operationId: startPasskey
+      summary: Start to add a passkey
+      description: The sign-in must be from the last hour.
+      tags: [Own account]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyChallenge"
+        default:
+          $ref: "#/components/responses/Problem"
+  /me/passkeys:
+    post:
+      operationId: addPasskey
+      summary: Add a passkey
+      description: >-
+        The sign-in must be from the last hour. Ends all other sessions. The first second step also makes the recovery
+        codes, which are shown this one time.
+      tags: [Own account]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewPasskey"
+      responses:
+        "201":
+          description: It was made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryCodes"
+        default:
+          $ref: "#/components/responses/Problem"
+  /me/passkeys/{passkey}:
+    parameters:
+      - $ref: "#/components/parameters/passkey"
+    patch:
+      operationId: renamePasskey
+      summary: Rename a passkey
+      description: The sign-in must be from the last hour.
+      tags: [Own account]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Name"
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: removePasskey
+      summary: Remove a passkey
+      description: >-
+        The sign-in must be from the last hour. Ends all other sessions. The last way to sign in cannot be removed.
+      tags: [Own account]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /me/recovery-codes:
+    post:
+      operationId: replaceRecoveryCodes
+      summary: Replace the recovery codes
+      description: >-
+        The sign-in must be from the last hour. Ends all other sessions. The new codes are shown this one time.
+      tags: [Own account]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryCodes"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}:
+    parameters:
+      - $ref: "#/components/parameters/org"
+    get:
+      operationId: getOrganization
+      summary: See an organization
+      description: Needs `org:read`.
+      tags: [Organizations]
+      security:
+        - session: []
+        - apiKey: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        default:
+          $ref: "#/components/responses/Problem"
+    patch:
+      operationId: updateOrganization
+      summary: Rename an organization
+      description: Needs `org:update`.
+      tags: [Organizations]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Name"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/membership:
+    parameters:
+      - $ref: "#/components/parameters/org"
+    delete:
+      operationId: leaveOrganization
+      summary: Leave an organization
+      description: Needs `org:read`. The sign-in must be from the last hour. The last owner cannot leave.
+      tags: [Organizations]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/audit-events:
+    parameters:
+      - $ref: "#/components/parameters/org"
+    get:
+      operationId: listAuditEvents
+      summary: List the audit events of an organization
+      description: Needs `audit:read`.
+      tags: [Organizations]
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/action"
+        - $ref: "#/components/parameters/actor"
+        - $ref: "#/components/parameters/result"
+        - $ref: "#/components/parameters/since"
+        - $ref: "#/components/parameters/until"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AuditEvent"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/roles:
+    parameters:
+      - $ref: "#/components/parameters/org"
+    get:
+      operationId: listRoles
+      summary: List the roles
+      description: Needs `member:read`.
+      tags: [People]
+      security:
+        - session: []
+        - apiKey: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Role"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createRole
+      summary: Make a role
+      description: >-
+        Needs `role:manage`. The sign-in must be from the last hour. Nobody can put a right into a role that they do
+        not have.
+      tags: [People]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleTerms"
+      responses:
+        "201":
+          description: It was made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Role"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/roles/{role}:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/role"
+    put:
+      operationId: updateRole
+      summary: Change a role
+      description: Needs `role:manage`. The sign-in must be from the last hour.
+      tags: [People]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleTerms"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Role"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteRole
+      summary: Delete a role that nobody has
+      description: Needs `role:manage`. The sign-in must be from the last hour.
+      tags: [People]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/members:
+    parameters:
+      - $ref: "#/components/parameters/org"
+    get:
+      operationId: listMembers
+      summary: List the members
+      description: Needs `member:read`.
+      tags: [People]
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Member"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/members/{member}:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/member"
+    patch:
+      operationId: updateMember
+      summary: Give a member another role
+      description: >-
+        Needs `member:manage`. The sign-in must be from the last hour. Nobody can take rights from another
+        administrator.
+      tags: [People]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GivenRole"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: removeMember
+      summary: Remove a member
+      description: >-
+        Needs `member:manage`. The sign-in must be from the last hour. Nobody can remove another administrator, and
+        the last owner stays.
+      tags: [People]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/invitations:
+    parameters:
+      - $ref: "#/components/parameters/org"
+    get:
+      operationId: listInvitations
+      summary: List the open invitations
+      description: Needs `member:manage`.
+      tags: [People]
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Invitation"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createInvitation
+      summary: Invite a person
+      description: >-
+        Needs `member:manage`. The sign-in must be from the last hour. The link is shown this one time, to the person
+        who invites. Ark sends no mail. A second invitation for the same address replaces the first.
+      tags: [People]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewInvitation"
+      responses:
+        "201":
+          description: It was made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MadeInvitation"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/invitations/{invitation}:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/invitation"
+    delete:
+      operationId: revokeInvitation
+      summary: Revoke an invitation
+      description: Needs `member:manage`. The sign-in must be from the last hour.
+      tags: [People]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/teams:
+    parameters:
+      - $ref: "#/components/parameters/org"
+    get:
+      operationId: listTeams
+      summary: List the teams
+      description: Needs `member:read`.
+      tags: [People]
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Team"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createTeam
+      summary: Make a team
+      description: Needs `team:manage`. The sign-in must be from the last hour.
+      tags: [People]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Label"
+      responses:
+        "201":
+          description: It was made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Team"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/teams/{team}:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/team"
+    patch:
+      operationId: updateTeam
+      summary: Change a team
+      description: Needs `team:manage`. The sign-in must be from the last hour.
+      tags: [People]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Label"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Team"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteTeam
+      summary: Delete a team
+      description: Needs `team:manage`. The sign-in must be from the last hour.
+      tags: [People]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/teams/{team}/members:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/team"
+    get:
+      operationId: listTeamMembers
+      summary: List the members of a team
+      description: Needs `member:read`.
+      tags: [People]
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TeamMember"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: addTeamMember
+      summary: Add a member to a team
+      description: Needs `team:manage`. The sign-in must be from the last hour.
+      tags: [People]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddedMember"
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/teams/{team}/members/{member}:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/team"
+      - $ref: "#/components/parameters/member"
+    delete:
+      operationId: removeTeamMember
+      summary: Take a member out of a team
+      description: Needs `team:manage`. The sign-in must be from the last hour.
+      tags: [People]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/projects:
+    parameters:
+      - $ref: "#/components/parameters/org"
+    get:
+      operationId: listProjects
+      summary: List the projects that the caller can see
+      description: Needs `project:read`.
+      tags: [Projects]
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Project"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createProject
+      summary: Make a project
+      description: Needs `project:create`.
+      tags: [Projects]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewProject"
+      responses:
+        "201":
+          description: It was made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/projects/{project}:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/project"
+    get:
+      operationId: getProject
+      summary: See a project
+      description: Needs `project:read`.
+      tags: [Projects]
+      security:
+        - session: []
+        - apiKey: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        default:
+          $ref: "#/components/responses/Problem"
+    patch:
+      operationId: updateProject
+      summary: Change a project
+      description: Needs `project:update`.
+      tags: [Projects]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Label"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/projects/{project}/access:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/project"
+    get:
+      operationId: listProjectAccess
+      summary: List who has access to a project
+      description: Needs `project:grant`.
+      tags: [Projects]
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ProjectAccess"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: setProjectAccess
+      summary: Give a team, member or service account a role in a project
+      description: Needs `project:grant`. The sign-in must be from the last hour.
+      tags: [Projects]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GivenAccess"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectAccess"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/projects/{project}/access/{access}:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/access"
+    delete:
+      operationId: endProjectAccess
+      summary: End access to a project
+      description: Needs `project:grant`. The sign-in must be from the last hour.
+      tags: [Projects]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/service-accounts:
+    parameters:
+      - $ref: "#/components/parameters/org"
+    get:
+      operationId: listServiceAccounts
+      summary: List the service accounts
+      description: Needs `member:read`.
+      tags: [Machines]
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ServiceAccount"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createServiceAccount
+      summary: Make a service account
+      description: Needs `service_account:manage`. The sign-in must be from the last hour.
+      tags: [Machines]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ServiceAccountTerms"
+      responses:
+        "201":
+          description: It was made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceAccount"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/service-accounts/{service_account}:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/service_account"
+    put:
+      operationId: updateServiceAccount
+      summary: Change or disable a service account
+      description: Needs `service_account:manage`. The sign-in must be from the last hour.
+      tags: [Machines]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ServiceAccountTerms"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceAccount"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteServiceAccount
+      summary: Delete a service account and its keys
+      description: Needs `service_account:manage`. The sign-in must be from the last hour.
+      tags: [Machines]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/service-accounts/{service_account}/api-keys:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/service_account"
+    post:
+      operationId: createServiceAccountKey
+      summary: Make an API key for a service account
+      description: >-
+        Needs `service_account:manage`. The sign-in must be from the last hour. The key is shown this one time.
+      tags: [Machines]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewAPIKey"
+      responses:
+        "201":
+          description: It was made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MadeAPIKey"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/api-keys:
+    parameters:
+      - $ref: "#/components/parameters/org"
+    get:
+      operationId: listAPIKeys
+      summary: List the API keys of the organization
+      description: Needs `api_key:read`.
+      tags: [Machines]
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/APIKey"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createAPIKey
+      summary: Make an own API key
+      description: Needs `api_key:create`. The sign-in must be from the last hour. The key is shown this one time.
+      tags: [Machines]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewAPIKey"
+      responses:
+        "201":
+          description: It was made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MadeAPIKey"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/api-keys/{api_key}:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/api_key"
+    delete:
+      operationId: revokeAPIKey
+      summary: Revoke an API key
+      description: >-
+        Needs `org:read`. The sign-in must be from the last hour. The key of somebody else also needs
+        `api_key:revoke`.
+      tags: [Machines]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /admin/organizations:
+    get:
+      operationId: listEveryOrganization
+      summary: List every organization
+      description: For instance administrators. For everyone else this path does not exist.
+      tags: [Administration]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/OrganizationSummary"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createOrganization
+      summary: Make an organization
+      description: >-
+        For instance administrators. For everyone else this path does not exist. The caller becomes its owner.
+      tags: [Administration]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Name"
+      responses:
+        "201":
+          description: It was made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        default:
+          $ref: "#/components/responses/Problem"
+  /admin/users:
+    get:
+      operationId: listAccounts
+      summary: List every account
+      description: For instance administrators. For everyone else this path does not exist.
+      tags: [Administration]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Account"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+  /admin/sign-in-providers:
+    get:
+      operationId: listProviders
+      summary: List the sign-in providers
+      description: For instance administrators. For everyone else this path does not exist.
+      tags: [Administration]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SignInProvider"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createProvider
+      summary: Add a sign-in provider
+      description: >-
+        For instance administrators. For everyone else this path does not exist. The sign-in must be from the last
+        hour. It starts disabled.
+      tags: [Administration]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewProvider"
+      responses:
+        "201":
+          description: It was made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignInProvider"
+        default:
+          $ref: "#/components/responses/Problem"
+  /admin/sign-in-providers/{provider}:
+    parameters:
+      - $ref: "#/components/parameters/provider"
+    patch:
+      operationId: updateProvider
+      summary: Change, enable or disable a sign-in provider
+      description: >-
+        For instance administrators. For everyone else this path does not exist. The sign-in must be from the last
+        hour. Disabling ends every session that began there. A new client ID or client secret does too, except for the
+        session that changes it. Each of them stops the sign-ins that have begun there. The issuer stays.
+      tags: [Administration]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProviderChange"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignInProvider"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteProvider
+      summary: Remove a sign-in provider
+      description: >-
+        For instance administrators. For everyone else this path does not exist. The sign-in must be from the last
+        hour. Ends every session that began there. Answers `409` `provider_needed` while it is the only way to sign in for
+        an account.
+      tags: [Administration]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /admin/sign-in-providers/{provider}/test:
+    parameters:
+      - $ref: "#/components/parameters/provider"
+    post:
+      operationId: testProvider
+      summary: Test the connection to a sign-in provider
+      description: >-
+        For instance administrators. For everyone else this path does not exist. The sign-in must be from the last
+        hour. A failure is always the same `502` `connection_failed`. The reason is in the log of the server.
+      tags: [Administration]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /admin/system:
+    get:
+      operationId: getSystem
+      summary: See the version and the database of this Ark
+      description: For instance administrators. For everyone else this path does not exist.
+      tags: [Administration]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/System"
+        default:
+          $ref: "#/components/responses/Problem"
+  /admin/audit-events:
+    get:
+      operationId: listEveryAuditEvent
+      summary: List every audit event
+      description: For instance administrators. For everyone else this path does not exist.
+      tags: [Administration]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/action"
+        - $ref: "#/components/parameters/actor"
+        - $ref: "#/components/parameters/result"
+        - $ref: "#/components/parameters/since"
+        - $ref: "#/components/parameters/until"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AuditEvent"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
 components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-ark_session
+    apiKey:
+      type: http
+      scheme: bearer
+  parameters:
+    org:
+      name: org
+      in: path
+      required: true
+      description: The ID or the short name of an organization.
+      schema:
+        type: string
+    role:
+      name: role
+      in: path
+      required: true
+      schema:
+        type: string
+    member:
+      name: member
+      in: path
+      required: true
+      schema:
+        type: string
+    invitation:
+      name: invitation
+      in: path
+      required: true
+      schema:
+        type: string
+    team:
+      name: team
+      in: path
+      required: true
+      schema:
+        type: string
+    project:
+      name: project
+      in: path
+      required: true
+      description: The ID or the short name of a project.
+      schema:
+        type: string
+    access:
+      name: access
+      in: path
+      required: true
+      schema:
+        type: string
+    service_account:
+      name: service_account
+      in: path
+      required: true
+      schema:
+        type: string
+    api_key:
+      name: api_key
+      in: path
+      required: true
+      schema:
+        type: string
+    provider:
+      name: provider
+      in: path
+      required: true
+      schema:
+        type: string
+    session:
+      name: session
+      in: path
+      required: true
+      schema:
+        type: string
+    passkey:
+      name: passkey
+      in: path
+      required: true
+      schema:
+        type: string
+    limit:
+      name: limit
+      in: query
+      description: How many entries, 50 without it.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+    cursor:
+      name: cursor
+      in: query
+      description: The `next_cursor` of the page before.
+      schema:
+        type: string
+    action:
+      name: action
+      in: query
+      description: Only events with this action, such as `member.update`.
+      schema:
+        type: string
+    actor:
+      name: actor
+      in: query
+      description: Only events of the person or service account with this ID.
+      schema:
+        type: string
+        format: uuid
+    result:
+      name: result
+      in: query
+      description: Only events with this result.
+      schema:
+        $ref: "#/components/schemas/AuditResult"
+    since:
+      name: since
+      in: query
+      description: Only events from this time on.
+      schema:
+        type: string
+        format: date-time
+    until:
+      name: until
+      in: query
+      description: Only events before this time.
+      schema:
+        type: string
+        format: date-time
+    code:
+      name: code
+      in: query
+      description: From the provider.
+      schema:
+        type: string
+    error:
+      name: error
+      in: query
+      description: From the provider.
+      schema:
+        type: string
+    iss:
+      name: iss
+      in: query
+      description: From the provider.
+      schema:
+        type: string
+    state:
+      name: state
+      in: query
+      description: From the provider.
+      schema:
+        type: string
   responses:
     Healthy:
       description: Everything that was checked works.
@@ -122,3 +2050,1043 @@ components:
                 type: string
               detail:
                 type: string
+    Cursor:
+      description: Null on the last page.
+      type: [string, "null"]
+    Permission:
+      type: string
+      enum:
+        - org:read
+        - org:update
+        - member:read
+        - member:manage
+        - role:manage
+        - team:manage
+        - service_account:manage
+        - api_key:read
+        - api_key:create
+        - api_key:revoke
+        - audit:read
+        - project:create
+        - project:read
+        - project:update
+        - project:grant
+        - backup:read
+        - backup:create
+        - contents:release
+        - restore:new
+        - restore:overwrite
+        - repository:manage
+        - backup:delete
+        - retention:change
+        - encryption:manage
+        - agent:manage
+        - hook:manage
+        - approval:decide
+        - approver:manage
+    AuditResult:
+      type: string
+      enum: [done, refused]
+    SecondStepMethod:
+      type: string
+      enum: [authenticator_app, passkey, recovery_code]
+    HolderType:
+      type: string
+      enum: [team, member, service_account]
+    Name:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+    Label:
+      type: object
+      additionalProperties: false
+      required: [name, description]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+    SignInConfig:
+      type: object
+      additionalProperties: false
+      required: [setup_open, passkeys, providers]
+      properties:
+        setup_open:
+          type: boolean
+          description: The first administrator does not exist yet.
+        passkeys:
+          type: boolean
+          description: Passkeys work at the address of this Ark.
+        providers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Button"
+    Button:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    Setup:
+      type: object
+      additionalProperties: false
+      required: [secret, email, name, password]
+      properties:
+        secret:
+          type: string
+          format: password
+        email:
+          type: string
+        name:
+          type: string
+        password:
+          type: string
+          format: password
+    Credentials:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+          format: password
+    InvitationToken:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          format: password
+    Registration:
+      type: object
+      additionalProperties: false
+      required: [token, name, password]
+      properties:
+        token:
+          type: string
+          format: password
+        name:
+          type: string
+        password:
+          type: string
+          format: password
+    Offer:
+      type: object
+      additionalProperties: false
+      required: [organization_name, email, role_name, expires_at]
+      properties:
+        organization_name:
+          type: string
+        email:
+          type: string
+        role_name:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+    Arrival:
+      type: object
+      additionalProperties: false
+      required: [step, account, methods, csrf_token]
+      properties:
+        step:
+          type: string
+          enum: [signed_in, second_step]
+        account:
+          anyOf:
+            - $ref: "#/components/schemas/Account"
+            - type: "null"
+        methods:
+          type: array
+          items:
+            $ref: "#/components/schemas/SecondStepMethod"
+        csrf_token:
+          type: string
+          description: For the header `X-Csrf-Token` of the next requests.
+    SignInChallenge:
+      type: object
+      additionalProperties: false
+      required: [options, csrf_token]
+      properties:
+        options:
+          type: object
+          description: For `navigator.credentials.get`.
+        csrf_token:
+          type: string
+    ProviderStart:
+      type: object
+      additionalProperties: false
+      properties:
+        invitation:
+          type: string
+          format: password
+    ProviderAddress:
+      type: object
+      additionalProperties: false
+      required: [address]
+      properties:
+        address:
+          type: string
+          description: Where the browser has to go.
+    SignInAttempt:
+      type: object
+      additionalProperties: false
+      required: [step, reason, connecting, provider, reported, methods, csrf_token]
+      properties:
+        step:
+          type: string
+          enum: [none, signed_in, register, connected, refused, second_step]
+        reason:
+          type: [string, "null"]
+          enum:
+            - cancelled
+            - provider_failed
+            - email_unverified
+            - not_connected
+            - connected_elsewhere
+            - already_connected
+            - signed_out
+            - null
+        connecting:
+          type: boolean
+          description: This began in the own account, not at the sign-in.
+        provider:
+          anyOf:
+            - $ref: "#/components/schemas/Button"
+            - type: "null"
+        reported:
+          description: What the provider said about the person. A statement gives no right.
+          type: [object, "null"]
+          additionalProperties: false
+          required: [email, name]
+          properties:
+            email:
+              type: string
+            name:
+              type: string
+        methods:
+          type: array
+          items:
+            $ref: "#/components/schemas/SecondStepMethod"
+        csrf_token:
+          type: string
+    SecondStepCode:
+      type: object
+      additionalProperties: false
+      required: [method, code]
+      properties:
+        method:
+          type: string
+          enum: [authenticator_app, recovery_code]
+        code:
+          type: string
+          format: password
+    PasskeyAnswer:
+      type: object
+      additionalProperties: false
+      required: [credential]
+      properties:
+        credential:
+          type: object
+          description: The answer of `navigator.credentials.get`.
+    Account:
+      type: object
+      additionalProperties: false
+      required: [id, email, name, instance_admin, two_step, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        name:
+          type: string
+        instance_admin:
+          type: boolean
+        two_step:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+    OwnAccount:
+      type: object
+      additionalProperties: false
+      required: [id, email, name, instance_admin, two_step, created_at, signed_in_at, csrf_token]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        name:
+          type: string
+        instance_admin:
+          type: boolean
+        two_step:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        signed_in_at:
+          type: string
+          format: date-time
+          description: When the person last proved who they are. Sensitive changes need one within the last hour.
+        csrf_token:
+          type: string
+          description: For the header `X-Csrf-Token` of every changing request.
+    PasswordChange:
+      type: object
+      additionalProperties: false
+      required: [current_password, new_password]
+      properties:
+        current_password:
+          type: string
+          format: password
+          description: Leave it empty when the account has none.
+        new_password:
+          type: string
+          format: password
+    Session:
+      type: object
+      additionalProperties: false
+      required: [id, current, ip, created_at, last_seen_at, expires_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        current:
+          type: boolean
+        ip:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+        last_seen_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+    SignInMethods:
+      type: object
+      additionalProperties: false
+      required: [password_changed_at, providers, authenticator_app, passkeys_available, passkeys, recovery_codes_left]
+      properties:
+        password_changed_at:
+          type: [string, "null"]
+          format: date-time
+          description: Null without a password.
+        providers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Connection"
+        authenticator_app:
+          anyOf:
+            - $ref: "#/components/schemas/AuthenticatorApp"
+            - type: "null"
+        passkeys_available:
+          type: boolean
+        passkeys:
+          type: array
+          items:
+            $ref: "#/components/schemas/Passkey"
+        recovery_codes_left:
+          type: integer
+    Connection:
+      type: object
+      additionalProperties: false
+      required: [id, name, enabled, email, connected_at, last_used_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        enabled:
+          type: boolean
+        email:
+          type: [string, "null"]
+          description: Null when the account is not connected.
+        connected_at:
+          type: [string, "null"]
+          format: date-time
+        last_used_at:
+          type: [string, "null"]
+          format: date-time
+    AuthenticatorApp:
+      type: object
+      additionalProperties: false
+      required: [added_at, last_used_at]
+      properties:
+        added_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: [string, "null"]
+          format: date-time
+    Passkey:
+      type: object
+      additionalProperties: false
+      required: [id, name, created_at, last_used_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: [string, "null"]
+          format: date-time
+    AuthenticatorAppSetup:
+      type: object
+      additionalProperties: false
+      required: [secret, uri, qr_code, expires_at]
+      properties:
+        secret:
+          type: string
+        uri:
+          type: string
+        qr_code:
+          type: string
+          description: A PNG as a `data:` address.
+        expires_at:
+          type: string
+          format: date-time
+    AuthenticatorAppCode:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code:
+          type: string
+          format: password
+    RecoveryCodes:
+      type: object
+      additionalProperties: false
+      required: [recovery_codes]
+      properties:
+        recovery_codes:
+          type: array
+          items:
+            type: string
+          description: Empty when the account already has codes.
+    PasskeyChallenge:
+      type: object
+      additionalProperties: false
+      required: [options]
+      properties:
+        options:
+          type: object
+          description: For `navigator.credentials.create`.
+    NewPasskey:
+      type: object
+      additionalProperties: false
+      required: [name, credential]
+      properties:
+        name:
+          type: string
+        credential:
+          type: object
+          description: The answer of `navigator.credentials.create`.
+    Organization:
+      type: object
+      additionalProperties: false
+      required: [id, slug, name, created_at, role, permissions]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        role:
+          $ref: "#/components/schemas/RoleRef"
+        permissions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Permission"
+    RoleRef:
+      type: object
+      additionalProperties: false
+      required: [id, key, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        key:
+          type: string
+        name:
+          type: string
+    Role:
+      type: object
+      additionalProperties: false
+      required: [id, key, name, description, built_in, permissions, assigned]
+      properties:
+        id:
+          type: string
+          format: uuid
+        key:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        built_in:
+          type: boolean
+        permissions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Permission"
+        assigned:
+          type: integer
+          description: How often the role is given.
+    RoleTerms:
+      type: object
+      additionalProperties: false
+      required: [name, description, permissions]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        permissions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Permission"
+    Member:
+      type: object
+      additionalProperties: false
+      required: [user_id, email, name, role, joined_at, two_step, last_active_at, administrator]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        name:
+          type: string
+        role:
+          $ref: "#/components/schemas/RoleRef"
+        joined_at:
+          type: string
+          format: date-time
+        two_step:
+          type: boolean
+        last_active_at:
+          type: [string, "null"]
+          format: date-time
+        administrator:
+          type: boolean
+          description: May manage members or roles.
+    GivenRole:
+      type: object
+      additionalProperties: false
+      required: [role_id]
+      properties:
+        role_id:
+          type: string
+          format: uuid
+    Invitation:
+      type: object
+      additionalProperties: false
+      required: [id, email, role, invited_by, created_at, expires_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        role:
+          $ref: "#/components/schemas/RoleRef"
+        invited_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+    NewInvitation:
+      type: object
+      additionalProperties: false
+      required: [email, role_id]
+      properties:
+        email:
+          type: string
+        role_id:
+          type: string
+          format: uuid
+    MadeInvitation:
+      type: object
+      additionalProperties: false
+      required: [id, email, role, invited_by, created_at, expires_at, link]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        role:
+          $ref: "#/components/schemas/RoleRef"
+        invited_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        link:
+          type: string
+    Team:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, member_count, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        member_count:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+    TeamMember:
+      type: object
+      additionalProperties: false
+      required: [user_id, email, name, added_at]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        name:
+          type: string
+        added_at:
+          type: string
+          format: date-time
+    AddedMember:
+      type: object
+      additionalProperties: false
+      required: [user_id]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+    Project:
+      type: object
+      additionalProperties: false
+      required: [id, slug, name, description, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    NewProject:
+      type: object
+      additionalProperties: false
+      required: [slug, name, description]
+      properties:
+        slug:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+    Holder:
+      type: object
+      additionalProperties: false
+      required: [type, id, name]
+      properties:
+        type:
+          $ref: "#/components/schemas/HolderType"
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    ProjectAccess:
+      type: object
+      additionalProperties: false
+      required: [id, holder, role, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        holder:
+          $ref: "#/components/schemas/Holder"
+        role:
+          $ref: "#/components/schemas/RoleRef"
+        created_at:
+          type: string
+          format: date-time
+    GivenAccess:
+      type: object
+      additionalProperties: false
+      required: [holder, role_id]
+      properties:
+        holder:
+          type: object
+          additionalProperties: false
+          required: [type, id]
+          properties:
+            type:
+              $ref: "#/components/schemas/HolderType"
+            id:
+              type: string
+              format: uuid
+        role_id:
+          type: string
+          format: uuid
+    ServiceAccount:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, role, working_key_count, last_used_at, disabled, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        role:
+          $ref: "#/components/schemas/RoleRef"
+        working_key_count:
+          type: integer
+        last_used_at:
+          type: [string, "null"]
+          format: date-time
+        disabled:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+    ServiceAccountTerms:
+      type: object
+      additionalProperties: false
+      required: [name, description, role_id, disabled]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        role_id:
+          type: string
+          format: uuid
+        disabled:
+          type: boolean
+    KeyOwner:
+      type: object
+      additionalProperties: false
+      required: [type, id, name]
+      properties:
+        type:
+          type: string
+          enum: [user, service_account]
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    APIKey:
+      type: object
+      additionalProperties: false
+      required: [id, name, prefix, scopes, project_id, owner, created_by, created_at, expires_at, last_used_at, revoked_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        prefix:
+          type: string
+        scopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Permission"
+        project_id:
+          type: [string, "null"]
+          format: uuid
+        owner:
+          $ref: "#/components/schemas/KeyOwner"
+        created_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: [string, "null"]
+          format: date-time
+        revoked_at:
+          type: [string, "null"]
+          format: date-time
+    MadeAPIKey:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - prefix
+        - scopes
+        - project_id
+        - owner
+        - created_by
+        - created_at
+        - expires_at
+        - last_used_at
+        - revoked_at
+        - secret
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        prefix:
+          type: string
+        scopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Permission"
+        project_id:
+          type: [string, "null"]
+          format: uuid
+        owner:
+          $ref: "#/components/schemas/KeyOwner"
+        created_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: [string, "null"]
+          format: date-time
+        revoked_at:
+          type: [string, "null"]
+          format: date-time
+        secret:
+          type: string
+    NewAPIKey:
+      type: object
+      additionalProperties: false
+      required: [name, scopes, project_id, expires_at]
+      properties:
+        name:
+          type: string
+        scopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Permission"
+        project_id:
+          type: [string, "null"]
+          format: uuid
+          description: Limits the key to one project.
+        expires_at:
+          type: string
+          format: date-time
+          description: At most 366 days away.
+    OrganizationSummary:
+      type: object
+      additionalProperties: false
+      required: [id, slug, name, owners, member_count, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+        owners:
+          type: array
+          items:
+            type: string
+        member_count:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+    SignInProvider:
+      type: object
+      additionalProperties: false
+      required: [id, name, issuer, client_id, enabled, redirect_url, account_count, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        issuer:
+          type: string
+        client_id:
+          type: string
+        enabled:
+          type: boolean
+        redirect_url:
+          type: string
+        account_count:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    NewProvider:
+      type: object
+      additionalProperties: false
+      required: [name, issuer, client_id, client_secret]
+      properties:
+        name:
+          type: string
+        issuer:
+          type: string
+        client_id:
+          type: string
+        client_secret:
+          type: string
+          format: password
+    ProviderChange:
+      description: What is left out stays as it is.
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        client_id:
+          type: string
+        client_secret:
+          type: string
+          format: password
+        enabled:
+          type: boolean
+    System:
+      type: object
+      additionalProperties: false
+      required: [version, public_url, database_version]
+      properties:
+        version:
+          type: string
+        public_url:
+          type: string
+        database_version:
+          type: string
+    AuditActor:
+      type: object
+      additionalProperties: false
+      required: [type, id, name]
+      properties:
+        type:
+          type: string
+          enum: [user, service_account, unknown]
+        id:
+          type: [string, "null"]
+          format: uuid
+        name:
+          type: string
+    AuditTarget:
+      type: object
+      additionalProperties: false
+      required: [type, id, name]
+      properties:
+        type:
+          type: string
+        id:
+          type: [string, "null"]
+          format: uuid
+        name:
+          type: string
+    AuditEvent:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - organization_id
+        - project_id
+        - action
+        - result
+        - reason
+        - actor
+        - session_id
+        - api_key_id
+        - target
+        - details
+        - ip
+        - request_id
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        organization_id:
+          type: [string, "null"]
+          format: uuid
+        project_id:
+          type: [string, "null"]
+          format: uuid
+        action:
+          type: string
+        result:
+          $ref: "#/components/schemas/AuditResult"
+        reason:
+          type: [string, "null"]
+          description: >-
+            The `code` of the refusal, or `proof_failed` for a wrong password, code or passkey in the own account. A sign-in
+            at a provider has the reason from `GET /auth/attempt`. A sign-in without a result is `cancelled` when the person
+            gave it up and `expired` when its time passed.
+        actor:
+          $ref: "#/components/schemas/AuditActor"
+        session_id:
+          type: [string, "null"]
+          format: uuid
+        api_key_id:
+          type: [string, "null"]
+          format: uuid
+        target:
+          $ref: "#/components/schemas/AuditTarget"
+        details:
+          type: object
+        ip:
+          type: [string, "null"]
+        request_id:
+          type: string
+        created_at:
+          type: string
+          format: date-time

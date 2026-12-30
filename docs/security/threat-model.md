@@ -176,6 +176,13 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 - The database user of the application may add events and read them. It has no right to change or delete them.
 - Work outside the database writes its **intent** before and its **result** after. In Phase 1 that is only the [storage test](#a7-registering-a-storage). An intent without a result is shown as "unknown", never as done.
 - Events have names and IDs, never secrets.
+- **The result of a sign-in is an event, also when nobody is signed in:** a wrong password, code, passkey, setup secret or invitation, and what a sign-in provider answers. This is bounded. From one address Ark accepts at most 300 wrong proofs of one kind in 24 hours, and for one account 100 passwords and 100 codes. **Only a proof that Ark has checked and found wrong counts.** A right one does not, and neither does a request that Ark refuses before it checks a proof.
+- **Beginning a sign-in needs no proof, so it has a limit of its own.** For passkeys and for providers each, one address can begin 300 sign-ins in 24 hours that do not lead to a session. A sign-in takes its place before Ark stores it, and gives it back when its session begins, also after a second step. One that is given up, refused or expired keeps its place, and each still has its own event. After that, passwords and second steps still work from this address.
+- **Every sign-in that has begun ends exactly once, and exactly one event says how.** Before its time has passed, that is its result, `cancelled` when the person gives it up, or the event of the change that ended it, such as a new password, a changed provider, a sign-out or a new sign-in in the same browser. The end and its event are one transaction, and the first end wins. A wrong code or passkey in the second step is an event of its own and does not end the sign-in.
+- **A sign-in whose time has passed always ends as `expired`,** and as nothing else. Its time also ends with the session that it belongs to. A late answer, a late proof or a late cancellation has no result, and a change that removes a late sign-in writes `expired` for it first. Otherwise the running server writes it, about a minute late at most. The event names the request ID and the address of the request that began the sign-in, and nobody as the one who did it. When a sign-in at a provider continues with a second step, the provider's callback begins that step, so its `expired` names the callback.
+- **Whoever has proved something is slowed down, but has no limit per day.** Examples are a sign-in with a right password that stops at the second step, and a registration with a valid invitation for an address that already has an account.
+- **Not in the audit log:** every `429`, whatever part of Ark gives it, a call of a protected route without a valid session or key, a step of a sign-in that does not exist or has ended, a setup after the first one, and a request that Ark cannot use (`400`, `413`, `415`, `422`), unless it had a wrong proof. They go to the request log and the metrics.
+- **Four routes write no event of their own:** the invitation preview, which changes nothing, and the passkey challenge, the provider start and the passkey challenge of a second step, which only begin or continue a sign-in.
 
 | Test | Safe result |
 | --- | --- |
@@ -274,7 +281,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 ### A9. The web app
 
 - Strict content security policy without inline scripts, no foreign origins, no framing. Text from outside is shown as text, with control and direction characters made visible.
-- Cookies are `HttpOnly`, `Secure` and `SameSite`. Changing requests need the right origin and a CSRF token.
+- Cookies are `HttpOnly`, `Secure` and `SameSite`. Changing requests need the right origin and a CSRF token. Only a browser without a session and without a sign-in that has begun has no token yet: its first request needs the origin alone.
 - Answers with data of an account have `Cache-Control: private, no-store`. The browser stores no secret, and a form empties a secret after sending it.
 - **The web app claims nothing that nobody has checked.** In Phase 1 the words "protected", "verified", "restore tested", "immutable" and "proven" appear at no storage and in no summary, and nothing shows invented numbers.
 
@@ -299,7 +306,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 | `limits-every-list-and-body` | Too large, too many and too fast: a clear refusal, and other organizations are still served |
 | `ci-finding-stops-build` | A planted test secret and a package with a known hole stop the pipeline |
 
-**The surface.** `phase-1-surface` reads this list from this page and compares it with the running server, its database and its contract. #7 wrote the first entries, and each later issue adds its own here. There is no `task`, no `query` and no `value`: nothing runs in the background, no route reads a query parameter, and no field chooses a mode.
+**The surface.** `phase-1-surface` reads this list from this page and compares it with the running server, its database and its contract. #7 wrote the first entries, and each later issue adds its own here. There is no `task`: the only work in the background is that the server itself ends expired sessions and sign-ins once a minute, and nobody can order it. A `query` is a parameter that a route declares, and a `value` is a check of the database or a field of the contract that has only certain values.
 
 - **What is not declared has no effect.** The server refuses a setting outside its list. A handler gets the headers below and the query parameters that its route declares, and nothing else of them, not even the `Host`.
 - The test looks at every schema of the database, and calls each route with its own method.
@@ -308,29 +315,257 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 
 ```surface
 command healthcheck
+command migrate
 command serve
 command version
+function can_sign_in_without
 function keep_history
+function role_of_same_organization
+function uses_two_step
 header Accept
 header Accept-Encoding
+header Authorization
+header Content-Type
+header Cookie
 header If-Match
 header If-Modified-Since
 header If-None-Match
 header If-Range
 header If-Unmodified-Since
+header Origin
 header Range
+header X-Csrf-Token
+query GET /api/v1/admin/audit-events action
+query GET /api/v1/admin/audit-events actor
+query GET /api/v1/admin/audit-events cursor
+query GET /api/v1/admin/audit-events limit
+query GET /api/v1/admin/audit-events result
+query GET /api/v1/admin/audit-events since
+query GET /api/v1/admin/audit-events until
+query GET /api/v1/admin/organizations cursor
+query GET /api/v1/admin/organizations limit
+query GET /api/v1/admin/users cursor
+query GET /api/v1/admin/users limit
+query GET /api/v1/auth/providers/{provider}/callback code
+query GET /api/v1/auth/providers/{provider}/callback error
+query GET /api/v1/auth/providers/{provider}/callback iss
+query GET /api/v1/auth/providers/{provider}/callback state
+query GET /api/v1/me/sessions cursor
+query GET /api/v1/me/sessions limit
+query GET /api/v1/orgs cursor
+query GET /api/v1/orgs limit
+query GET /api/v1/orgs/{org}/api-keys cursor
+query GET /api/v1/orgs/{org}/api-keys limit
+query GET /api/v1/orgs/{org}/audit-events action
+query GET /api/v1/orgs/{org}/audit-events actor
+query GET /api/v1/orgs/{org}/audit-events cursor
+query GET /api/v1/orgs/{org}/audit-events limit
+query GET /api/v1/orgs/{org}/audit-events result
+query GET /api/v1/orgs/{org}/audit-events since
+query GET /api/v1/orgs/{org}/audit-events until
+query GET /api/v1/orgs/{org}/invitations cursor
+query GET /api/v1/orgs/{org}/invitations limit
+query GET /api/v1/orgs/{org}/members cursor
+query GET /api/v1/orgs/{org}/members limit
+query GET /api/v1/orgs/{org}/projects cursor
+query GET /api/v1/orgs/{org}/projects limit
+query GET /api/v1/orgs/{org}/projects/{project}/access cursor
+query GET /api/v1/orgs/{org}/projects/{project}/access limit
+query GET /api/v1/orgs/{org}/service-accounts cursor
+query GET /api/v1/orgs/{org}/service-accounts limit
+query GET /api/v1/orgs/{org}/teams cursor
+query GET /api/v1/orgs/{org}/teams limit
+query GET /api/v1/orgs/{org}/teams/{team}/members cursor
+query GET /api/v1/orgs/{org}/teams/{team}/members limit
+route api DELETE /api/v1/admin/sign-in-providers/{provider}
+route api DELETE /api/v1/auth/attempt
+route api DELETE /api/v1/me/authenticator-app
+route api DELETE /api/v1/me/passkeys/{passkey}
+route api DELETE /api/v1/me/providers/{provider}
+route api DELETE /api/v1/me/sessions
+route api DELETE /api/v1/me/sessions/{session}
+route api DELETE /api/v1/orgs/{org}/api-keys/{api_key}
+route api DELETE /api/v1/orgs/{org}/invitations/{invitation}
+route api DELETE /api/v1/orgs/{org}/members/{member}
+route api DELETE /api/v1/orgs/{org}/membership
+route api DELETE /api/v1/orgs/{org}/projects/{project}/access/{access}
+route api DELETE /api/v1/orgs/{org}/roles/{role}
+route api DELETE /api/v1/orgs/{org}/service-accounts/{service_account}
+route api DELETE /api/v1/orgs/{org}/teams/{team}
+route api DELETE /api/v1/orgs/{org}/teams/{team}/members/{member}
+route api GET /api/v1/admin/audit-events
+route api GET /api/v1/admin/organizations
+route api GET /api/v1/admin/sign-in-providers
+route api GET /api/v1/admin/system
+route api GET /api/v1/admin/users
+route api GET /api/v1/auth/attempt
+route api GET /api/v1/auth/config
+route api GET /api/v1/auth/providers/{provider}/callback
+route api GET /api/v1/me
+route api GET /api/v1/me/sessions
+route api GET /api/v1/me/sign-in-methods
 route api GET /api/v1/openapi.yaml
+route api GET /api/v1/orgs
+route api GET /api/v1/orgs/{org}
+route api GET /api/v1/orgs/{org}/api-keys
+route api GET /api/v1/orgs/{org}/audit-events
+route api GET /api/v1/orgs/{org}/invitations
+route api GET /api/v1/orgs/{org}/members
+route api GET /api/v1/orgs/{org}/projects
+route api GET /api/v1/orgs/{org}/projects/{project}
+route api GET /api/v1/orgs/{org}/projects/{project}/access
+route api GET /api/v1/orgs/{org}/roles
+route api GET /api/v1/orgs/{org}/service-accounts
+route api GET /api/v1/orgs/{org}/teams
+route api GET /api/v1/orgs/{org}/teams/{team}/members
 route api GET /healthz
 route api GET /readyz
 route api GET /{path...}
+route api PATCH /api/v1/admin/sign-in-providers/{provider}
+route api PATCH /api/v1/me
+route api PATCH /api/v1/me/passkeys/{passkey}
+route api PATCH /api/v1/orgs/{org}
+route api PATCH /api/v1/orgs/{org}/members/{member}
+route api PATCH /api/v1/orgs/{org}/projects/{project}
+route api PATCH /api/v1/orgs/{org}/teams/{team}
+route api POST /api/v1/admin/organizations
+route api POST /api/v1/admin/sign-in-providers
+route api POST /api/v1/admin/sign-in-providers/{provider}/test
+route api POST /api/v1/auth/attempt/code
+route api POST /api/v1/auth/attempt/passkey
+route api POST /api/v1/auth/attempt/passkey/challenge
+route api POST /api/v1/auth/attempt/register
+route api POST /api/v1/auth/invitations/preview
+route api POST /api/v1/auth/invitations/register
+route api POST /api/v1/auth/passkey/challenge
+route api POST /api/v1/auth/providers/{provider}/start
+route api POST /api/v1/auth/sign-in
+route api POST /api/v1/auth/sign-out
+route api POST /api/v1/invitations/accept
+route api POST /api/v1/me/authenticator-app
+route api POST /api/v1/me/authenticator-app/confirm
+route api POST /api/v1/me/passkeys
+route api POST /api/v1/me/passkeys/challenge
+route api POST /api/v1/me/providers/{provider}/connect
+route api POST /api/v1/me/recovery-codes
+route api POST /api/v1/orgs/{org}/api-keys
+route api POST /api/v1/orgs/{org}/invitations
+route api POST /api/v1/orgs/{org}/projects
+route api POST /api/v1/orgs/{org}/roles
+route api POST /api/v1/orgs/{org}/service-accounts
+route api POST /api/v1/orgs/{org}/service-accounts/{service_account}/api-keys
+route api POST /api/v1/orgs/{org}/teams
+route api POST /api/v1/orgs/{org}/teams/{team}/members
+route api POST /api/v1/setup
+route api PUT /api/v1/me/password
+route api PUT /api/v1/orgs/{org}/projects/{project}/access
+route api PUT /api/v1/orgs/{org}/roles/{role}
+route api PUT /api/v1/orgs/{org}/service-accounts/{service_account}
 route metrics GET /metrics
 setting ARK_CONFIG_FILE
 setting ARK_DATABASE_URL_FILE
 setting ARK_DATA_DIR
 setting ARK_HTTP_ADDR
 setting ARK_METRICS_ADDR
+setting ARK_MIGRATION_DATABASE_URL_FILE
+setting ARK_PRIVATE_TARGETS
+setting ARK_PUBLIC_URL
+setting ARK_SECRET_KEY_FILE
+setting ARK_SETUP_SECRET_FILE
 setting ARK_TRUSTED_PROXIES
+table api_keys
+table audit_events
+table authenticator_apps
+table identity_providers
+table instance
+table invitations
+table memberships
+table organizations
+table passkeys
+table project_access
+table project_permissions
+table projects
+table recovery_codes
+table roles
 table schema_migrations
+table service_accounts
+table sessions
+table sign_in_attempts
+table sign_in_guesses
+table sign_in_method_setups
+table team_members
+table teams
+table user_identities
+table users
+value api_keys CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
+value api_keys CHECK ((cardinality(scopes) > 0))
+value api_keys CHECK ((num_nonnulls(user_id, service_account_id) = 1))
+value api_keys CHECK ((octet_length(secret_hash) = 32))
+value audit_events CHECK (((actor_type = 'unknown'::text) = (actor_id IS NULL)))
+value audit_events CHECK (((result = 'refused'::text) = (reason IS NOT NULL)))
+value audit_events CHECK ((actor_type = ANY (ARRAY['user'::text, 'service_account'::text, 'unknown'::text])))
+value audit_events CHECK ((result = ANY (ARRAY['done'::text, 'refused'::text])))
+value contract/components/schemas/Account/properties/instance_admin boolean
+value contract/components/schemas/Account/properties/two_step boolean
+value contract/components/schemas/Arrival/properties/step [signed_in second_step]
+value contract/components/schemas/AuditActor/properties/type [user service_account unknown]
+value contract/components/schemas/AuditResult [done refused]
+value contract/components/schemas/Connection/properties/enabled boolean
+value contract/components/schemas/HolderType [team member service_account]
+value contract/components/schemas/KeyOwner/properties/type [user service_account]
+value contract/components/schemas/Member/properties/administrator boolean
+value contract/components/schemas/Member/properties/two_step boolean
+value contract/components/schemas/OwnAccount/properties/instance_admin boolean
+value contract/components/schemas/OwnAccount/properties/two_step boolean
+value contract/components/schemas/Permission [org:read org:update member:read member:manage role:manage team:manage service_account:manage api_key:read api_key:create api_key:revoke audit:read project:create project:read project:update project:grant backup:read backup:create contents:release restore:new restore:overwrite repository:manage backup:delete retention:change encryption:manage agent:manage hook:manage approval:decide approver:manage]
+value contract/components/schemas/ProviderChange/properties/enabled boolean
+value contract/components/schemas/Role/properties/built_in boolean
+value contract/components/schemas/SecondStepCode/properties/method [authenticator_app recovery_code]
+value contract/components/schemas/SecondStepMethod [authenticator_app passkey recovery_code]
+value contract/components/schemas/ServiceAccount/properties/disabled boolean
+value contract/components/schemas/ServiceAccountTerms/properties/disabled boolean
+value contract/components/schemas/Session/properties/current boolean
+value contract/components/schemas/SignInAttempt/properties/connecting boolean
+value contract/components/schemas/SignInAttempt/properties/reason [cancelled provider_failed email_unverified not_connected connected_elsewhere already_connected signed_out <nil>]
+value contract/components/schemas/SignInAttempt/properties/step [none signed_in register connected refused second_step]
+value contract/components/schemas/SignInConfig/properties/passkeys boolean
+value contract/components/schemas/SignInConfig/properties/setup_open boolean
+value contract/components/schemas/SignInMethods/properties/passkeys_available boolean
+value contract/components/schemas/SignInProvider/properties/enabled boolean
+value identity_providers CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
+value instance CHECK (only_row)
+value invitations CHECK ((email = lower(btrim(email))))
+value invitations CHECK ((octet_length(token_hash) = 32))
+value organizations CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
+value organizations CHECK ((slug ~ '^[a-z0-9][a-z0-9-]{0,46}[a-z0-9]$'::text))
+value passkeys CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
+value project_access CHECK ((num_nonnulls(team_id, user_id, service_account_id) = 1))
+value projects CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
+value projects CHECK ((char_length(description) <= 500))
+value projects CHECK ((slug ~ '^[a-z0-9][a-z0-9-]{0,46}[a-z0-9]$'::text))
+value recovery_codes CHECK ((octet_length(code_hash) = 32))
+value roles CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
+value roles CHECK (((organization_id IS NOT NULL) = (key ~~ 'custom-%'::text)))
+value roles CHECK ((char_length(description) <= 500))
+value roles CHECK ((key ~ '^[a-z][a-z0-9-]{1,46}$'::text))
+value service_accounts CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
+value service_accounts CHECK ((char_length(description) <= 500))
+value sessions CHECK ((octet_length(token_hash) = 32))
+value sign_in_attempts CHECK (((NOT connecting) OR (session_id IS NOT NULL)))
+value sign_in_attempts CHECK (((provider_id IS NOT NULL) OR (stage = ANY (ARRAY['second_step'::text, 'passkey'::text]))))
+value sign_in_attempts CHECK (((stage <> 'register'::text) OR (num_nonnulls(subject, email, name, invitation_hash) = 4)))
+value sign_in_attempts CHECK (((stage <> 'second_step'::text) OR (num_nonnulls(user_id, method) = 2)))
+value sign_in_attempts CHECK (((stage = 'refused'::text) = (reason IS NOT NULL)))
+value sign_in_attempts CHECK ((method = ANY (ARRAY['password'::text, 'provider'::text])))
+value sign_in_attempts CHECK ((octet_length(token_hash) = 32))
+value sign_in_attempts CHECK ((stage = ANY (ARRAY['provider'::text, 'returned'::text, 'register'::text, 'connected'::text, 'refused'::text, 'second_step'::text, 'passkey'::text])))
+value sign_in_guesses CHECK ((octet_length(key_hash) = 32))
+value sign_in_method_setups CHECK ((((method = 'authenticator_app'::text) AND (sealed_secret IS NOT NULL) AND (ceremony IS NULL)) OR ((method = 'passkey'::text) AND (ceremony IS NOT NULL) AND (sealed_secret IS NULL))))
+value teams CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
+value teams CHECK ((char_length(description) <= 500))
+value users CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
+value users CHECK (((email = lower(btrim(email))) AND ((length(email) >= 3) AND (length(email) <= 254))))
+value users CHECK (((password_hash IS NULL) = (password_changed_at IS NULL)))
 ```
 
 ### Which issue writes which test

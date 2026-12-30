@@ -8,8 +8,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database/databasetest"
@@ -45,7 +49,7 @@ func with(address url.URL, parameters ...string) string {
 	for i := 0; i < len(parameters); i += 2 {
 		query.Set(parameters[i], parameters[i+1])
 	}
-	address.RawQuery = query.Encode()
+	address.RawQuery = strings.ReplaceAll(query.Encode(), "+", "%20")
 	return address.String()
 }
 
@@ -156,5 +160,75 @@ func TestConnectErrorsHoldNoTextOfOthers(t *testing.T) {
 		case !strings.Contains(err.Error(), tc.want):
 			t.Errorf("%s: error = %v, want %q", name, err, tc.want)
 		}
+	}
+}
+
+func TestConnectDecidesTheSettingsOfTheSession(t *testing.T) {
+	own := databasetest.URL(t)
+	user := pgx.Identifier{own.User.Username()}.Sanitize()
+	pool, err := database.Connect(t.Context(), secret.New(own.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	for _, statement := range []string{
+		"CREATE SCHEMA " + user, "ALTER ROLE " + user + " SET default_transaction_isolation = 'serializable'", "ALTER ROLE " + user + " SET search_path = 'elsewhere'",
+	} {
+		if _, err := pool.Exec(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, address := range map[string]string{
+		"settings of the role": own.String(),
+		"settings in the URL":  with(*own, "default_transaction_isolation", "repeatable read", "search_path", "elsewhere"),
+		"options in the URL":   with(*own, "options", `-c default_transaction_isolation=repeatable\ read -c search_path=elsewhere`),
+	} {
+		pool, err := database.Connect(t.Context(), secret.New(address))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var isolation, path string
+		if err := pool.QueryRow(t.Context(), `SELECT current_setting('transaction_isolation'), current_setting('search_path')`).Scan(&isolation, &path); err != nil {
+			t.Fatal(err)
+		}
+		if isolation != "read committed" || path != "public, pg_temp" {
+			t.Errorf("%s: %s with the path %s", name, isolation, path)
+		}
+		pool.Close()
+	}
+}
+
+func TestEndpointsNamesEveryDatabaseServer(t *testing.T) {
+	own := databasetest.URL(t)
+	first, reached := own.Host, map[string]bool{}
+	own.Host += ",second.example.com:6432,[2606:4700::5]:5433," + first
+	pool, err := database.Connect(t.Context(), secret.New(own.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := pool.AcquireFunc(t.Context(), func(conn *pgxpool.Conn) error {
+		reached[conn.Conn().PgConn().Conn().RemoteAddr().String()] = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reached[first] = true
+	found := database.Endpoints(pool)
+	named := slices.DeleteFunc(slices.Clone(found), func(address string) bool { return reached[address] })
+	if len(found) != len(reached)+2 || !slices.Equal(named, []string{"second.example.com:6432", "[2606:4700::5]:5433"}) {
+		t.Errorf("servers = %q, want also %v", found, reached)
+	}
+	cfg, err := pgxpool.ParseConfig("postgres://ark@/ark?host=/run/postgresql,third.example.com&sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lazy, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lazy.Close()
+	if found := database.Endpoints(lazy); !slices.Equal(found, []string{"third.example.com:5432"}) {
+		t.Errorf("servers beside a socket = %q", found)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -23,11 +24,15 @@ import (
 
 const (
 	configFile    = "ARK_CONFIG_FILE"
+	migrationURL  = "ARK_MIGRATION_DATABASE_URL_FILE"
 	largestSecret = 16 << 10
 )
 
+const shortestKey = 32
+
 var Settings = []string{
-	configFile, "ARK_DATABASE_URL_FILE", "ARK_DATA_DIR", "ARK_HTTP_ADDR", "ARK_METRICS_ADDR", "ARK_TRUSTED_PROXIES",
+	configFile, "ARK_DATABASE_URL_FILE", "ARK_DATA_DIR", "ARK_HTTP_ADDR", "ARK_METRICS_ADDR", migrationURL, "ARK_PRIVATE_TARGETS",
+	"ARK_PUBLIC_URL", "ARK_SECRET_KEY_FILE", "ARK_SETUP_SECRET_FILE", "ARK_TRUSTED_PROXIES",
 }
 
 type Config struct {
@@ -36,29 +41,55 @@ type Config struct {
 	TrustedProxies []netip.Prefix
 	DatabaseURL    secret.Secret
 	DataDir        string
+	PublicURL      *url.URL
+	SecretKey      secret.Secret
+	SetupSecret    secret.Secret
+	PrivateTargets []string
+}
+
+type Migration struct {
+	DatabaseURL    secret.Secret
+	ApplicationURL secret.Secret
 }
 
 func Load(lookup func(string) (string, bool)) (Config, error) {
-	l := &loader{lookup: lookup}
-	if path, _ := l.environment(configFile); path != "" {
-		l.file = l.settings(path)
-	}
+	l := newLoader(lookup)
 	c := Config{
 		HTTPAddr:       l.address("ARK_HTTP_ADDR", "127.0.0.1:8080"),
 		MetricsAddr:    l.address("ARK_METRICS_ADDR", "127.0.0.1:9090"),
 		TrustedProxies: l.prefixes("ARK_TRUSTED_PROXIES"),
 		DatabaseURL:    l.secret("ARK_DATABASE_URL_FILE"),
 		DataDir:        l.str("ARK_DATA_DIR", ""),
+		PublicURL:      l.publicURL("ARK_PUBLIC_URL"),
+		SecretKey:      l.key("ARK_SECRET_KEY_FILE"),
+		PrivateTargets: l.targets("ARK_PRIVATE_TARGETS"),
+	}
+	if l.str("ARK_SETUP_SECRET_FILE", "") != "" {
+		c.SetupSecret = l.key("ARK_SETUP_SECRET_FILE")
 	}
 	if !filepath.IsAbs(c.DataDir) {
 		l.fail("ARK_DATA_DIR", "is required and must be an absolute directory path")
+	}
+	return c, errors.Join(l.errs...)
+}
+
+func LoadMigration(lookup func(string) (string, bool)) (Migration, error) {
+	l := newLoader(lookup)
+	m := Migration{DatabaseURL: l.secret(migrationURL), ApplicationURL: l.secret("ARK_DATABASE_URL_FILE")}
+	return m, errors.Join(l.errs...)
+}
+
+func newLoader(lookup func(string) (string, bool)) *loader {
+	l := &loader{lookup: lookup}
+	if path, _ := l.environment(configFile); path != "" {
+		l.file = l.settings(path)
 	}
 	for _, name := range slices.Sorted(maps.Keys(l.file)) {
 		if name == configFile || !slices.Contains(Settings, name) {
 			l.fail(configFile, "has "+name+", which is not a setting")
 		}
 	}
-	return c, errors.Join(l.errs...)
+	return l
 }
 
 type loader struct {
@@ -127,6 +158,42 @@ func (l *loader) secret(name string) secret.Secret {
 		l.fail(name, refusal)
 	}
 	return secret.New(value)
+}
+
+func (l *loader) key(name string) secret.Secret {
+	key := l.secret(name)
+	if n := len(key.Reveal()); n > 0 && n < shortestKey {
+		l.fail(name, fmt.Sprintf("must name a file with at least %d characters", shortestKey))
+	}
+	return key
+}
+
+func (l *loader) publicURL(name string) *url.URL {
+	address, err := url.Parse(l.str(name, ""))
+	if err != nil || address.Scheme != "https" || address.Hostname() == "" || address.User != nil ||
+		strings.Trim(address.Path, "/") != "" || address.RawQuery != "" || address.Fragment != "" {
+		l.fail(name, "is required and must be an https address without a path, such as https://ark.example.com")
+		return nil
+	}
+	return &url.URL{Scheme: "https", Host: strings.TrimSuffix(strings.ToLower(address.Host), ":443")}
+}
+
+func (l *loader) targets(name string) []string {
+	var out []string
+	number := 0
+	for item := range strings.SplitSeq(l.str(name, ""), ",") {
+		number++
+		if item = strings.ToLower(strings.TrimSpace(item)); item == "" {
+			continue
+		}
+		host, port, err := net.SplitHostPort(item)
+		if _, bad := strconv.ParseUint(port, 10, 16); err != nil || bad != nil || host == "" {
+			l.fail(name, fmt.Sprintf("entry %d is not a host and port such as storage.example.com:9000", number))
+			continue
+		}
+		out = append(out, item)
+	}
+	return out
 }
 
 func readSecret(path string) (value, refusal string) {

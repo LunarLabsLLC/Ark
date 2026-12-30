@@ -46,3 +46,45 @@ Both fonts are in [`packages/brand/design/fonts`](packages/brand/design/fonts) a
 | Inter | Copyright 2020 The Inter Project Authors (<https://github.com/rsms/inter>) | SIL Open Font License 1.1, [`Inter-OFL.txt`](packages/brand/design/fonts/Inter-OFL.txt) |
 
 JetBrains Mono is named in the design system and is not in the repository yet. The change that adds it adds its line and its `OFL.txt` here.
+
+## Go modules
+
+These modules and the Go standard library are compiled into `ark-server`. The versions are in [`go.mod`](go.mod). This repository has no copy of them: Go downloads them, each with its full licence text.
+
+**The container image has only the licence of Ark so far.** Before an image is published, it also needs this page and the full licence texts of these modules.
+
+| Module | Copyright | Licence |
+| --- | --- | --- |
+| Go standard library, `golang.org/x/crypto`, `x/oauth2`, `x/sync`, `x/sys`, `x/text`, `x/time` | 2009 The Go Authors | BSD-3-Clause |
+| `google.golang.org/protobuf` | 2018 The Go Authors | BSD-3-Clause |
+| `github.com/google/uuid` | 2009, 2014 Google Inc. | BSD-3-Clause |
+| `github.com/go-webauthn/webauthn` | 2025 github.com/go-webauthn/webauthn authors | BSD-3-Clause |
+| `github.com/go-webauthn/x` | 2021-2023 github.com/go-webauthn authors | BSD-3-Clause |
+| `github.com/munnerz/goautoneg` | 2011 Open Knowledge Foundation Ltd. | BSD-3-Clause |
+| `github.com/jackc/pgx/v5` | 2013-2021 Jack Christensen | MIT |
+| `github.com/jackc/puddle/v2` | 2018 Jack Christensen | MIT |
+| `github.com/jackc/pgpassfile` | 2019 Jack Christensen | MIT |
+| `github.com/jackc/pgservicefile` | 2020 Jack Christensen | MIT |
+| `github.com/beorn7/perks` | 2013 Blake Mizerany | MIT |
+| `github.com/boombuler/barcode` | 2014 Florian Sundermann | MIT |
+| `github.com/cespare/xxhash/v2` | 2016 Caleb Spare | MIT |
+| `github.com/fxamacker/cbor/v2` | 2019-present Faye Amacker | MIT |
+| `github.com/go-viper/mapstructure/v2` | 2013 Mitchell Hashimoto | MIT |
+| `github.com/golang-jwt/jwt/v5` | 2012 Dave Grijalva, 2021 golang-jwt maintainers | MIT |
+| `github.com/philhofer/fwd` | 2014-2015 Philip Hofer | MIT |
+| `github.com/tinylib/msgp` | 2014 Philip Hofer, portions 2009 The Go Authors | MIT |
+| `github.com/x448/float16` | 2019 Montgomery Edwards⁴⁴⁸ and Faye Amacker | MIT |
+| `github.com/coreos/go-oidc/v3` | 2014 CoreOS, Inc | Apache-2.0 |
+| `github.com/go-jose/go-jose/v4` | The authors of go-jose | Apache-2.0 |
+| `github.com/google/go-tpm` | The authors of go-tpm | Apache-2.0 |
+| `github.com/pquerna/otp` | 2014 Paul Querna | Apache-2.0 |
+| `github.com/prometheus/client_golang`, `client_model` | 2012-2015 The Prometheus Authors | Apache-2.0 |
+| `github.com/prometheus/common` | 2015 The Prometheus Authors | Apache-2.0 |
+| `github.com/prometheus/procfs` | 2014-2015 The Prometheus Authors | Apache-2.0 |
+
+From the `NOTICE` files of the modules under Apache-2.0:
+
+- `go-oidc` includes software developed at CoreOS, Inc. (<http://www.coreos.com/>).
+- `otp` includes software developed by Paul Querna (<http://paul.querna.org/>).
+- `client_golang`, `client_model`, `common` and `procfs` include software developed at SoundCloud Ltd. (<http://soundcloud.com/>).
+- `client_golang` includes perks, Copyright 2013-2015 Blake Mizerany, Björn Rabenstein, and Go support for Protocol Buffers, Copyright 2010 The Go Authors.

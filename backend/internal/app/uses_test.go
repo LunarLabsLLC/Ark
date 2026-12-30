@@ -5,57 +5,116 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-var watched = map[string][]string{
-	"flag":                  nil,
-	"golang.org/x/sys/unix": nil,
-	"os":                    nil,
-	"os/exec":               nil,
-	"os/signal":             nil,
-	"plugin":                nil,
-	"syscall":               nil,
-	"unsafe":                nil,
-	"context":               {"AfterFunc"},
-	"net/http":              {"DefaultClient", "DefaultTransport", "Get", "Head", "Post", "PostForm", "ProxyFromEnvironment"},
-	"time":                  {"AfterFunc", "NewTicker", "NewTimer", "Tick"},
+type search struct {
+	names    map[string][]string
+	reviewed []string
 }
 
-var reviewedUses = []string{
-	"code backend/cmd/ark-server/main.go load os.LookupEnv",
-	"code backend/cmd/ark-server/main.go main os.Args",
-	"code backend/cmd/ark-server/main.go main os.Exit",
-	"code backend/cmd/ark-server/main.go main os.Stderr",
-	"code backend/cmd/ark-server/main.go run os/signal.NotifyContext",
-	"code backend/cmd/ark-server/main.go run syscall.SIGINT",
-	"code backend/cmd/ark-server/main.go run syscall.SIGTERM",
-	"code backend/cmd/ark-server/main.go serve os.Stdout",
-	"code backend/internal/app/app.go Serve Go",
-	"code backend/internal/app/app.go prepareDataDir os.CreateTemp",
-	"code backend/internal/app/app.go prepareDataDir os.MkdirAll",
-	"code backend/internal/app/app.go prepareDataDir os.Remove",
-	"code backend/internal/app/app.go serve context.AfterFunc",
-	"code backend/internal/platform/config/config.go readSecret os.Getegid",
-	"code backend/internal/platform/config/config.go readSecret os.Getgroups",
-	"code backend/internal/platform/config/config.go readSecret os.O_RDONLY",
-	"code backend/internal/platform/config/config.go readSecret os.OpenFile",
-	"code backend/internal/platform/config/config.go readSecret syscall.O_NONBLOCK",
-	"code backend/internal/platform/config/config.go readSecret syscall.Stat_t",
-	"code backend/internal/platform/config/config.go settings os.ReadFile",
-	"code backend/internal/platform/database/database.go configuration os.Environ",
-	"code backend/internal/platform/fault/fault.go Describe os.ErrDeadlineExceeded",
-	"code backend/internal/platform/fault/fault.go Describe syscall.Errno",
+var hiddenWork = search{
+	names: map[string][]string{
+		"go":                    nil,
+		"flag":                  nil,
+		"golang.org/x/sys/unix": nil,
+		"os":                    nil,
+		"os/exec":               nil,
+		"os/signal":             nil,
+		"plugin":                nil,
+		"syscall":               nil,
+		"unsafe":                nil,
+		"context":               {"AfterFunc"},
+		"net/http":              {"DefaultClient", "DefaultTransport", "Get", "Head", "Post", "PostForm", "ProxyFromEnvironment"},
+		"time":                  {"AfterFunc", "NewTicker", "NewTimer", "Tick"},
+	},
+	reviewed: []string{
+		"code backend/cmd/ark-server/main.go load os.LookupEnv",
+		"code backend/cmd/ark-server/main.go main os.Args",
+		"code backend/cmd/ark-server/main.go main os.Exit",
+		"code backend/cmd/ark-server/main.go main os.Stderr",
+		"code backend/cmd/ark-server/main.go run os/signal.NotifyContext",
+		"code backend/cmd/ark-server/main.go run syscall.SIGINT",
+		"code backend/cmd/ark-server/main.go run syscall.SIGTERM",
+		"code backend/cmd/ark-server/main.go logger os.Stdout",
+		"code backend/internal/app/app.go Serve Go",
+		"code backend/internal/app/app.go Serve Go",
+		"code backend/internal/app/app.go prepareDataDir os.CreateTemp",
+		"code backend/internal/app/app.go prepareDataDir os.MkdirAll",
+		"code backend/internal/app/app.go prepareDataDir os.Remove",
+		"code backend/internal/app/app.go serve context.AfterFunc",
+		"code backend/internal/platform/config/config.go readSecret os.Getegid",
+		"code backend/internal/platform/config/config.go readSecret os.Getgroups",
+		"code backend/internal/platform/config/config.go readSecret os.O_RDONLY",
+		"code backend/internal/platform/config/config.go readSecret os.OpenFile",
+		"code backend/internal/platform/config/config.go readSecret syscall.O_NONBLOCK",
+		"code backend/internal/platform/config/config.go readSecret syscall.Stat_t",
+		"code backend/internal/platform/config/config.go settings os.ReadFile",
+		"code backend/internal/platform/database/database.go configuration os.Environ",
+		"code backend/internal/platform/fault/fault.go Describe os.ErrDeadlineExceeded",
+		"code backend/internal/platform/fault/fault.go Describe syscall.Errno",
+	},
 }
 
-func differences(t *testing.T, edit ...string) []string {
+var connections = search{
+	names: map[string][]string{
+		"net": {
+			"Dial*", "DefaultResolver", "FileConn", "FilePacketConn", "ListenIP", "ListenMulticastUDP", "ListenPacket", "ListenUDP", "ListenUnixgram",
+			"Lookup*", "Resolve*",
+		},
+		"net/http":                          {"Client", "DefaultClient", "DefaultTransport", "Get", "Head", "Post*", "ProxyFromEnvironment", "Transport"},
+		"net/http/httputil":                 nil,
+		"net/rpc":                           nil,
+		"net/rpc/jsonrpc":                   nil,
+		"net/smtp":                          nil,
+		"net/textproto":                     {"Dial"},
+		"crypto/tls":                        {"Client", "Dial*"},
+		"log/syslog":                        nil,
+		"github.com/coreos/go-oidc/v3/oidc": {"ClientContext", "NewProvider", "NewRemoteKeySet"},
+		"github.com/jackc/pgx/v5":           {"Connect*"},
+		"github.com/jackc/pgx/v5/pgconn":    {"Connect*"},
+		"github.com/jackc/pgx/v5/pgxpool":   {"New*"},
+		"golang.org/x/oauth2":               {"HTTPClient", "NewClient", "Transport"},
+	},
+	reviewed: []string{
+		"code backend/cmd/ark-server/main.go healthcheck net/http.Client",
+		"code backend/cmd/ark-server/main.go healthcheck net/http.Transport",
+		"code backend/internal/identity/openid/check.go Test github.com/coreos/go-oidc/v3/oidc.ClientContext",
+		"code backend/internal/identity/openid/openid.go Finish github.com/coreos/go-oidc/v3/oidc.ClientContext",
+		"code backend/internal/identity/openid/openid.go New net/http.Client",
+		"code backend/internal/identity/openid/openid.go net/http.Client",
+		"code backend/internal/identity/openid/openid.go read github.com/coreos/go-oidc/v3/oidc.ClientContext",
+		"code backend/internal/identity/openid/openid.go read github.com/coreos/go-oidc/v3/oidc.NewProvider",
+		"code backend/internal/platform/database/database.go Connect github.com/jackc/pgx/v5/pgxpool.NewWithConfig",
+		"code backend/internal/platform/egress/egress.go Internet net.DefaultResolver",
+		"code backend/internal/platform/egress/egress.go Internet net.Dialer",
+		"code backend/internal/platform/egress/egress.go NewClient net/http.Client",
+		"code backend/internal/platform/egress/egress.go NewClient net/http.Client",
+		"code backend/internal/platform/egress/egress.go NewClient net/http.Transport",
+		"code backend/internal/platform/egress/egress.go net/http.Transport",
+	},
+}
+
+var majorVersion = regexp.MustCompile(`/v[0-9]+$`)
+
+func (s search) watches(from, name string) bool {
+	names, watched := s.names[from]
+	return watched && (names == nil || slices.ContainsFunc(names, func(pattern string) bool {
+		prefix, open := strings.CutSuffix(pattern, "*")
+		return name == pattern || open && strings.HasPrefix(name, prefix)
+	}))
+}
+
+func (s search) differences(t *testing.T, edit ...string) []string {
 	t.Helper()
 	const format = `{{with .Module}}{{if .Main}}{{range $.GoFiles}}{{$.Dir}}/{{.}}
 {{end}}{{range $.IgnoredGoFiles}}{{$.Dir}}/{{.}}
@@ -80,12 +139,12 @@ func differences(t *testing.T, edit ...string) []string {
 			t.Fatal(err)
 		}
 		if !strings.HasSuffix(name, "_test.go") {
-			for _, use := range uses(t, name, []byte(strings.NewReplacer(edit...).Replace(string(source)))) {
+			for _, use := range s.uses(t, name, []byte(strings.NewReplacer(edit...).Replace(string(source)))) {
 				surplus[use]++
 			}
 		}
 	}
-	for _, use := range reviewedUses {
+	for _, use := range s.reviewed {
 		surplus[use]--
 	}
 	var different []string
@@ -97,24 +156,25 @@ func differences(t *testing.T, edit ...string) []string {
 	return different
 }
 
-func uses(t *testing.T, name string, source []byte) []string {
+func (s search) uses(t *testing.T, name string, source []byte) []string {
 	t.Helper()
 	file, err := parser.ParseFile(token.NewFileSet(), name, source, parser.SkipObjectResolution)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var found []string
+	_, work := s.names["go"]
 	imports := map[string]string{}
 	for _, spec := range file.Imports {
 		from, err := strconv.Unquote(spec.Path.Value)
 		if err != nil {
 			t.Fatal(err)
 		}
-		as := path.Base(from)
+		as := path.Base(majorVersion.ReplaceAllString(from, ""))
 		if spec.Name != nil {
 			as = spec.Name.Name
 		}
-		if _, watch := watched[from]; watch && (as == "." || as == "_") {
+		if _, watch := s.names[from]; watch && (as == "." || as == "_") {
 			found = append(found, "code "+name+" imports "+from+" as "+as)
 		}
 		imports[as] = from
@@ -127,16 +187,15 @@ func uses(t *testing.T, name string, source []byte) []string {
 		ast.Inspect(declaration, func(node ast.Node) bool {
 			switch node := node.(type) {
 			case *ast.GoStmt:
-				found = append(found, place+"go")
+				if work {
+					found = append(found, place+"go")
+				}
 			case *ast.SelectorExpr:
-				if node.Sel.Name == "Go" {
+				if work && node.Sel.Name == "Go" {
 					found = append(found, place+"Go")
 				}
-				if from, ok := node.X.(*ast.Ident); ok {
-					names, watch := watched[imports[from.Name]]
-					if watch && (names == nil || slices.Contains(names, node.Sel.Name)) {
-						found = append(found, place+imports[from.Name]+"."+node.Sel.Name)
-					}
+				if from, ok := node.X.(*ast.Ident); ok && s.watches(imports[from.Name], node.Sel.Name) {
+					found = append(found, place+imports[from.Name]+"."+node.Sel.Name)
 				}
 			}
 			return true
@@ -144,4 +203,77 @@ func uses(t *testing.T, name string, source []byte) []string {
 	}
 	slices.Sort(found)
 	return found
+}
+
+var reviewedLibraries = []string{
+	"github.com/coreos/go-oidc/v3/oidc",
+	"github.com/go-webauthn/webauthn/protocol",
+	"github.com/go-webauthn/webauthn/webauthn",
+	"github.com/google/uuid",
+	"github.com/jackc/pgx/v5",
+	"github.com/jackc/pgx/v5/pgconn",
+	"github.com/jackc/pgx/v5/pgtype",
+	"github.com/jackc/pgx/v5/pgxpool",
+	"github.com/pquerna/otp",
+	"github.com/pquerna/otp/totp",
+	"github.com/prometheus/client_golang/prometheus",
+	"github.com/prometheus/client_golang/prometheus/collectors",
+	"github.com/prometheus/client_golang/prometheus/promhttp",
+	"golang.org/x/crypto/argon2",
+	"golang.org/x/oauth2",
+	"golang.org/x/sync/errgroup",
+	"golang.org/x/text/unicode/norm",
+	"golang.org/x/time/rate",
+}
+
+func TestA8Code(t *testing.T) {
+	t.Run("egress-only-one-client", func(t *testing.T) {
+		t.Parallel()
+		for _, difference := range connections.differences(t) {
+			t.Errorf("%s: the reviewed list does not have this number of uses, so something else can open a connection", difference)
+		}
+		out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "-f", `{{with .Module}}{{if .Main}}{{join $.Imports "\n"}}{{end}}{{end}}`, "../../cmd/ark-server").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		libraries := map[string]bool{}
+		for _, from := range strings.Fields(string(out)) {
+			if host, _, _ := strings.Cut(from, "/"); strings.Contains(host, ".") && !strings.HasPrefix(from, "github.com/LunarLabsLLC/Ark/") {
+				libraries[from] = true
+			}
+		}
+		if used := slices.Sorted(maps.Keys(libraries)); !slices.Equal(used, reviewedLibraries) {
+			t.Errorf("the server uses the libraries %q, and %q were reviewed for connections of their own", used, reviewedLibraries)
+		}
+		for body, want := range map[string]string{
+			`import "net"; func f() { net.Dial("tcp", "") }`:                                   "code x.go f net.Dial",
+			`import "net"; func f() { net.DialTimeout("tcp", "", 0) }`:                         "code x.go f net.DialTimeout",
+			`import n "net"; func f() { d := n.Dialer{}; d.Dial("tcp", "") }`:                  "code x.go f net.Dialer",
+			`import . "net"; func f() { Dial("tcp", "") }`:                                     "code x.go imports net as .",
+			`import "net"; func f() { net.LookupHost("") }`:                                    "code x.go f net.LookupHost",
+			`import "net/http"; var c http.Client`:                                             "code x.go net/http.Client",
+			`import "net/http"; func f() { new(http.Client).Get("") }`:                         "code x.go f net/http.Client",
+			`import "net/http"; func f() { http.DefaultClient.Do(nil) }`:                       "code x.go f net/http.DefaultClient",
+			`import "net/http"; func f() { http.PostForm("", nil) }`:                           "code x.go f net/http.PostForm",
+			`import "net/http"; var t http.RoundTripper = &http.Transport{}`:                   "code x.go net/http.Transport",
+			`import "net/http/httputil"; func f() { httputil.NewSingleHostReverseProxy(nil) }`: "code x.go f net/http/httputil.NewSingleHostReverseProxy",
+			`import "crypto/tls"; func f() { tls.Dial("tcp", "", nil) }`:                       "code x.go f crypto/tls.Dial",
+			`import "net/smtp"; func f() { smtp.SendMail("", nil, "", nil, nil) }`:             "code x.go f net/smtp.SendMail",
+			`import "github.com/jackc/pgx/v5"; func f() { pgx.Connect(nil, "") }`:              "code x.go f github.com/jackc/pgx/v5.Connect",
+			`import "net"; import "net/http"; func f(http.Handler) { net.ParseIP("") }`:        "",
+		} {
+			if found := strings.Join(connections.uses(t, "x.go", []byte("package x; "+body)), "; "); found != want {
+				t.Errorf("%s: found %q, want %q", body, found, want)
+			}
+		}
+		for want, edit := range map[string][]string{
+			"+1 code backend/internal/app/app.go Serve net/http.Get":                  {"return group.Wait()", `http.Get(""); return group.Wait()`},
+			"+1 code backend/cmd/ark-server/main.go healthcheck net/http.Client":      {"client.Do(request)", "client.Do(request); new(http.Client).Do(request)"},
+			"+1 code backend/internal/platform/egress/egress.go NewClient net.Dialer": {"c := &client{network: network, rules: rules}", "c := &client{network: network, rules: rules}; new(net.Dialer).Dial(\"\", \"\")"},
+		} {
+			if found := strings.Join(connections.differences(t, edit...), "; "); found != want {
+				t.Errorf("%s: found %q, want %q", edit[1], found, want)
+			}
+		}
+	})
 }

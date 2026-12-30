@@ -5,9 +5,11 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/fault"
@@ -32,6 +34,20 @@ func Connect(ctx context.Context, url secret.Secret) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
+func Endpoints(pool *pgxpool.Pool) []string {
+	first := pool.Config().ConnConfig
+	var found []string
+	if reached, known := first.Tracer.(*peers); known {
+		found = reached.addresses()
+	}
+	for _, at := range append([]*pgconn.FallbackConfig{{Host: first.Host, Port: first.Port}}, first.Fallbacks...) {
+		if network, address := pgconn.NetworkAddress(at.Host, at.Port); network == "tcp" && !slices.Contains(found, address) {
+			found = append(found, address)
+		}
+	}
+	return found
+}
+
 var libpqVariable = regexp.MustCompile(`^PG([A-Z]+|CONNECT_TIMEOUT)$`)
 
 func configuration(url string) (*pgxpool.Config, error) {
@@ -47,6 +63,9 @@ func configuration(url string) (*pgxpool.Config, error) {
 			return nil, err
 		}
 		if cfg, err := pgxpool.ParseConfig(scheme + "://" + address); err == nil {
+			cfg.ConnConfig.RuntimeParams["default_transaction_isolation"] = "read committed"
+			cfg.ConnConfig.RuntimeParams["search_path"] = "public, pg_temp"
+			cfg.ConnConfig.Tracer = &peers{}
 			return cfg, nil
 		}
 	}

@@ -322,6 +322,24 @@ function Methods({ methods, requiresTwoStep }: { methods: Schema["SignInMethods"
   );
 }
 
+function Browser({ name }: { name: string }) {
+  const characters = [...name];
+  if (characters.length <= 48)
+    return (
+      <div>
+        <Foreign value={name} />
+      </div>
+    );
+  return (
+    <details>
+      <summary>
+        <Foreign value={`${characters.slice(0, 16).join("")}…${characters.slice(-31).join("")}`} />
+      </summary>
+      <Foreign value={name} />
+    </details>
+  );
+}
+
 function Sessions() {
   const sessions = usePages(["access", "sessions"], (query, signal) =>
     api.GET("/me/sessions", { params: { query }, signal }),
@@ -340,9 +358,7 @@ function Sessions() {
                   <>
                     <Foreign value={session.ip ?? "Unknown address"} /> · Last active{" "}
                     <Time at={session.last_seen_at} />
-                    <div className="session-browser">
-                      <Foreign value={session.browser ?? "Unknown browser"} />
-                    </div>
+                    <Browser name={session.browser ?? "Unknown browser"} />
                   </>
                 }
               >

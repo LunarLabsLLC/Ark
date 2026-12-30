@@ -112,6 +112,13 @@ func (s *Service) UpdateProject(ctx context.Context, grant authz.Grant, label La
 	return after, err
 }
 
+type endedKey struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	OwnerType string `json:"owner_type"`
+	OwnerID   string `json:"owner_id"`
+}
+
 func (s *Service) DeleteProject(ctx context.Context, grant authz.Grant) error {
 	return tenancy.Administer(ctx, s.pool, grant, authz.ProjectDelete, func(tx pgx.Tx, grant authz.Grant) error {
 		project, err := findProject(ctx, tx, grant)
@@ -131,15 +138,21 @@ func (s *Service) DeleteProject(ctx context.Context, grant authz.Grant) error {
 				return err
 			}
 		}
-		var keys int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM api_keys WHERE project_id = $1 AND revoked_at IS NULL AND expires_at > now()`, project.ID).Scan(&keys); err != nil {
-			return fault.Wrap("count the keys of the project", err)
+		rows, err = tx.Query(ctx, `
+			SELECT id::text, name, CASE WHEN user_id IS NULL THEN 'service_account' ELSE 'user' END, coalesce(user_id, service_account_id)::text
+			FROM api_keys WHERE project_id = $1 AND revoked_at IS NULL AND expires_at > now() ORDER BY created_at, id`, project.ID)
+		if err != nil {
+			return fault.Wrap("read the keys of the project", err)
+		}
+		keys, err := pgx.CollectRows(rows, pgx.RowToStructByPos[endedKey])
+		if err != nil {
+			return fault.Wrap("read the keys of the project", err)
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM projects WHERE id = $1`, project.ID); err != nil {
 			return fault.Wrap("delete the project", err)
 		}
 		return tenancy.Record(ctx, tx, grant, "project.delete", "project", project.ID, project.Name, map[string]any{
-			"slug": project.Slug, "access": len(given), "working_keys": keys,
+			"slug": project.Slug, "access": given, "working_keys": keys,
 		})
 	})
 }

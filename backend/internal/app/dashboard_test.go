@@ -39,7 +39,18 @@ func TestDeletingAProject(t *testing.T) {
 		s.run(`UPDATE api_keys SET project_id = $2 WHERE id = $1`, keyID, id)
 		revoked, _ := s.apiKey(v.userID, s.home, authz.Scopes)
 		s.run(`UPDATE api_keys SET project_id = $2, revoked_at = now() WHERE id = $1`, revoked, id)
+		machine, robot := s.machine(s.home, s.roleID("viewer"))
+		s.run(`UPDATE api_keys SET project_id = $2 WHERE service_account_id = $1`, machine, id)
 		program.must(http.MethodGet, at, nil)
+		given := v.must(http.MethodGet, at+"/access", nil).body
+		if !strings.Contains(given, v.values["access"]) {
+			t.Fatalf("the project has the accesses %s", given)
+		}
+		ended := s.value(`
+			SELECT jsonb_build_object('slug', $1::text, 'access', $2::jsonb -> 'data', 'working_keys', jsonb_agg(
+				jsonb_build_object('id', id, 'name', name) || CASE id WHEN $3 THEN jsonb_build_object('owner_type', 'user', 'owner_id', $4::text)
+				ELSE jsonb_build_object('owner_type', 'service_account', 'owner_id', $5::text) END ORDER BY id <> $3))::text
+			FROM api_keys WHERE id = $3 OR service_account_id = $5::uuid`, slug, given, keyID, v.userID, machine)
 		s.auditFails(func() {
 			s.unchanged("deleting a project without an event", func() {
 				refused(t, "deleting a project without an event", v.call(http.MethodDelete, at, nil), http.StatusInternalServerError, "internal_error")
@@ -50,10 +61,11 @@ func TestDeletingAProject(t *testing.T) {
 			t.Fatalf("deleting a project = %d %s", r.StatusCode, r.body)
 		}
 		s.writes("deleting a project", r, event(v, id, ""))
-		if details := s.value(`SELECT details::text || project_id FROM audit_events WHERE request_id = $1`, r.Header.Get("X-Request-Id")); details != `{"slug": "`+slug+`", "access": 1, "working_keys": 1}`+id {
-			t.Errorf("the event of a deleted project says %s", details)
+		if details := s.value(`SELECT details::text || project_id FROM audit_events WHERE request_id = $1`, r.Header.Get("X-Request-Id")); details != ended+id {
+			t.Errorf("the event of a deleted project says %s, want %s", details, ended+id)
 		}
 		refused(t, "a key of a deleted project", program.call(http.MethodGet, "/api/v1/orgs/"+s.home.slug, nil), http.StatusUnauthorized, "unauthenticated")
+		refused(t, "a key of a service account for a deleted project", robot.call(http.MethodGet, "/api/v1/orgs/"+s.home.slug, nil), http.StatusUnauthorized, "unauthenticated")
 		refused(t, "a deleted project", v.call(http.MethodGet, at, nil), http.StatusNotFound, "not_found")
 		if left := s.value(`SELECT (SELECT count(*) FROM project_access WHERE project_id = $1)::text || (SELECT count(*) FROM project_access WHERE project_id = $2)`, id, kept); left != "01" {
 			t.Errorf("the accesses to the deleted and to another project are %s", left)
@@ -182,7 +194,9 @@ func TestSessionsNameTheirBrowser(t *testing.T) {
 		"no name":                       {"", nil},
 		"a name of blanks":              {" \t ", nil},
 		"control characters":            {mark + "\x1b[31m\x00\r\nred\u0085\xff", mark + "[31mred"},
-		"a script":                      {"<script>" + mark + "</script>\u202e", "<script>" + mark + "</script>\u202e"},
+		"format characters":             {mark + "\u202eder\u200b\u2028\u2029\ufeff", mark + "der"},
+		"only format characters":        {"\u202e\u200b", nil},
+		"a script":                      {"<script>" + mark + "</script>", "<script>" + mark + "</script>"},
 		"a name that is too long":       {mark + strings.Repeat("é", 300), mark + strings.Repeat("é", 255-len(mark))},
 		"a long name that ends blankly": {strings.Repeat("a", 254) + " b", strings.Repeat("a", 254)},
 	} {

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/validate"
 )
@@ -24,7 +25,13 @@ func (r Route) QueryNames() []string {
 
 func browserOf(r *http.Request) string {
 	const longest = 255
-	named := []rune(strings.TrimSpace(validate.Printed(r.UserAgent())))
+	seen := strings.Map(func(c rune) rune {
+		if unicode.In(c, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return -1
+		}
+		return c
+	}, validate.Printed(r.UserAgent()))
+	named := []rune(strings.TrimSpace(seen))
 	return strings.TrimSpace(string(named[:min(len(named), longest)]))
 }
 

@@ -832,7 +832,10 @@ paths:
     delete:
       operationId: leaveOrganization
       summary: Leave an organization
-      description: Needs `org:read`. The sign-in must be from the last hour. The last owner cannot leave.
+      description: >-
+        Needs `org:read`. The sign-in must be from the last hour. The last owner cannot leave. While the organization requires two-step
+        sign-in, a member without a passkey or an authenticator app gets `403` with the code `two_step_required` here too. They can leave
+        after they add one.
       tags: [Organizations]
       security:
         - session: []
@@ -2778,8 +2781,8 @@ components:
         browser:
           type: [string, "null"]
           description: >-
-            What the browser called itself in `User-Agent` when the session began, without control characters and at most 255 characters
-            long. Nobody has checked it.
+            What the browser called itself in `User-Agent` when the session began, without control characters, format characters and line
+            separators, and at most 255 characters long. Nobody has checked it.
         created_at:
           type: string
           format: date-time

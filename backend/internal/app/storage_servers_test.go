@@ -47,6 +47,7 @@ var storageServers = []storageServer{
 		"objects that expire": "VersityGW 1.12.0 has no lifecycle rules and answers them with 501 NotImplemented",
 	}},
 	{"minio-floci", "http://test:test@127.0.0.1:54566", flociKeys, nil},
+	{"ceph-real", "http://ark:ark-at-test@127.0.0.1:58000", cephKeys, nil},
 }
 
 func asRoot(t *testing.T, service, method, address, body string, more ...string) []byte {
@@ -84,20 +85,37 @@ func minioKeys(t *testing.T, address, _ string, policies bucket.Policies) (reade
 
 func versityKeys(t *testing.T, address, name string, policies bucket.Policies) (reader, maintenance s3test.Key) {
 	t.Helper()
+	return bucketPolicyKeys(t, address, name, policies, func(key s3test.Key) string {
+		asRoot(t, "s3", http.MethodPatch, address+"/create-user", "<Account><Access>"+key.ID+"</Access><Secret>"+key.Secret+"</Secret><Role>user</Role></Account>")
+		return key.ID
+	})
+}
+
+func cephKeys(t *testing.T, address, name string, policies bucket.Policies) (reader, maintenance s3test.Key) {
+	t.Helper()
+	return bucketPolicyKeys(t, address, name, policies, func(key s3test.Key) string {
+		user := url.Values{"uid": {key.ID}, "display-name": {key.ID}, "access-key": {key.ID}, "secret-key": {key.Secret}}
+		asRoot(t, "s3", http.MethodPut, address+"/admin/user?"+user.Encode(), "")
+		return "arn:aws:iam:::user/" + key.ID
+	})
+}
+
+func bucketPolicyKeys(t *testing.T, address, name string, policies bucket.Policies, principal func(s3test.Key) string) (reader, maintenance s3test.Key) {
+	t.Helper()
 	var whole struct {
 		Version   string
 		Statement []map[string]any
 	}
 	made := func(policy string) s3test.Key {
 		key := s3test.Key{ID: uuid.NewString(), Secret: uuid.NewString()}
-		asRoot(t, "s3", http.MethodPatch, address+"/create-user", "<Account><Access>"+key.ID+"</Access><Secret>"+key.Secret+"</Secret><Role>user</Role></Account>")
+		who := principal(key)
 		before := whole.Statement
 		whole.Statement = nil
 		if err := json.Unmarshal([]byte(policy), &whole); err != nil {
 			t.Fatal(err)
 		}
 		for _, statement := range whole.Statement {
-			statement["Principal"] = map[string]string{"AWS": key.ID}
+			statement["Principal"] = map[string]string{"AWS": who}
 		}
 		whole.Statement = append(before, whole.Statement...)
 		return key

@@ -98,7 +98,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Start Postgres, MinIO, VersityGW and Floci
+      - name: Start Postgres, MinIO, VersityGW, Floci and Ceph RGW
         run: docker compose -f deploy/compose/docker-compose.test.yml up --detach --wait
       - name: Test
         run: go test -race -count=1 -timeout 10m ./...

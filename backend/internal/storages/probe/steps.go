@@ -230,14 +230,11 @@ func (r *run) askForLock(ctx context.Context) (string, verdict) {
 		if err != nil {
 			return r.without(err)
 		}
-		switch answer.Code {
-		case s3.NoBucketLock:
-			r.test.Abilities.ObjectLock = new(false)
-		case s3.NoObjectLock:
-			r.test.Abilities.ObjectLock = new(true)
-		}
 		switch bucket.LockOf(r.provider, answer) {
 		case s3.Unlocked:
+			if answer.Code != "" {
+				r.test.Abilities.ObjectLock = new(answer.Code != s3.NoBucketLock)
+			}
 		case s3.Locked:
 			r.test.Abilities.ObjectLock = new(true)
 			return done, verdict{state: failed, problem: "locked"}

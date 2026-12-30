@@ -61,3 +61,42 @@ services:
       FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED: "true"
     ports:
       - "127.0.0.1:54566:4566"
+
+  ceph:
+    image: quay.io/ceph/ceph:v20.2.6@sha256:63c595a2a5f2734e809a4581fe797e0415e1c868888bc78fcd4c80ac2cc1909b
+    command:
+      - bash
+      - -euxc
+      - |
+        mkdir -p /var/lib/ceph/{mon/ceph-a,osd/ceph-0}
+        touch /etc/ceph/ceph.conf
+        ceph-mon --id a --mkfs
+        ceph-mon --id a
+        ceph osd new 5f0c2b1e-7d3a-4e55-9c41-2a8d6b9f0e17
+        ceph-osd --id 0 --mkfs --osd-uuid 5f0c2b1e-7d3a-4e55-9c41-2a8d6b9f0e17
+        ceph-osd --id 0
+        radosgw-admin user create --uid ark --display-name ark --access-key ark --secret-key ark-at-test --caps users=write
+        exec radosgw --foreground --name client.rgw
+    environment:
+      CEPH_ARGS: >-
+        --fsid b9d3f6a4-1c27-4f0e-8a65-3e7c90d2ab18
+        --mon-host v1:127.0.0.1:6789
+        --mon-initial-members a
+        --auth-cluster-required none
+        --auth-service-required none
+        --auth-client-required none
+        --paxos-propose-interval 0.05
+        --mon-allow-pool-size-one true
+        --osd-pool-default-size 1
+        --osd-pool-default-pg-num 1
+        --osd-objectstore memstore
+        --rgw-dns-name example.com
+    ports:
+      - "127.0.0.1:58000:7480"
+    tmpfs:
+      - /var/lib/ceph
+    healthcheck:
+      test: ["CMD", "curl", "--silent", "--fail", "--output", "/dev/null", "http://127.0.0.1:7480"]
+      interval: 1s
+      timeout: 5s
+      retries: 60

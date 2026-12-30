@@ -138,7 +138,7 @@ function explain(error: unknown) {
     if (field === "code") return refusalReason("invalid_code");
     if (field === "credential") return "The passkey response was incomplete. Try again.";
     if (field === "provider")
-      return "Use minio or versitygw, optionally followed by a hyphen and the operator’s name for this server.";
+      return "Use minio, versitygw or ceph, optionally followed by a hyphen and the operator’s name for this server.";
     if (field === "bucket") return "Use 3–63 lowercase letters, digits, dots or hyphens for the bucket.";
     if (field === "prefix")
       return "Use letters, digits, dots, underscores or hyphens between slashes. End the prefix with /.";

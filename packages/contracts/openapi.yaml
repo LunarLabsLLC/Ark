@@ -1717,7 +1717,8 @@ paths:
       description: >-
         Needs `repository:manage`. This sends nothing to the storage. It also gives the commands for the operator and
         the policies of the two credentials. VersityGW has policies for buckets only, so there the statements of both go
-        into the policy of the bucket, each with the access key ID as its `Principal`.
+        into the policy of the bucket, each with the access key ID as its `Principal`. On Ceph RGW that works too, with
+        `arn:aws:iam:::user/` and the user ID as the `Principal`.
       tags: [Storages]
       security:
         - session: []
@@ -3513,8 +3514,8 @@ components:
           type: string
         provider:
           description: >-
-            `minio` or `versitygw`, alone or with a hyphen and a name of its own, such as `minio-home`. The operator
-            records which addresses belong to it.
+            `minio`, `versitygw` or `ceph`, alone or with a hyphen and a name of its own, such as `minio-home`. The
+            operator records which addresses belong to it.
           type: string
         address:
           description: An `https` address without a path, such as `https://s3.example.com`.

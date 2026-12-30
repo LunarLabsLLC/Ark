@@ -72,20 +72,22 @@ type Answer struct {
 const (
 	AccessDenied = "AccessDenied"
 	NoObjectLock = "NoSuchObjectLockConfiguration"
+	NoLockFound  = "ObjectLockConfigurationNotFoundError"
 	NoBucketLock = "BucketWithoutObjectLock"
 	Other        = "other"
 
 	Unlocked = "none"
 	Locked   = "held"
 
-	missingBucketLock = "bucket is missing object"
 	unversioned       = "null"
 	longestIdentifier = 1024
 )
 
+var missingBucketLock = []string{"bucket is missing object", "bucket object lock not configured"}
+
 var codes = []string{
-	AccessDenied, NoObjectLock, "AuthorizationHeaderMalformed", "ExpiredToken", "InternalError", "InvalidAccessKeyId", "InvalidArgument", "InvalidRequest",
-	"InvalidToken", "MethodNotAllowed", "NoSuchBucket", "NoSuchKey", "NoSuchUpload", "NoSuchVersion", "NotImplemented", "ObjectLockConfigurationNotFoundError",
+	AccessDenied, NoObjectLock, NoLockFound, "AuthorizationHeaderMalformed", "ExpiredToken", "InternalError", "InvalidAccessKeyId", "InvalidArgument", "InvalidRequest",
+	"InvalidToken", "MethodNotAllowed", "NoSuchBucket", "NoSuchKey", "NoSuchUpload", "NoSuchVersion", "NotImplemented",
 	"PermanentRedirect", "RequestTimeTooSkewed", "RequestTimeout", "ServiceUnavailable", "SignatureDoesNotMatch", "SlowDown", "TemporaryRedirect", "TokenRefreshRequired",
 }
 
@@ -162,8 +164,9 @@ func understand(response *http.Response, body []byte) Answer {
 }
 
 func codeOf(told document) string {
+	message := strings.ToLower(told.Message)
 	switch {
-	case told.Code == "InvalidRequest" && strings.HasPrefix(strings.ToLower(told.Message), missingBucketLock):
+	case told.Code == "InvalidRequest" && slices.ContainsFunc(missingBucketLock, func(start string) bool { return strings.HasPrefix(message, start) }):
 		return NoBucketLock
 	case slices.Contains(codes, told.Code):
 		return told.Code

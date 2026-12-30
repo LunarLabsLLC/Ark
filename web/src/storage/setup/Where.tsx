@@ -45,6 +45,7 @@ export function Where({ place, next }: { place?: Place; next: (where: Place) => 
             <Label>Provider</Label>
             <Radio value="minio">MinIO</Radio>
             <Radio value="versitygw">VersityGW</Radio>
+            <Radio value="ceph">Ceph RGW</Radio>
           </RadioGroup>
           <Field
             name="suffix"

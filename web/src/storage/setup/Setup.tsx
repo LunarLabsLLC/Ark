@@ -232,6 +232,14 @@ function Policies({ policies, provider }: { policies: Schema["BucketCheck"]["pol
           <code>{'"Principal": {"AWS": "<access key ID>"}'}</code> to each with the corresponding key ID.
         </p>
       )}
+      {provider.startsWith("ceph") && (
+        <p>
+          Give each policy to an IAM user of a Ceph RGW account. For other users, combine both sets of
+          statements in the bucket policy and add{" "}
+          <code>{'"Principal": {"AWS": "arn:aws:iam:::user/<user ID>"}'}</code> to each with the corresponding
+          user ID.
+        </p>
+      )}
       {identities.map((role) => (
         <div key={role} className="policy">
           <details>

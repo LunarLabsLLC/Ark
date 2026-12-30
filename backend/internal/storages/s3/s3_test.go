@@ -39,7 +39,10 @@ func TestSignaturesOfTheAWSDocumentation(t *testing.T) {
 }
 
 func TestUnderstand(t *testing.T) {
-	const lost = `<Error><Code>InvalidRequest</Code><Message>Bucket is missing Object Lock Configuration</Message></Error>`
+	const (
+		lost     = `<Error><Code>InvalidRequest</Code><Message>Bucket is missing Object Lock Configuration</Message></Error>`
+		cephLost = `<Error><Code>InvalidRequest</Code><Message>bucket object lock not configured</Message></Error>`
+	)
 	for name, c := range map[string]struct {
 		status  int
 		headers map[string]string
@@ -56,6 +59,7 @@ func TestUnderstand(t *testing.T) {
 		"no document":                 {403, nil, `marked`, Answer{Code: Other}, false},
 		"another request":             {400, nil, `<Error><Code>InvalidRequest</Code><Message>marked</Message></Error>`, Answer{Code: "InvalidRequest"}, false},
 		"a bucket without locks":      {400, nil, lost, Answer{Code: NoBucketLock}, false},
+		"a Ceph bucket without locks": {400, nil, cephLost, Answer{Code: NoBucketLock}, false},
 		"an object without a lock":    {404, nil, `<Error><Code>NoSuchObjectLockConfiguration</Code></Error>`, Answer{Code: NoObjectLock}, false},
 		"a hold":                      {200, nil, `<LegalHold><Status>ON</Status></LegalHold>`, Answer{Lock: Locked}, true},
 		"no hold":                     {200, nil, `<LegalHold><Status>OFF</Status></LegalHold>`, Answer{Lock: Unlocked}, true},

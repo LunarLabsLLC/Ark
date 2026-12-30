@@ -47,8 +47,12 @@ func TestCheck(t *testing.T) {
 
 func TestOnlyAKnownAnswerMeansNoLock(t *testing.T) {
 	for _, kind := range Kinds {
+		known, foreign := s3.NoObjectLock, s3.NoLockFound
+		if kind == "ceph" {
+			known, foreign = foreign, known
+		}
 		for code, want := range map[string]string{
-			s3.NoObjectLock: s3.Unlocked, s3.NoBucketLock: s3.Unlocked, "": "", s3.AccessDenied: "", "NoSuchKey": "", "InvalidRequest": "", "ObjectLockConfigurationNotFoundError": "",
+			known: s3.Unlocked, s3.NoBucketLock: s3.Unlocked, foreign: "", "": "", s3.AccessDenied: "", "NoSuchKey": "", "InvalidRequest": "",
 		} {
 			if got := LockOf(kind+"-home", s3.Answer{Code: code}); got != want {
 				t.Errorf("%s with %q = %q, want %q", kind, code, got, want)

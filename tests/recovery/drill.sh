@@ -108,6 +108,7 @@ KIT
     open="restic -q -r s3:$inside/$bucket/$name --password-file /dev/stdin"
     short="$(on source "$open key list --json" < "$work/kit/recovery-password" | jq -r '.[] | select(.current).id')"
     repository="$(read_id source "$open cat config" < "$work/kit/recovery-password")"
+    [ "$repository" != "the read failed" ] || { echo "the ID of $name could not be read for the inventory" >&2; exit 1; }
     cat <<KIT
 ${name}_address=s3:$inside/$bucket/$name
 ${name}_id=$repository

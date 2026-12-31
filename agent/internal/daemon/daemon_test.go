@@ -212,6 +212,22 @@ func TestThreat1(t *testing.T) {
 	})
 }
 
+func ends(t *testing.T, options daemon.Options, ended <-chan error, state string) {
+	t.Helper()
+	select {
+	case err := <-ended:
+		if !errors.Is(err, daemon.ErrEnded) {
+			t.Errorf("the agent ends with %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the agent goes on")
+	}
+	var out strings.Builder
+	if err := daemon.Show(options, &out); err != nil || !strings.Contains(out.String(), state) {
+		t.Errorf("the status is %s, %v", out.String(), err)
+	}
+}
+
 func TestAnIdentityThatEnds(t *testing.T) {
 	t.Parallel()
 	for code, state := range map[string]string{"machine_revoked": daemon.Revoked, "machine_stopped": daemon.Stopped, "unknown_machine": daemon.Replaced} {
@@ -233,18 +249,25 @@ func TestAnIdentityThatEnds(t *testing.T) {
 				t.Errorf("the status is %s, %v", out.String(), err)
 			}
 			a.change(func() { a.refusal = code })
-			select {
-			case err := <-ended:
-				if !errors.Is(err, daemon.ErrEnded) {
-					t.Errorf("%s: %v", code, err)
-				}
-			case <-time.After(20 * time.Second):
-				t.Fatalf("%s: the agent goes on", code)
+			ends(t, options, ended, state)
+		})
+	}
+}
+
+func TestAnExpiredCertificateEndsTheAgent(t *testing.T) {
+	t.Parallel()
+	for what, answers := range map[string]bool{"Ark answers": true, "without contact": false} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			a := newArk(t)
+			a.lasts = -time.Minute
+			options, _ := settings(t, scanning)
+			a.enroll(options)
+			if !answers {
+				a.server.Close()
 			}
-			out.Reset()
-			if err := daemon.Show(options, &out); err != nil || !strings.Contains(out.String(), state) {
-				t.Errorf("%s: the status is %s, %v", code, out.String(), err)
-			}
+			_, ended := start(t, options)
+			ends(t, options, ended, daemon.Expired)
 		})
 	}
 }

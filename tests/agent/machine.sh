@@ -45,6 +45,7 @@ scan() { person POST "/$id/inventory-scans" | jq -r '.number // .code'; }
 order() { person GET "/$id/orders" | jq -r --argjson number "$1" '.data[] | select(.number == $number) | [.outcome, .reason] | map(select(. != null)) | join(" ")'; }
 progress() { person GET "/$id/orders" | progress_of "$1"; }
 unit() { on "systemctl show -p $1 --value ark-agent"; }
+ended() { unit ExecMainStatus; }
 listeners() { on "cat /proc/net/tcp /proc/net/tcp6 | awk '\$4 == \"0A\" { print \$2 }' | sort"; }
 sockets() { on 'user="$(id -u ark-agent)"; cat /proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6 | awk -v user="$user" '"'"'$8 == user && ($4 == "0A" || $4 == "07")'"'"' | wc -l'; }
 reports() { grep '"msg":"report"' "$ark/log" | jq -r --arg agent "$id" 'select(.agent == $agent) | .number'; }
@@ -169,10 +170,21 @@ resident="$(on 'awk "/^VmHWM/ { print \$2 * 1024 }" "/proc/$(systemctl show -p M
 row "the idle agent: at most 40 MiB" yes "$([ "$(unit MemoryCurrent)" -lt 41943040 ] && [ "$resident" -lt 41943040 ] && echo yes || echo no)"
 printf '| control group now, its peak, and the most resident memory of the process, in MiB | | %s, %s, %s | |\n' "$(megabytes "$(unit MemoryCurrent)")" "$(megabytes "$(unit MemoryPeak)")" "$(megabytes "$resident")"
 
+heading "An expired certificate"
+on 'systemctl stop ark-agent; cat /var/lib/ark-agent/identity.json' > "$work/identity"
+{ printf '\x30\x2e\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x70\x04\x22\x04\x20'; jq -r .key "$work/identity" | base64 -d; } > "$work/key"
+openssl req -new -keyform DER -key "$work/key" -subj /CN=drill -out "$work/request"
+mv "$work/request" "$ark/request"
+for _ in $(seq 60); do [ ! -f "$ark/expired" ] || break; sleep 0.5; done
+jq --rawfile certificate "$ark/expired" '.certificate = $certificate' "$work/identity" | on 'cat > /var/lib/ark-agent/identity.json; systemctl start ark-agent'
+row "its service: exit code" 78 "$(until_is 40 78 ended)"
+row "what the machine says" "certificate expired" "$(on 'ark-agent status' | sed -n 's/^State: *//p')"
+sleep 12
+row "its service after the pause between two starts" failed "$(unit ActiveState)"
+
 heading "A copy and a revocation"
 on 'systemctl stop ark-agent; umount /var/lib/ark-agent; systemctl start ark-agent'
 row "a machine that was set back to an older state" stopped "$(until_is 40 stopped about .state)"
-ended() { unit ExecMainStatus; }
 row "its service: exit code" 78 "$(until_is 20 78 ended)"
 sleep 12
 row "its service after the pause between two starts" failed "$(unit ActiveState)"

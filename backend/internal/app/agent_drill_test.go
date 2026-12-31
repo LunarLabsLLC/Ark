@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LunarLabsLLC/Ark/backend/internal/agents/authority"
 	"github.com/LunarLabsLLC/Ark/backend/internal/authz"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/transport"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/secret"
@@ -49,11 +50,31 @@ func TestAgentDrill(t *testing.T) {
 		}
 		s.run(`UPDATE sessions SET authenticated_at = now()`)
 		keep("log", s.logs.String())
+		if text, err := os.ReadFile(filepath.Join(folder, "request")); err == nil {
+			keep("expired", s.expired(cfg.AgentURL, string(text)))
+		}
 		time.Sleep(time.Second)
 	}
 	s.stop()
 	keep("log", s.logs.String())
 	keep("database", s.state(s.owner)+s.state(s.owner, "audit_events"))
+}
+
+func (s *scene) expired(address *url.URL, text string) string {
+	s.t.Helper()
+	signer, err := authority.New(secret.New(agentCAKey), address, func() time.Time { return time.Now().Add(-authority.OfAgent - time.Hour) })
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	request, ok := authority.ReadRequest(text)
+	if !ok {
+		s.t.Fatal("the request cannot be read")
+	}
+	certificate, _, err := signer.Sign(s.value(`SELECT id::text FROM agents`), request)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return certificate
 }
 
 func front(t *testing.T, at, to, lose string) {

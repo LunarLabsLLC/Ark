@@ -143,7 +143,7 @@ func (d *daemon) failed(ctx context.Context, doing string, err error) error {
 	if d.status.set(state) {
 		d.Log.WarnContext(ctx, "no connection to Ark", "doing", doing, "state", state, "cause", err.Error())
 	}
-	if state == Revoked || state == Stopped || state == Replaced {
+	if state == Revoked || state == Stopped || state == Replaced || state == Expired {
 		return ErrEnded
 	}
 	return nil

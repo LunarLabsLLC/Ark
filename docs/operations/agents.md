@@ -102,7 +102,7 @@ There is one kind of order so far. No order can carry a command. The agent allow
 | `connected` | All is well |
 | `waits for its confirmation in Ark` | Step 4 is missing |
 | `unreachable` | Ark does not answer. The agent keeps its reports and tries again, after a random time of at most two minutes |
-| `certificate expired` | The machine was without contact for too long. Enroll it again |
+| `certificate expired` | The machine was without contact for too long, or its clock is wrong. Correct the clock and start the agent, or enroll it again |
 | `revoked` | Somebody revoked the machine in Ark. Create a new one |
 | `stopped, because two holders have used its identity` | See below |
 | `unknown to Ark` | The machine has enrolled again since, or the database of Ark is older than the machine. Enroll it again |

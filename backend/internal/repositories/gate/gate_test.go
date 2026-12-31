@@ -10,6 +10,9 @@ import (
 )
 
 func TestGate(t *testing.T) {
+	if open := Release(); len(open) != 0 {
+		t.Errorf("G1 is closed, but a release has the approvals %v", open)
+	}
 	approved := engine.New([]engine.Approval{{Platform: engine.Platform(), Digest: engine.Digest}})
 	for _, kind := range bucket.Kinds {
 		for name, c := range map[string]struct {

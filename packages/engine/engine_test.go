@@ -1,0 +1,97 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestArguments(t *testing.T) {
+	common := []string{"--json", "--no-cache", "--password-file", "/proc/self/fd/3", "--cacert", "/ca.pem", "-o", "s3.bucket-lookup=path"}
+	id := strings.Repeat("a", 64)
+	for _, test := range []struct {
+		profile Profile
+		id      string
+		want    []string
+	}{
+		{Backup, "", []string{"backup", "--one-file-system", "--", "/source"}},
+		{Backup, id, []string{"snapshots", "--no-lock", id}},
+		{Check, "", []string{"check", "--no-lock", "--read-data"}},
+	} {
+		if !slices.Equal(arguments(test.profile, test.id), slices.Concat(common, test.want)) {
+			t.Fatalf("unexpected arguments for %s", test.profile)
+		}
+	}
+	if arguments("copy", "") != nil || arguments(Check, id) != nil || arguments(Backup, "--insecure-tls") != nil {
+		t.Fatal("accepted an unknown operation or a flag as a snapshot")
+	}
+	t.Setenv("NO_PROXY", "*")
+	t.Setenv("RESTIC_PASSWORD", "inherited")
+	r := Repository{Location: "https://storage.test/drill", Proxy: netip.MustParseAddrPort("127.0.0.1:1234"), Access: "mark-a", Secret: "mark-b", Token: "mark-c", Password: "mark-d"}
+	want := []string{"TMPDIR=/staging", "HTTPS_PROXY=http://" + r.Proxy.String(), "RESTIC_REPOSITORY=s3:" + r.Location,
+		"AWS_ACCESS_KEY_ID=mark-a", "AWS_SECRET_ACCESS_KEY=mark-b", "AWS_SESSION_TOKEN=mark-c"}
+	encoded, err := json.Marshal(r)
+	if err != nil || strings.Contains(string(encoded)+fmt.Sprintf("%#v", r), "mark-") {
+		t.Fatal("repository credentials printed")
+	}
+	if !slices.Equal(r.environment(), want) {
+		t.Fatal("unexpected environment")
+	}
+}
+
+func TestExitCodes(t *testing.T) {
+	for exit, want := range map[int]Code{0: Complete, 1: Failed, 2: RuntimeError, 3: Partial, 10: MissingRepo, 11: Locked, 12: WrongPassword, 130: Canceled, -1: Failed, 42: Failed} {
+		if exitCode(Backup, exit) != want {
+			t.Errorf("exit %d, want %s", exit, want)
+		}
+	}
+	if exitCode(Check, 3) != Failed {
+		t.Error("a failed check is not a partial backup")
+	}
+}
+
+func TestEngine(t *testing.T) {
+	t.Run("engine-no-isolation", func(t *testing.T) {
+		if New(Release()).Ready(Backup) != Closed || New([]Approval{{Platform: Platform(), Digest: "unknown"}}).Ready(Check) != Closed {
+			t.Fatal("unapproved release started")
+		}
+		if code := New([]Approval{{Platform: Platform(), Digest: Digest}}).Ready(Backup); code != NoPID {
+			t.Fatalf("ordinary process: %s", code)
+		}
+	})
+	t.Run("engine-output-is-untrusted", func(t *testing.T) {
+		id := strings.Repeat("c", 64)
+		summary := fmt.Sprintf(`{"message_type":"summary","snapshot_id":"%s","total_files_processed":2,"total_bytes_processed":17,"name":"marker"}`, id)
+		valid := []byte("{\"message_type\":\"status\",\"current_files\":[\"marker\"]}\n" + summary)
+		got := result(Backup, 0, valid)
+		if got != (Result{Code: Complete, Snapshot: id, Files: 2, Bytes: 17}) || result(Backup, 3, valid).Code != Partial {
+			t.Fatal("wrong backup summary")
+		}
+		if result(Backup, 12, valid).Code != WrongPassword || result(Check, 0, []byte(`{"message_type":"summary","num_errors":0}`)).Code != Complete {
+			t.Fatal("the exit code or named fields were ignored")
+		}
+		for _, raw := range []string{"", "marker", summary + summary, summary + "marker", strings.Replace(summary, id, "marker", 1),
+			strings.Replace(summary, ":17", ":-1", 1), `{"message_type":"summary","num_errors":1}`, `{"message_type":"error","error":"marker"}`} {
+			for _, profile := range []Profile{Check, Backup} {
+				seen := result(profile, 0, []byte(raw))
+				safe, err := json.Marshal(seen)
+				if err != nil || strings.Contains(string(safe), "marker") || seen.Code == Complete {
+					t.Fatal("untrusted output accepted")
+				}
+			}
+		}
+		if !found([]byte(`[{"id":"`+id+`"}]`), id) || found([]byte("[]"), id) || found([]byte(`[{"id":"other"}]`), id) {
+			t.Fatal("snapshot lookup did not require the exact ID")
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		b := bounded{cancel: cancel}
+		if _, err := b.Write(make([]byte, 4<<20+1)); err == nil || ctx.Err() == nil {
+			t.Fatal("output limit did not cancel the job")
+		}
+	})
+}

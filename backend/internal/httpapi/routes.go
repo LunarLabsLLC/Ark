@@ -10,6 +10,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"github.com/LunarLabsLLC/Ark/backend/internal/agents/registry"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/account"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/instance"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/organization"
@@ -40,12 +41,13 @@ type Services struct {
 	Storages      *storages.Service
 	Kits          *kit.Service
 	Repositories  *repositories.Service
+	Agents        *registry.Service
 	System        instance.System
 }
 
 func Routes(s Services) []router.Route {
 	return slices.Concat(public(s.Ready, s.Web), signin.Routes(s.Accounts), account.Routes(s.Accounts, s.Organizations),
-		organization.Routes(s.Pool, s.Organizations, s.Storages, s.Kits, s.Repositories, s.System.PublicURL), instance.Routes(s.Pool, s.Organizations, s.Accounts.Providers, s.System))
+		organization.Routes(s.Pool, s.Organizations, s.Storages, s.Kits, s.Repositories, s.Agents, s.System.PublicURL), instance.Routes(s.Pool, s.Organizations, s.Accounts.Providers, s.System))
 }
 
 func public(ready func(context.Context) error, web transport.Handler) []router.Route {

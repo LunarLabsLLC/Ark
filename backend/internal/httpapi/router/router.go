@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/LunarLabsLLC/Ark/backend/internal/agents/channel"
 	"github.com/LunarLabsLLC/Ark/backend/internal/apikeys"
 	"github.com/LunarLabsLLC/Ark/backend/internal/authz"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/transport"
@@ -36,6 +37,9 @@ const (
 	SignedIn
 	InstanceAdministrator
 	Member
+	EnrollingAgent
+	Agent
+	FetchingAgent
 )
 
 type Route struct {
@@ -61,8 +65,12 @@ func (r Route) Changes() bool { return r.Method != http.MethodGet }
 func (r Route) check() error {
 	inOrganization := strings.Contains(r.Path, "/{org}")
 	switch {
-	case r.Access < Everyone || r.Access > Member:
+	case r.Access < Everyone || r.Access > FetchingAgent:
 		return fmt.Errorf("route %s has no access rule", r.Pattern())
+	case r.Access > Member:
+		if r.Needs != "" || r.Action != "" || r.Recent || r.New || inOrganization || (r.Access == FetchingAgent) == r.Changes() {
+			return fmt.Errorf("route %s of agents asks for something that only people have", r.Pattern())
+		}
 	case (r.Access == Member) != inOrganization || (r.Access == Member) != (r.Needs != ""):
 		return fmt.Errorf("route %s does not say which right it needs in which organization", r.Pattern())
 	case r.Action != "" && !r.Changes(), r.Action == "" && r.Changes() && r.Access >= SignedIn:
@@ -79,6 +87,7 @@ type Options struct {
 	TrustedProxies []netip.Prefix
 	PublicURL      string
 	Pool           *pgxpool.Pool
+	Agents         *channel.Service
 	Now            func() time.Time
 }
 

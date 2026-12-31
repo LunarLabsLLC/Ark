@@ -141,8 +141,10 @@ var requests = map[string]func(v *visitor) any{
 	"PUT /api/v1/orgs/{org}/projects/{project}/access": func(v *visitor) any {
 		return object{"holder": object{"type": "member", "id": v.person(v.org, "project-member").userID}, "role_id": v.roleID("viewer")}
 	},
-	"POST /api/v1/orgs/{org}/storages":            func(v *visitor) any { return v.newStorage(v.org) },
-	"PATCH /api/v1/orgs/{org}/storages/{storage}": func(*visitor) any { return object{"name": unique("Storage"), "address": s3test.Second} },
+	"POST /api/v1/orgs/{org}/projects/{project}/agents": func(*visitor) any { return object{"name": unique("Machine")} },
+	"POST " + oneAgent + "/confirmation":                func(v *visitor) any { return object{"fingerprint": v.fingerprint} },
+	"POST /api/v1/orgs/{org}/storages":                  func(v *visitor) any { return v.newStorage(v.org) },
+	"PATCH /api/v1/orgs/{org}/storages/{storage}":       func(*visitor) any { return object{"name": unique("Storage"), "address": s3test.Second} },
 	"POST /api/v1/orgs/{org}/storages/{storage}/credentials": func(v *visitor) any {
 		return object{"identity": "reader", "key": keyOf(v.store.NewKey("reader", s3test.Reader)), "bypass_denied": true}
 	},

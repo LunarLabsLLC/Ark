@@ -1,0 +1,349 @@
+openapi: 3.1.0
+info:
+  title: Ark agent channel
+  version: 1.0.0-alpha.1
+  summary: What an agent and Ark say to each other.
+  license:
+    name: LunarLabs Open Source License 1.0
+    url: https://github.com/LunarLabsLLC/Ark/blob/main/LICENSE
+  description: |
+    This is for `ark-agent` and nobody else. It has a port of its own, where `ark-server` ends TLS 1.3 itself. The agent
+    knows the certificate authority from its token. Every connection is opened by the agent.
+
+    **Who is calling.** An agent shows the certificate that it got when it enrolled. It also sends two connection values as
+    `Authorization: Bearer <last>.<next>`, each 32 random bytes as base64url. `<last>` is the value that Ark accepted last.
+    The agent makes `<next>` itself and stores it before it sends it. `GET /orders` moves on: `<next>` is then the last one.
+    The same two values again are the same step, so a lost answer does no harm. Every other pair means that two holders
+    exist, and Ark stops the identity with `403` `machine_stopped`.
+
+    **Closed.** While agents are closed in this version of Ark, every path answers `409` `gate_closed` before Ark reads
+    anything of the request.
+
+    **Errors.** Refusals are `application/problem+json`, as in the API for people. `401` `unknown_machine`, `403`
+    `machine_revoked` and `403` `machine_stopped` are final: the agent ends. Everything else is tried again after a random
+    time.
+servers:
+  - url: /agent/v1
+paths:
+  /enroll:
+    post:
+      operationId: enroll
+      summary: Exchange a token for a certificate
+      description: >-
+        The only path without a certificate. The token works once, for one hour and for one machine. A machine that has
+        enrolled waits until a person has compared its fingerprint, and gets nothing before that.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Enrollment"
+      responses:
+        "200":
+          description: The machine has a certificate and waits for its confirmation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Enrolled"
+        default:
+          $ref: "#/components/responses/Problem"
+  /renew:
+    post:
+      operationId: renew
+      summary: Get a new certificate for the same key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Renewal"
+      responses:
+        "200":
+          description: The new certificate.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Renewed"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orders:
+    get:
+      operationId: waitForOrders
+      summary: Wait for orders
+      description: >-
+        Answers as soon as there is an order, and with an empty list after 50 seconds. An order comes again until `after`
+        has reached its number.
+      parameters:
+        - name: after
+          in: query
+          required: true
+          description: The number of the last order that is stored on the disk of the machine, or 0. It confirms all up to it.
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: The orders that the machine does not have yet, the oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderList"
+        default:
+          $ref: "#/components/responses/Problem"
+  /reports:
+    post:
+      operationId: report
+      summary: Send the heartbeat and the reports that wait
+      description: >-
+        Ark takes the reports whose number is higher than the last one it has, and ignores the others. The heartbeat
+        counts also while nobody has confirmed the machine.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Batch"
+      responses:
+        "200":
+          description: Ark has every report up to this number. The machine can forget them.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Received"
+        default:
+          $ref: "#/components/responses/Problem"
+security:
+  - certificate: []
+    connection: []
+components:
+  securitySchemes:
+    certificate:
+      type: mutualTLS
+    connection:
+      type: http
+      scheme: bearer
+  responses:
+    Problem:
+      description: The request was refused or failed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [title, status, code, detail, request_id]
+      properties:
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+        detail:
+          type: string
+        request_id:
+          type: string
+        errors:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [field, detail]
+            properties:
+              field:
+                type: string
+              detail:
+                type: string
+    Enrollment:
+      type: object
+      additionalProperties: false
+      required: [agent, token, certificate_request, connection]
+      properties:
+        agent:
+          description: The machine that the token names.
+          type: string
+          format: uuid
+        token:
+          description: The secret part of the token.
+          type: string
+          format: password
+        certificate_request:
+          description: PEM, for an Ed25519 key that was made for this enrollment.
+          type: string
+        connection:
+          description: The first connection value.
+          type: string
+          format: password
+    Enrolled:
+      type: object
+      additionalProperties: false
+      required: [certificate, last_order, last_report]
+      properties:
+        certificate:
+          description: PEM, for 30 days.
+          type: string
+        last_order:
+          description: The next order has a higher number.
+          type: integer
+        last_report:
+          description: The next report needs a higher number.
+          type: integer
+    Renewal:
+      type: object
+      additionalProperties: false
+      required: [certificate_request]
+      properties:
+        certificate_request:
+          description: PEM, signed with the key that the machine has already.
+          type: string
+    Renewed:
+      type: object
+      additionalProperties: false
+      required: [certificate]
+      properties:
+        certificate:
+          type: string
+    OrderList:
+      type: object
+      additionalProperties: false
+      required: [orders]
+      properties:
+        orders:
+          type: array
+          items:
+            $ref: "#/components/schemas/Order"
+    Order:
+      description: A number and a kind. There is no place for a command, a path or an address.
+      type: object
+      additionalProperties: false
+      required: [number, kind]
+      properties:
+        number:
+          type: integer
+        kind:
+          type: string
+          enum: [inventory.scan]
+    Batch:
+      type: object
+      additionalProperties: false
+      required: [heartbeat, reports]
+      properties:
+        heartbeat:
+          $ref: "#/components/schemas/Heartbeat"
+        reports:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/Report"
+    Received:
+      type: object
+      additionalProperties: false
+      required: [last_report]
+      properties:
+        last_report:
+          type: integer
+    Report:
+      type: object
+      additionalProperties: false
+      required: [number, kind, at]
+      properties:
+        number:
+          type: integer
+        kind:
+          type: string
+          enum: [agent.started, order.done, order.refused, order.failed]
+        at:
+          description: The time on the clock of the machine.
+          type: string
+          format: date-time
+        order:
+          description: The number of the order, in every report about one.
+          type: integer
+        reason:
+          description: Lowercase words, when an order was refused or failed.
+          type: string
+          pattern: "^[a-z_]{1,64}$"
+        inventory:
+          $ref: "#/components/schemas/Inventory"
+    Heartbeat:
+      description: What the agent said about itself last. None of it is proven.
+      type: object
+      additionalProperties: false
+      required: [version, platform, isolation, problem, waiting_reports, lost_reports, policy]
+      properties:
+        version:
+          type: string
+        platform:
+          type: string
+        isolation:
+          description: >-
+            `complete` when this machine can isolate a program that Ark starts, `closed` when no program is approved for
+            it in this version, `unavailable` when nothing answers the test, and `failed` when the test found a gap.
+          type: string
+          enum: [complete, closed, unavailable, failed]
+        problem:
+          description: Why the agent takes no order, otherwise empty.
+          type: string
+          enum: ["", queue_full, disk_full]
+        waiting_reports:
+          description: Reports on the disk of the machine that Ark does not have yet.
+          type: integer
+        lost_reports:
+          description: Reports that the machine had no room for since it enrolled.
+          type: integer
+        policy:
+          $ref: "#/components/schemas/Policy"
+    Policy:
+      description: The policy that root has written on the machine. Ark shows it and cannot change it.
+      type: object
+      additionalProperties: false
+      required: [problem, allowed_orders]
+      properties:
+        problem:
+          description: Why the policy cannot be used, otherwise empty. The agent then refuses every order.
+          type: string
+          enum: ["", policy_missing, policy_open, policy_invalid]
+        allowed_orders:
+          type: array
+          items:
+            type: string
+    Inventory:
+      description: What a scan found. It has no file of a user and no content.
+      type: object
+      additionalProperties: false
+      required: [file_systems, more_file_systems, databases, container_runtimes]
+      properties:
+        file_systems:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileSystem"
+        more_file_systems:
+          description: There are more than fit in a report.
+          type: boolean
+        databases:
+          description: Known database servers that run.
+          type: array
+          items:
+            type: string
+        container_runtimes:
+          description: Container runtimes with a socket on the machine.
+          type: array
+          items:
+            type: string
+    FileSystem:
+      type: object
+      additionalProperties: false
+      required: [path, type, size, used]
+      properties:
+        path:
+          type: string
+        type:
+          type: string
+        size:
+          description: In bytes. Null for a network file system, which the agent does not touch.
+          type: [integer, "null"]
+        used:
+          type: [integer, "null"]

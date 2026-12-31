@@ -358,6 +358,8 @@ type visitor struct {
 	org    organization
 	values map[string]string
 	link   string
+
+	fingerprint string
 }
 
 func (s *scene) visitor(route router.Route, role string) *visitor {
@@ -434,6 +436,9 @@ func (v *visitor) prepare(route router.Route) {
 	}
 	if needs("project") {
 		set("project", `INSERT INTO projects (organization_id, slug, name) VALUES ($1, $2, $3) RETURNING id::text`, o, strings.ToLower(name), name)
+	}
+	if needs("agent") {
+		v.agent(route)
 	}
 	if needs("access") {
 		holder := v.person(v.org, "project-member")

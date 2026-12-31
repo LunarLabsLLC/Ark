@@ -148,7 +148,11 @@ func (s *Service) DeleteProject(ctx context.Context, grant authz.Grant) error {
 		if err != nil {
 			return fault.Wrap("read the keys of the project", err)
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM projects WHERE id = $1`, project.ID); err != nil {
+		_, err = tx.Exec(ctx, `DELETE FROM projects WHERE id = $1`, project.ID)
+		if _, kept := database.ForeignKeyViolation(err); kept {
+			return problem.Conflict("project_has_machines", "This project has or had a machine. Ark keeps the history of every machine.")
+		}
+		if err != nil {
 			return fault.Wrap("delete the project", err)
 		}
 		return tenancy.Record(ctx, tx, grant, "project.delete", "project", project.ID, project.Name, map[string]any{

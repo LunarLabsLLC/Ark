@@ -15,7 +15,17 @@ import (
 
 func Documented(t testing.TB) map[string]*openapi3.Operation {
 	t.Helper()
-	doc, err := openapi3.NewLoader().LoadFromData(contracts.OpenAPI)
+	return operationsOf(t, contracts.OpenAPI)
+}
+
+func ForAgents(t testing.TB) map[string]*openapi3.Operation {
+	t.Helper()
+	return operationsOf(t, contracts.Agents)
+}
+
+func operationsOf(t testing.TB, contract []byte) map[string]*openapi3.Operation {
+	t.Helper()
+	doc, err := openapi3.NewLoader().LoadFromData(contract)
 	if err != nil {
 		t.Fatal(err)
 	}

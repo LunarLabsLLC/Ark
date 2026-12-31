@@ -37,6 +37,11 @@ func Serve(server *http.Server, listener net.Listener, logger *slog.Logger) erro
 	return server.Serve(connections{listener})
 }
 
+func ServeTLS(server *http.Server, listener net.Listener, logger *slog.Logger) error {
+	server.ErrorLog = log.New(serverEvents{logger}, "", 0)
+	return server.ServeTLS(listener, "", "")
+}
+
 type connections struct{ net.Listener }
 
 func (l connections) Accept() (net.Conn, error) {

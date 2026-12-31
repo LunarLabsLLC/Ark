@@ -37,14 +37,15 @@ const (
 )
 
 var shownOnce = map[string][]string{
-	"POST /api/v1/me/authenticator-app":                                   {"secret", "uri", "qr_code"},
-	"POST /api/v1/me/authenticator-app/confirm":                           {"recovery_codes"},
-	"POST /api/v1/me/passkeys":                                            {"recovery_codes"},
-	"POST /api/v1/me/recovery-codes":                                      {"recovery_codes"},
-	"POST /api/v1/orgs/{org}/api-keys":                                    {"secret"},
-	"POST /api/v1/orgs/{org}/invitations":                                 {"link"},
-	"POST /api/v1/orgs/{org}/recovery-kit":                                {"password"},
-	"POST /api/v1/orgs/{org}/service-accounts/{service_account}/api-keys": {"secret"},
+	"POST /api/v1/me/authenticator-app":                                     {"secret", "uri", "qr_code"},
+	"POST /api/v1/me/authenticator-app/confirm":                             {"recovery_codes"},
+	"POST /api/v1/me/passkeys":                                              {"recovery_codes"},
+	"POST /api/v1/me/recovery-codes":                                        {"recovery_codes"},
+	"POST /api/v1/orgs/{org}/api-keys":                                      {"secret"},
+	"POST /api/v1/orgs/{org}/invitations":                                   {"link"},
+	"POST /api/v1/orgs/{org}/projects/{project}/agents/{agent}/enrollments": {"token"},
+	"POST /api/v1/orgs/{org}/recovery-kit":                                  {"password"},
+	"POST /api/v1/orgs/{org}/service-accounts/{service_account}/api-keys":   {"secret"},
 }
 
 var secretFields = []string{"access_key_id", "client_secret", "code", "current_password", "invitation", "new_password", "password", "secret", "secret_access_key", "session_token", "token"}
@@ -250,14 +251,15 @@ func (s *scene) fail(handler *router.Router, route router.Route) {
 }
 
 var repeated = map[string][]int{
-	"POST /api/v1/me/authenticator-app":                                   {200, 200, 200},
-	"POST /api/v1/me/authenticator-app/confirm":                           {409, 409, 409},
-	"POST /api/v1/me/passkeys":                                            {409, 409, 409},
-	"POST /api/v1/me/recovery-codes":                                      {200, 401, 409},
-	"POST /api/v1/orgs/{org}/api-keys":                                    {201, 201, 201},
-	"POST /api/v1/orgs/{org}/invitations":                                 {201, 201, 201},
-	"POST /api/v1/orgs/{org}/recovery-kit":                                {409, 409, 409},
-	"POST /api/v1/orgs/{org}/service-accounts/{service_account}/api-keys": {201, 201, 201},
+	"POST /api/v1/me/authenticator-app":                                     {200, 200, 200},
+	"POST /api/v1/me/authenticator-app/confirm":                             {409, 409, 409},
+	"POST /api/v1/me/passkeys":                                              {409, 409, 409},
+	"POST /api/v1/me/recovery-codes":                                        {200, 401, 409},
+	"POST /api/v1/orgs/{org}/api-keys":                                      {201, 201, 201},
+	"POST /api/v1/orgs/{org}/invitations":                                   {201, 201, 201},
+	"POST /api/v1/orgs/{org}/projects/{project}/agents/{agent}/enrollments": {201, 201, 201},
+	"POST /api/v1/orgs/{org}/recovery-kit":                                  {409, 409, 409},
+	"POST /api/v1/orgs/{org}/service-accounts/{service_account}/api-keys":   {201, 201, 201},
 }
 
 func (s *scene) shownToOne(c *collection, route router.Route) {
@@ -305,6 +307,7 @@ func TestA5(t *testing.T) {
 		for name, value := range map[string]string{
 			"setup secret": setupSecret, "sealing key": sealingKey, "password": rightPassword, "next password": nextPassword, "secret of the sign-in provider": openidtest.ClientSecret,
 			"password of the database": password, "access token": "access-token-for-tests", "error of the provider": "text of the provider", "mark of failing requests": markOfFailures,
+			"key of the certificate authority": strings.Split(agentCAKey, "\n")[1],
 		} {
 			c.add(name, value)
 		}
@@ -325,6 +328,7 @@ func TestA5(t *testing.T) {
 		for pattern := range shownOnce {
 			s.shownToOne(c, s.route(pattern))
 		}
+		s.agentSecrets(c)
 		s.idp.RefuseWith("invalid_client")
 		s.visitor(s.route(callback), "").ready(s.route(callback)).perform()
 		s.idp.RefuseWith("")
@@ -603,7 +607,7 @@ func (s *scene) inTheProcess(secrets marks) {
 	}
 	stopped := make(chan error, 1)
 	go func() { stopped <- server.Wait() }()
-	api, _ := listening(t, logs, stopped)
+	api, _, _ := listening(t, logs, stopped)
 	claim := object{"secret": setupSecret, "email": "first@example.com", "name": "First", "password": rightPassword}
 	r := send(t, http.MethodPost, api+"/api/v1/setup", asJSON(t, claim), "X-Forwarded-Proto: https", "Origin: "+publicURL, "Content-Type: application/json")
 	if r.StatusCode != http.StatusOK {

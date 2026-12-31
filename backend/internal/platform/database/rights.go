@@ -27,6 +27,10 @@ const (
 )
 
 var Rights = map[string]string{
+	"agent_enrollments": "SELECT, INSERT, UPDATE (used_at, ended_at)",
+	"agent_orders":      "SELECT, INSERT, UPDATE (confirmed_at, outcome, reason, ended_at)",
+	"agents": "SELECT, INSERT, UPDATE (state, key_sha256, certificate_expires_at, connection_sha256, previous_connection_sha256, confirmed_by, confirmed_at, " +
+		"last_order, last_report, heartbeat, inventory, inventory_at, last_seen_at)",
 	"api_keys":              keeping,
 	"audit_events":          appending,
 	"authenticator_apps":    changing,

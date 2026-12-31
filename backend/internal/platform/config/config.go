@@ -25,6 +25,7 @@ import (
 const (
 	configFile    = "ARK_CONFIG_FILE"
 	migrationURL  = "ARK_MIGRATION_DATABASE_URL_FILE"
+	agentCAKey    = "ARK_AGENT_CA_KEY_FILE"
 	largestSecret = 16 << 10
 )
 
@@ -33,7 +34,7 @@ const shortestKey = 32
 const SecretKeySource = "file"
 
 var Settings = []string{
-	configFile, "ARK_DATABASE_URL_FILE", "ARK_DATA_DIR", "ARK_HTTP_ADDR", "ARK_METRICS_ADDR", migrationURL, "ARK_PRIVATE_TARGETS",
+	"ARK_AGENT_ADDR", "ARK_AGENT_CA_KEY_FILE", "ARK_AGENT_URL", configFile, "ARK_DATABASE_URL_FILE", "ARK_DATA_DIR", "ARK_HTTP_ADDR", "ARK_METRICS_ADDR", migrationURL, "ARK_PRIVATE_TARGETS",
 	"ARK_PUBLIC_URL", "ARK_SECRET_KEY_FILE", "ARK_SETUP_SECRET_FILE", "ARK_TRUSTED_PROXIES",
 }
 
@@ -47,6 +48,9 @@ type Config struct {
 	SecretKey      secret.Secret
 	SetupSecret    secret.Secret
 	PrivateTargets []string
+	AgentAddr      string
+	AgentURL       *url.URL
+	AgentCAKey     secret.Secret
 }
 
 type Migration struct {
@@ -65,6 +69,14 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		PublicURL:      l.publicURL("ARK_PUBLIC_URL"),
 		SecretKey:      l.key("ARK_SECRET_KEY_FILE"),
 		PrivateTargets: l.targets("ARK_PRIVATE_TARGETS"),
+		AgentAddr:      l.address("ARK_AGENT_ADDR", "127.0.0.1:8443"),
+	}
+	key, address := l.str(agentCAKey, ""), l.str("ARK_AGENT_URL", "")
+	switch {
+	case key != "" && address != "":
+		c.AgentCAKey, c.AgentURL = l.secret(agentCAKey), l.publicURL("ARK_AGENT_URL")
+	case key != "" || address != "":
+		l.fail(agentCAKey, "and ARK_AGENT_URL belong together; set both or none")
 	}
 	if l.str("ARK_SETUP_SECRET_FILE", "") != "" {
 		c.SetupSecret = l.key("ARK_SETUP_SECRET_FILE")
@@ -79,6 +91,14 @@ func LoadMigration(lookup func(string) (string, bool)) (Migration, error) {
 	l := newLoader(lookup)
 	m := Migration{DatabaseURL: l.secret(migrationURL), ApplicationURL: l.secret("ARK_DATABASE_URL_FILE")}
 	return m, errors.Join(l.errs...)
+}
+
+func LoadAuthority(lookup func(string) (string, bool)) (path string, err error) {
+	l := newLoader(lookup)
+	if path = l.str(agentCAKey, ""); !filepath.IsAbs(path) {
+		l.fail(agentCAKey, "is required and must be the absolute path of a file that does not exist yet")
+	}
+	return path, errors.Join(l.errs...)
 }
 
 func LoadOperator(lookup func(string) (string, bool)) (secret.Secret, error) {

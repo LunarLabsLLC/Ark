@@ -55,3 +55,73 @@ Reviewer: Claude Fable 5.2, who did not write the code. Head reviewed: `9495418`
 | 8 | Evidence file, independent review | Complete and reproducible | Rebuilt byte-identical: archive `9df96777…`, test binary `e98299e1…` |
 
 Taken from the evidence only: the full Go suite with Postgres, golangci-lint and gitleaks. Limits: one shared kernel, privileged containers, fixes tried on Debian only.
+
+## Re-check of head `187f58a`
+
+Reviewer: Claude Fable 5.2, who did not write the fixes. Date: 2026-12-31. Compared `9495418..187f58a`, reran the drill on all four distributions and ran my own probe inside the packaged units, in a disposable Boat sandbox (kernel 7.0.0).
+
+**Verdict: G4 may open after fixes.** The five findings are fixed. One new finding must be fixed first (N1). I missed it in the first review; the fixes did not introduce it. PR #38 still keeps G4 closed (`Release()` is empty), so it is safe to merge.
+
+### The five findings
+
+| # | Finding | Result | Basis |
+| --- | --- | --- | --- |
+| 1 | Journal sockets | Fixed | Probe as the job in the packaged units on Debian: `/run/systemd/journal` absent, `socket(AF_UNIX)` refused for the three journal sockets, D-Bus and the systemd sockets, no probe line in the journal. The drill asserts it on all four |
+| 2 | Shared user | Fixed | Probe: two concurrent check jobs ran as 62866 and 63092, two backup jobs as 62117 and 65021 (`arkc-0-151-996` and so on). Drill pairs check/check and backup/backup passed on all four |
+| 3 | Output cap | Fixed | restic 0.20.0 with `RESTIC_PROGRESS_FPS=0.0001`: a 40 s backup printed 0 status lines and 1 summary (479 bytes), `check --read-data` printed 1 summary |
+| 4 | `Ready()` and the filter | Fixed as asked, limits in N2 | Drill: 10 single-setting removals refused in both profiles on all four, each with its own code |
+| 5 | Tests weaker than the claim | Fixed | Proxy-ends and output cases ran for both profiles, the marker search covers leftover files, the recorder sentence at `threat-model.md:791` is corrected |
+
+From the can-follow list: unknown codes are rejected (`runner.go:114`), `io_uring_setup` returns EACCES in the job, the dead `InaccessiblePaths` line is gone, the `MissingKey` text is right, `docker build` of the server image exits 0. Not rerun: supervisor memory with `ptrace_scope=0`. Still open and listed in the evidence limits: the approval key, Ceph.
+
+### Must fix before G4 opens
+
+**N1. High: a crash inside a job sends its secrets to the host's crash collector.** `deploy/systemd/ark-engine-.service.d/isolation.conf:36`, `packages/engine/engine.go:63`
+- Ran: packaged units on Arch (systemd 263), whose image sets `kernel.core_pattern` to `systemd-coredump`. My probe stood in for restic, with a marker in `AWS_SECRET_ACCESS_KEY`. One child was killed by the syscall filter, one aborted. Each produced a journal entry whose `COREDUMP_ENVIRON` field held the marker, and `COREDUMP_COMM` held a name the child chose. `LimitCORE=0` did not prevent it: the kernel ran the collector as root in the host namespaces and piped it the full memory image (40 MB counted). On the Ubuntu 24.04 sandbox host, apport was called for every job process the filter killed.
+- Method: the containers share one kernel, so the sandbox's `core_pattern` pointed at a forwarder that ran the Arch machine's own `systemd-coredump`.
+- Scenario: restic's environment holds the three storage keys. A restic that the filter kills, or that aborts, writes them to the journal. A subverted restic does this at will with one denied call, and can add the repository password and file contents through its environment, command line and process name. Same outcome as finding 1, without the proxy.
+- The drill cannot see it: no case crashes a job process, and the journal check reads message text only (`tests/engine/machine.sh:24`, 0 matches while the field held the marker).
+- Fix, tried: `LimitCORE=1` and `setrlimit:EPERM prlimit64:EPERM` in `SystemCallFilter`. With both, the kernel logged "RLIMIT_CORE is set to 1, aborting core", the collector was not called for a filter kill or an abort in either profile, and the Debian drill passed 7/7. `LimitCORE=1` alone fails: the job lowered its soft limit to 0 and the collector ran again.
+- Also: `Ready()` requires core limit 1 and a refused attempt to lower it. The drill crashes a child in the job and requires no core-dump flag in its wait status (true before the fix, false after), and reads the journal with `-o export`.
+- Left after the fix: the kernel line and the audit line for a filter kill carry the 15-byte process name the job chose. Document as accepted.
+
+### Can follow
+
+**N2. Low: `Ready()` checks one canary per filter, not the filter.** `packages/engine/profile.go:44-60`
+- Ran on Debian, each alone, both profiles: all four passed `Ready()` and started restic.
+  - `SystemCallFilter=~io_uring_setup:EACCES` only: `open_by_handle_at` reached the kernel (EFAULT; the packaged unit kills it). `Seccomp: 2` with 28 filters either way, so line 44 does not tell the two apart.
+  - `SystemCallArchitectures=` reset: a 32-bit `socket(AF_UNIX)` returned a descriptor, as did AF_INET6 and AF_NETLINK.
+  - `DynamicUser=no` with `User=nobody`: every job shares one user.
+  - `AF_NETLINK` added to the allowed families.
+- `tests/engine/evidence.md:32` says the checks do not attest every rule; `threat-model.md:793` reads as if they did.
+- Fix: put the canary on the call that matters (`open_by_handle_at:EACCES`, probed in `Ready()`), and narrow the sentence at `:793` to the ten removals the drill runs.
+
+**N3. Low: user keyrings outlive the job.** `isolation.conf:22`
+- Ran: every job added a key to its user keyring. After the jobs ended, `/proc/key-users` still listed 3 keys for each of their UIDs, 15 minutes later too. The first review showed that a later process with the same UID reads such a key. Not run: a later job receiving a used UID (systemd.exec gives the dynamic range as 61184 to 65519).
+- Scenario: a channel from one subverted job to a later one. Nothing of an honest job is in it.
+- Fix, not tried: add `@keyring` to the denied calls.
+
+**N4. Low: more than 4 MiB of error lines cancels a partial backup.** `packages/engine/engine.go:132`
+- Measured: backing up 30,000 unreadable files exits 3 and writes 6.9 MB to stderr (231 bytes per file). The stderr writer has the same 4 MiB cap and cancels the job. Not run through the engine. The backup profile reads past permissions, so this needs another per-file error.
+- Fix: discard stderr without cancelling.
+
+### Checked, no finding
+
+- IPv4-only: the proxy path works (full-profile drill on all four); the control socket is inherited, not created.
+- Per-job dynamic users: only `/staging` is writable, `/tmp`, `/var/tmp` and `/dev/shm` stay read-only, no state directories appear.
+- The seccomp status is read from the job's own process, the one restic inherits from. The IPC check assumes a caller in the host IPC namespace, as the evidence limits say.
+- House rules: no comment lines in the changed Go, shell or unit files; six Conventional Commit headers of at most 65 characters, no trailers.
+- Go: tests for engine, egress, runner and `scripts/ci`, vet, gofmt, tidy, golangci-lint on both packages (0 issues), `TestA10Surface/phase-1-surface` and `TestA8Code/egress-only-one-client` all pass.
+- Archive, test binary and unit hashes equal the evidence.
+
+### Acceptance criteria that changed
+
+| # | Criterion | Result |
+| --- | --- | --- |
+| 3 | Other ways out | Met, local sockets closed |
+| 4 | Proxy ends mid-transfer | Met for both profiles |
+| 5 | Another job | Met, own user per job |
+| 6 | Host without namespaces | Met for the ten removals the drill runs (N2) |
+| 7 | Secrets in no argument, log, error | Not met on a host with a crash collector (N1) |
+
+Limits: one shared kernel, privileged containers. N1 ran on Arch, its fix on Arch (collector) and Debian (drill). N2 and N3 ran on Debian only. The Debian, Ubuntu and Fedora images carry no collector, so I did not test their defaults.

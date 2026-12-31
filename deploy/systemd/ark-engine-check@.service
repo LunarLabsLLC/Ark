@@ -1,0 +1,4 @@
+[Service]
+ExecStart=/usr/lib/ark/ark-server engine-check
+CapabilityBoundingSet=
+RootDirectory=/var/lib/ark/engine-check

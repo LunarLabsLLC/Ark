@@ -18,6 +18,7 @@ import (
 	"github.com/LunarLabsLLC/Ark/agent/internal/enrollment"
 	"github.com/LunarLabsLLC/Ark/agent/internal/identity"
 	"github.com/LunarLabsLLC/Ark/agent/internal/link"
+	"github.com/LunarLabsLLC/Ark/agent/internal/queue"
 	"github.com/LunarLabsLLC/Ark/packages/contracts/agentapi"
 	"github.com/LunarLabsLLC/Ark/packages/engine"
 )
@@ -326,6 +327,44 @@ func TestADiskWithoutRoomTakesNoOrder(t *testing.T) {
 	}
 	if err := stop(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTheStatusHasTheLimitsOfTheQueue(t *testing.T) {
+	t.Parallel()
+	a := newArk(t)
+	for what, c := range map[string]struct {
+		reports, size int
+		full          bool
+	}{
+		"one report less": {queue.MostReports - 1, 2, false},
+		"all reports":     {queue.MostReports, 2, true},
+		"one byte less":   {1, queue.MostBytes - 1, false},
+		"all bytes":       {1, queue.MostBytes, true},
+	} {
+		options, _ := settings(t, scanning)
+		a.enroll(options)
+		for i := range c.reports {
+			path := filepath.Join(options.Folder, "reports", fmt.Sprintf("%020d.json", i+3))
+			if err := os.WriteFile(path, append([]byte("{}"), bytes.Repeat([]byte(" "), c.size-2)...), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		room, problem := "yes\n", ""
+		if c.full {
+			room, problem = "no, the queue is full", agentapi.QueueFull
+		}
+		var out strings.Builder
+		if err := daemon.Show(options, &out); err != nil || !strings.Contains(out.String(), "Room for reports: "+room) {
+			t.Errorf("%s: the status is %s, %v", what, out.String(), err)
+		}
+		q, err := queue.Open(options.Folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := q.Problem(); got != problem {
+			t.Errorf("%s: the queue has the problem %q", what, got)
+		}
 	}
 }
 

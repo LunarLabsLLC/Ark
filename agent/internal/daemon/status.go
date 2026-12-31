@@ -6,7 +6,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -16,6 +15,7 @@ import (
 	"github.com/LunarLabsLLC/Ark/agent/internal/identity"
 	"github.com/LunarLabsLLC/Ark/agent/internal/policy"
 	"github.com/LunarLabsLLC/Ark/agent/internal/queue"
+	"github.com/LunarLabsLLC/Ark/packages/contracts/agentapi"
 )
 
 const (
@@ -67,15 +67,16 @@ func Show(options Options, out io.Writer) error {
 	if err := disk.Read(options.Status, link); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	files, err := filepath.Glob(filepath.Join(options.Folder, "reports", "*.json"))
+	waiting, problem, err := queue.Look(options.Folder)
 	if err != nil {
 		return err
 	}
 	rules := policy.Read(options.Policy, options.Root)
 	room := "yes"
-	if len(files) >= queue.MostReports {
+	switch problem {
+	case agentapi.QueueFull:
 		room = "no, the queue is full; the agent takes no order"
-	} else if !disk.HasRoom(options.Folder) {
+	case agentapi.DiskFull:
 		room = "no, the disk is full; the agent takes no order"
 	}
 	allowed := strings.Join(rules.AllowedOrders, ", ")
@@ -85,7 +86,7 @@ func Show(options Options, out io.Writer) error {
 		allowed = "none"
 	}
 	_, err = fmt.Fprintf(out, "Ark:              %s\nMachine:          %s\nFingerprint:      %s\nState:            %s\nCertificate:      until %s\nReports waiting:  %d\nRoom for reports: %s\nAllowed orders:   %s\n",
-		held.Address, held.Agent, pin, link.State, certificate.Leaf.NotAfter.Format(time.RFC3339), len(files), room, allowed)
+		held.Address, held.Agent, pin, link.State, certificate.Leaf.NotAfter.Format(time.RFC3339), waiting, room, allowed)
 	return err
 }
 

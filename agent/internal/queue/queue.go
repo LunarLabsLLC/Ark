@@ -118,16 +118,41 @@ func (q *Queue) last() int64 {
 	return q.kept[len(q.kept)-1].number
 }
 
-func (q *Queue) Problem() string {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if len(q.kept) >= MostReports || q.bytes >= MostBytes {
+func full(reports, bytes int) bool { return reports >= MostReports || bytes >= MostBytes }
+
+func problem(folder string, reports, bytes int) string {
+	if full(reports, bytes) {
 		return agentapi.QueueFull
 	}
-	if !disk.HasRoom(q.folder) {
+	if !disk.HasRoom(folder) {
 		return agentapi.DiskFull
 	}
 	return ""
+}
+
+func (q *Queue) Problem() string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return problem(q.folder, len(q.kept), q.bytes)
+}
+
+func Look(folder string) (waiting int, trouble string, err error) {
+	files, err := filepath.Glob(filepath.Join(folder, reportFolder, "*"+reportSuffix))
+	if err != nil {
+		return 0, "", err
+	}
+	bytes := 0
+	for _, file := range files {
+		info, err := os.Stat(file)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return 0, "", err
+		}
+		waiting, bytes = waiting+1, bytes+int(info.Size())
+	}
+	return waiting, problem(folder, waiting, bytes), nil
 }
 
 func (q *Queue) Count() (waiting int, lost int64) {
@@ -181,7 +206,7 @@ func (q *Queue) Add(report agentapi.Report) error {
 	if err != nil {
 		return err
 	}
-	if len(q.kept) >= MostReports || q.bytes >= MostBytes {
+	if full(len(q.kept), q.bytes) {
 		err = errors.New("the queue of reports is full")
 	} else {
 		err = disk.WriteRaw(q.path(report.Number), raw)

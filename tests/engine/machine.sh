@@ -112,7 +112,7 @@ for entry in open_by_handle_at:EACCES setrlimit:EPERM prlimit64:EPERM; do
   override "${entry%%:*}" SystemCallFilter= "${filter/ $entry/}"
 done
 override netlink RestrictAddressFamilies=AF_NETLINK
-override InaccessiblePaths InaccessiblePaths=/proc/sys/kernel/core_pattern
+override InaccessiblePaths InaccessiblePaths=+/proc/sys/kernel/core_pattern
 override TemporaryFileSystem TemporaryFileSystem= 'TemporaryFileSystem=/tmp:ro,nodev,nosuid,noexec /var/tmp:ro,nodev,nosuid,noexec /dev/shm:ro,nodev,nosuid,noexec /staging:nodev,nosuid,noexec,size=512M,mode=1777'
 override User User=root DynamicUser=no
 override DynamicUser DynamicUser=no User=nobody

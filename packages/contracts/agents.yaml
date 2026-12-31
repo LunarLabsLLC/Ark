@@ -79,7 +79,9 @@ paths:
         - name: after
           in: query
           required: true
-          description: The number of the last order that is stored on the disk of the machine, or 0. It confirms all up to it.
+          description: >-
+            The number of the last order that is stored on the disk of the machine, or 0. It confirms all up to it. Above
+            2^53 only a number that Ark has given is accepted.
           schema:
             type: integer
             minimum: 0

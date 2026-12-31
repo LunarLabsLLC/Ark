@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -596,6 +597,35 @@ func testReports(t *testing.T) {
 
 func listing(kind string) *agentapi.Inventory {
 	return &agentapi.Inventory{FileSystems: []agentapi.FileSystem{{Path: "/", Type: kind}}, Databases: []string{}, ContainerRuntimes: []string{}}
+}
+
+func TestNumbersHaveALimit(t *testing.T) {
+	t.Parallel()
+	s := newScene(t)
+	a := s.confirmed("one")
+	for _, number := range []int64{math.MaxInt64, agentapi.HighestNumber + 1} {
+		a.after = number
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		refusedAs(t, "the number of an order", second(a.poll(ctx)), "validation_failed")
+		cancel()
+		refusedAs(t, "the number of a report", second(a.report(agentapi.Report{Number: number, Kind: agentapi.Started, At: time.Now()})), "validation_failed")
+	}
+	a.advance()
+	a.after = agentapi.HighestNumber
+	waiting := a.waits()
+	for i := range int64(2) {
+		want := agentapi.HighestNumber + 1 + i
+		number := s.scan(a.id).Number
+		if got := a.soon(waiting); number != want || len(got.orders) != 1 || got.orders[0].Number != want {
+			t.Fatalf("the order %d after the limit has the number %d, and the machine got %+v", i, number, got)
+		}
+		a.advance()
+		a.after = number
+		if done, got := a.report(agentapi.Report{Number: agentapi.HighestNumber + i, Kind: agentapi.Failed, Order: number, Reason: "unreadable", At: time.Now()}); got.status != http.StatusOK || done.LastReport != agentapi.HighestNumber+i {
+			t.Fatalf("the report %d after the limit: %+v %+v", i, done, got)
+		}
+		waiting = a.waits()
+	}
 }
 
 func TestRenewal(t *testing.T) {

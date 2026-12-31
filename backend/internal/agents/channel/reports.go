@@ -14,6 +14,7 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/authz"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/fault"
+	"github.com/LunarLabsLLC/Ark/backend/internal/platform/problem"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/validate"
 	"github.com/LunarLabsLLC/Ark/packages/contracts/agentapi"
 )
@@ -116,6 +117,9 @@ func (s *Service) Report(ctx context.Context, m authz.Machine, batch agentapi.Ba
 		for _, report := range batch.Reports {
 			if report.Number <= h.lastReport {
 				continue
+			}
+			if report.Number > max(done.LastReport+1, agentapi.HighestNumber) {
+				return problem.InvalidField("reports.number", "is higher than any number that a machine reaches")
 			}
 			if err := apply(ctx, tx, h.Machine, report); err != nil {
 				return err

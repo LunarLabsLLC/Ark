@@ -48,6 +48,9 @@ func (s *Service) open(ctx context.Context, m authz.Machine, after int64) (list 
 		if err != nil {
 			return err
 		}
+		if after > max(h.lastOrder, agentapi.HighestNumber) {
+			return problem.InvalidField("after", "is higher than any number that Ark gives")
+		}
 		if after > h.lastOrder {
 			if err := CancelOrders(ctx, tx, m.ID); err != nil {
 				return err

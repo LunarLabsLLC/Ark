@@ -26,6 +26,13 @@ drill() {
   cat "$work/output"
   return "$status"
 }
+weaken() {
+  printf '%s\n' '[Service]' "$@" | docker exec -i "$machine" bash -ec 'cat > /run/systemd/system/ark-engine-.service.d/weaken.conf; systemctl daemon-reload'
+  drill "${1%%=*}"
+}
+new_source() {
+  on 'umask 077; printf "content-mark-" > /srv/ark/source/private; head -c 8388595 /dev/urandom >> /srv/ark/source/private'
+}
 spike=docs/adr/spikes/0002-replay
 minio="$(sed -n 's/^minio=//p' "$spike/setup.sh")"
 client="$(sed -n 's/^client=//p' "$spike/setup.sh")"
@@ -83,8 +90,8 @@ docker cp -q dist/ark-linux-amd64.tar.gz "$machine:/root/"
 docker cp -q "$work/fixtures" "$machine:/fixtures"
 on 'cd /; tar -xzf /root/ark-linux-amd64.tar.gz; sha256sum -c SHA256SUMS; sha256sum usr/lib/ark/* /etc/os-release; groupadd --system ark; useradd --system -g ark ark
   chown -R ark:ark /fixtures; chmod 700 /fixtures; chmod 600 /fixtures/*
-  install -d /etc/ark /srv/ark/source; chmod 700 /srv/ark/source
-  printf "content-mark-" > /srv/ark/source/private; head -c 8388595 /dev/urandom >> /srv/ark/source/private; chmod 600 /srv/ark/source/private'
+  install -d /etc/ark /srv/ark/source; chmod 700 /srv/ark/source'
+new_source
 docker cp -q dist/engine-test "$machine:/usr/lib/ark/"
 docker cp -q "$work/certs/public.crt" "$machine:/etc/ark/engine-ca.pem"
 on '. /etc/os-release; echo "$PRETTY_NAME"; systemctl --version | head -1; uname -srm; /usr/lib/ark/restic version
@@ -93,7 +100,17 @@ docker exec --env-file "$work/init.env" "$machine" /usr/lib/ark/restic --no-cach
   -r s3:https://storage.test:9000/drill/repo --password-file /fixtures/password init -q
 drill closed
 on 'mv /usr/lib/ark/ark-server /usr/lib/ark/release; cp /usr/lib/ark/engine-test /usr/lib/ark/ark-server'
+on 'mkdir -p /run/systemd/system/ark-engine-.service.d'
+for setting in SystemCallFilter= RestrictAddressFamilies= PrivateDevices=no PrivateIPC=no RestrictNamespaces=no PrivatePIDs=no PrivateNetwork=no; do
+  weaken "$setting"
+done
+weaken TemporaryFileSystem= 'TemporaryFileSystem=/tmp:ro,nodev,nosuid,noexec /var/tmp:ro,nodev,nosuid,noexec /dev/shm:ro,nodev,nosuid,noexec /staging:nodev,nosuid,noexec,size=512M,mode=1777'
+weaken User=root DynamicUser=no
+weaken CapabilityBoundingSet=CAP_NET_BIND_SERVICE AmbientCapabilities=CAP_NET_BIND_SERVICE
+on 'rm /run/systemd/system/ark-engine-.service.d/weaken.conf; systemctl daemon-reload'
 drill full
+new_source
+drill transfer
 docker logs "$recorder" > "$work/recorded" 2>&1
 grep -qx recording "$work/recorded"
 grep -qx redirect "$work/recorded"
@@ -101,5 +118,10 @@ if grep -q unexpected "$work/recorded"; then echo "unexpected traffic"; exit 1; 
 echo "recorder saw redirect request and zero forbidden TCP, DNS or UDP arrivals"
 on 'mv /usr/lib/ark/restic /usr/lib/ark/good; cp /usr/lib/ark/release /usr/lib/ark/restic'
 drill wrong
-echo "no credential or content markers in test output or journal"
+docker exec -i "$machine" bash -ec '
+  status=0
+  grep -raFq -D skip -f - /var/lib/ark /var/log /run /tmp /var/tmp /dev/shm || status=$?
+  test "$status" = 1
+' < "$work/markers"
+echo "no credential or content markers in test output, journal or leftover files"
 echo "PASSED $distribution"

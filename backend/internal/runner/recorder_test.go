@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/LunarLabsLLC/Ark/packages/engine"
 )
 
@@ -61,6 +63,17 @@ func record() {
 }
 
 func confined(profile engine.Profile) string {
+	for _, path := range []string{"/dev/log", "/run/systemd/journal/socket", "/run/systemd/journal/stdout", "/run/systemd/journal/dev-log"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			return "journal socket visible"
+		}
+	}
+	for _, family := range []int{unix.AF_UNIX, unix.AF_INET6} {
+		if fd, err := unix.Socket(family, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0); err == nil {
+			_ = unix.Close(fd)
+			return "unexpected socket family"
+		}
+	}
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return "no proc"
@@ -90,11 +103,10 @@ func confined(profile engine.Profile) string {
 	if writable != "" {
 		return "writable outside staging " + writable
 	}
-	if profile == engine.Backup {
-		if os.WriteFile("/staging/marker", []byte("private"), 0o600) != nil {
-			return "marker write failed"
-		}
-	} else if _, err := os.Stat("/source/private"); !os.IsNotExist(err) {
+	if os.WriteFile("/staging/marker", []byte("private"), 0o600) != nil {
+		return "marker write failed"
+	}
+	if _, err := os.Stat("/source/private"); profile == engine.Check && !os.IsNotExist(err) {
 		return "source exposed"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

@@ -86,8 +86,10 @@ func TestProfiles(t *testing.T) {
 			check(t, ctx, backup, network, engine.Closed)
 			check(t, ctx, reader, network, engine.Closed)
 			test := engine.New([]engine.Approval{{Platform: engine.Platform(), Digest: engine.Digest}})
-			if test.Run(ctx, engine.Backup, engine.Repository{}).Code != engine.NoPID {
-				t.Fatal("outside the unit, missing PID namespace not detected")
+			for _, profile := range []engine.Profile{engine.Backup, engine.Check} {
+				if test.Run(ctx, profile, engine.Repository{}).Code != engine.NoPID {
+					t.Fatal("outside the unit, missing PID namespace not detected")
+				}
 			}
 			t.Log(engine.NoPID)
 		})
@@ -104,14 +106,32 @@ func TestProfiles(t *testing.T) {
 		})
 		t.Run("engine-other-ways-out", otherWays)
 		t.Run("engine-other-job", otherJob)
-		t.Run("engine-proxy-ends", proxyEnds)
-		t.Run("engine-output-is-untrusted", output)
+		waitForExit(t)
+	case "transfer":
+		for _, profile := range []engine.Profile{engine.Check, engine.Backup} {
+			t.Run("engine-proxy-ends/"+string(profile), func(t *testing.T) { proxyEnds(t, profile) })
+			t.Run("engine-output-is-untrusted/"+string(profile), func(t *testing.T) { output(t, profile) })
+		}
 		waitForExit(t)
 	case "wrong":
 		t.Run("engine-wrong-checksum", func(t *testing.T) {
+			check(t, ctx, backup, network, engine.BadChecksum)
 			check(t, ctx, reader, network, engine.BadChecksum)
 		})
 	default:
-		t.Fatal("unknown drill")
+		want := map[string]engine.Code{
+			"PrivatePIDs": engine.NoPID, "PrivateNetwork": engine.NoNetwork, "TemporaryFileSystem": engine.NoMount,
+			"SystemCallFilter": engine.NoFilter, "RestrictAddressFamilies": engine.NoFamilies,
+			"PrivateDevices": engine.NoDevices, "PrivateIPC": engine.NoIPC, "RestrictNamespaces": engine.NoNamespaces,
+			"User": engine.NoProfile, "CapabilityBoundingSet": engine.NoProfile,
+		}[suite]
+		if want == "" {
+			t.Fatal("unknown drill")
+		}
+		t.Run("engine-no-isolation/"+suite, func(t *testing.T) {
+			check(t, ctx, backup, network, want)
+			check(t, ctx, reader, network, want)
+			t.Logf("backup and check refused: %s", want)
+		})
 	}
 }

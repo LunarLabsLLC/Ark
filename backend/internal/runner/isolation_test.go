@@ -109,6 +109,14 @@ func observed(t *testing.T, jobs ...Job) int {
 }
 
 func otherJob(t *testing.T) {
+	for _, pair := range [][2]engine.Profile{{engine.Backup, engine.Check}, {engine.Check, engine.Check}, {engine.Backup, engine.Backup}} {
+		t.Run(string(pair[0])+"-"+string(pair[1]), func(t *testing.T) {
+			concurrentJobs(t, fixture(t, pair[0]), fixture(t, pair[1]))
+		})
+	}
+}
+
+func concurrentJobs(t *testing.T, held, active Job) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	network := egress.Internet()
@@ -125,64 +133,73 @@ func otherJob(t *testing.T) {
 			return dial(ctx, to)
 		}
 	}
-	backup := fixture(t, engine.Backup)
 	first := make(chan engine.Result, 1)
-	go func() { first <- Run(ctx, backup, network, policy) }()
+	go func() { first <- Run(ctx, held, network, policy) }()
 	select {
 	case <-started:
+	case result := <-first:
+		t.Fatalf("first job never connected: %s", result.Code)
 	case <-ctx.Done():
 		t.Fatal("first job never connected")
 	}
-	reader := fixture(t, engine.Check)
 	second := egress.Internet()
 	open := second.Dial
 	var sample sync.Once
 	second.Dial = func(ctx context.Context, to netip.AddrPort) (net.Conn, error) {
 		sample.Do(func() {
-			if observed(t, backup, reader) != 2 {
+			if observed(t, held, active) != 2 {
 				t.Error("expected two live restic processes with different users")
 			}
 		})
 		return open(ctx, to)
 	}
-	check(t, ctx, reader, second, engine.Complete)
+	check(t, ctx, active, second, engine.Complete)
 	close(resume)
 	if result := <-first; result.Code != engine.Complete {
 		t.Fatalf("first job did not finish: %s", result.Code)
 	}
-	t.Log("concurrent check saw only its own PID, no source, staging marker or host credentials")
+	t.Log("two distinct users, private PIDs and staging, no host credentials")
 }
 
 type measured struct {
 	net.Conn
-	total *atomic.Int64
-	end   func()
+	total  *atomic.Int64
+	end    func()
+	upload bool
 }
 
 func (c measured) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
-	if c.total.Add(int64(n)) >= 1<<20 {
+	if !c.upload && c.total.Add(int64(n)) >= 1<<20 {
 		c.end()
 	}
 	return n, err
 }
 
-func proxyEnds(t *testing.T) {
+func (c measured) Write(p []byte) (int, error) {
+	n, err := c.Conn.Write(p)
+	if c.upload && c.total.Add(int64(n)) >= 1<<20 {
+		c.end()
+	}
+	return n, err
+}
+
+func proxyEnds(t *testing.T, profile engine.Profile) {
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
 	var total atomic.Int64
-	closeDuringRead := func(ctx context.Context, listener net.Listener, host string, network egress.Network, rules egress.Rules) error {
+	closeDuringTransfer := func(ctx context.Context, listener net.Listener, host string, network egress.Network, rules egress.Rules) error {
 		dial := network.Dial
 		network.Dial = func(ctx context.Context, to netip.AddrPort) (net.Conn, error) {
 			c, err := dial(ctx, to)
 			if err != nil {
 				return nil, err
 			}
-			return measured{c, &total, func() { _ = listener.Close() }}, nil
+			return measured{c, &total, func() { _ = listener.Close() }, profile == engine.Backup}, nil
 		}
 		return egress.ServeProxy(ctx, listener, host, network, rules)
 	}
-	result := run(ctx, fixture(t, engine.Check), egress.Internet(), policy, closeDuringRead)
+	result := run(ctx, fixture(t, profile), egress.Internet(), policy, closeDuringTransfer)
 	if result.Code != engine.NoProxy || total.Load() < 1<<20 || total.Load() >= 8<<20 {
 		t.Fatalf("proxy stopped at %d bytes, result %s", total.Load(), result.Code)
 	}
@@ -201,10 +218,10 @@ func waitForExit(t *testing.T) {
 	t.Fatal("restic stayed alive after the end of the job")
 }
 
-func output(t *testing.T) {
+func output(t *testing.T, profile engine.Profile) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	job := fixture(t, engine.Check)
+	job := fixture(t, profile)
 	job.KeyFile = "/fixtures/absent"
 	check(t, ctx, job, egress.Internet(), engine.MissingKey)
 	job.KeyFile = "/fixtures/wrong"
@@ -222,5 +239,5 @@ func output(t *testing.T) {
 	short, stop := context.WithTimeout(ctx, 1800*time.Millisecond)
 	defer stop()
 	check(t, short, job, egress.Internet(), engine.TimedOut)
-	t.Log("missing key file, wrong password and retry timeout distinguished")
+	t.Log("missing local password file, wrong password and retry timeout distinguished")
 }

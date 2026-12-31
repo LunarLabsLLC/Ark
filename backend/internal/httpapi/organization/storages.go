@@ -7,7 +7,6 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/router"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/transport"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/paging"
-	"github.com/LunarLabsLLC/Ark/backend/internal/platform/problem"
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages"
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages/bucket"
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages/credential"
@@ -43,11 +42,11 @@ func accepting(bytes int64, route router.Route) router.Route {
 }
 
 func (h handlers) everyStorage(rq *transport.Request) (paging.List[storages.Storage], error) {
-	removed := rq.URL.Query().Get("removed")
-	if removed != "" && removed != "true" && removed != "false" {
-		return paging.List[storages.Storage]{}, problem.InvalidField("removed", "must be true or false")
+	removed, err := flag(rq, "removed")
+	if err != nil {
+		return paging.List[storages.Storage]{}, err
 	}
-	return h.storages.List(rq.Context(), rq.Grant, removed == "true", rq.Page)
+	return h.storages.List(rq.Context(), rq.Grant, removed, rq.Page)
 }
 
 func (h handlers) lookUpBucket(rq *transport.Request) (storages.Lookup, error) {

@@ -32,6 +32,7 @@ const problems = {
   refusal_unclear: "Refused, but not clearly because the right is missing. This test does not count.",
   credential_closed: "Ark could no longer use a credential.",
   right_ended: "The person who started the test no longer has permission.",
+  expired: "The test waited too long and did not start. Ark sent nothing.",
   interrupted:
     "The test did not finish. A test object and its versions may be left. Ark does not remove them. The next test uses a new name.",
 };

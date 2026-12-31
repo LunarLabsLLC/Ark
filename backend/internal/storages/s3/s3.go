@@ -81,7 +81,7 @@ const (
 
 	unversioned       = "null"
 	longestIdentifier = 1024
-	namesInAnAnswer   = "1000"
+	namesInAnAnswer   = "100"
 )
 
 var missingBucketLock = []string{"bucket is missing object", "bucket object lock not configured"}

@@ -2,6 +2,7 @@ package s3test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,6 +17,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -241,7 +243,7 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request, asked Request, righ
 	case r.Method == http.MethodGet && query.Has("list-type") && rights.NoLists:
 		denied(w, r)
 	case r.Method == http.MethodGet && query.Has("list-type"):
-		s.list(w, asked.Path, query.Get("prefix"))
+		s.list(w, asked.Path, query)
 	case r.Method == http.MethodGet:
 		s.read(w, r, asked.Path, versionID)
 	case r.Method == http.MethodPost && query.Has("uploads"):
@@ -281,15 +283,22 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request, asked Request, righ
 	}
 }
 
-func (s *Server) list(w http.ResponseWriter, bucket, prefix string) {
+func (s *Server) list(w http.ResponseWriter, bucket string, query url.Values) {
 	var found strings.Builder
+	most, _ := strconv.Atoi(cmp.Or(query.Get("max-keys"), "1000"))
+	listed := 0
 	for _, path := range slices.Sorted(maps.Keys(s.versions)) {
 		name, inside := strings.CutPrefix(path, bucket)
-		if kept := s.versions[path]; inside && strings.HasPrefix(name, prefix) && len(kept) > 0 && !kept[len(kept)-1].marker {
-			found.WriteString("<Contents><Key>" + name + "</Key></Contents>")
+		if kept := s.versions[path]; inside && strings.HasPrefix(name, query.Get("prefix")) && len(kept) > 0 && !kept[len(kept)-1].marker {
+			if listed++; listed > most {
+				break
+			}
+			last := kept[len(kept)-1]
+			_, _ = fmt.Fprintf(&found, "<Contents><Key>%s</Key><LastModified>2026-12-31T00:00:00.000Z</LastModified><ETag>&quot;%s&quot;</ETag><Size>%d</Size><StorageClass>STANDARD</StorageClass></Contents>",
+				name, last.etag, len(last.content))
 		}
 	}
-	say(w, "<ListBucketResult><IsTruncated>false</IsTruncated>"+found.String()+"</ListBucketResult>")
+	say(w, fmt.Sprintf("<ListBucketResult><IsTruncated>%t</IsTruncated>%s</ListBucketResult>", listed > most, &found))
 }
 
 func (s *Server) Put(path string, content []byte) {

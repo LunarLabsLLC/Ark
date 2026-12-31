@@ -4121,7 +4121,9 @@ components:
                 type: string
                 enum: [daily, recovery]
         unknown_key_files:
-          description: Key files in the storage that Ark did not make, when they were compared last.
+          description: >-
+            Key files in the storage that Ark did not make, when they were compared last. `other` stands for names that
+            are no key file, and for a list that Ark could not read or not see to its end.
           type: array
           items:
             type: string

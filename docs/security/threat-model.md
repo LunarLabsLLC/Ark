@@ -824,7 +824,7 @@ The sketch of a [later schema](../architecture/data-model-later.md) gave the saf
 | `kit-shown-once` | The answer with the password is `private, no-store` and the answer to a `POST`, so the history and the cache have nothing to repeat. Every later request, in the same session and in another one, has no password. It is in no log, audit event or plain column. A delivery without a new sign-in gets none |
 | `kit-cold-restore` | Two repositories that Ark made, on an empty machine with only the inventory of Ark, restic and a **new** storage credential, once with the recovery password and once with the daily ones: both are equal to the source |
 | `repository-interrupted-creation` | A server that is killed while it creates a repository: the state is "unknown", the place stays reserved, the same name is refused, and no second repository appears at the place. A result that comes late changes nothing |
-| `repository-unknown-key-file` | A key file that Ark did not make, and one of Ark that is gone: both are named in the repository, in the log and in the inventory |
+| `repository-unknown-key-file` | A key file that Ark did not make, and one of Ark that is gone: both are named in the repository, in the log and in the inventory. With 1200 other objects below `keys/`, or when the storage refuses the list or gives none, all three say `other` and never that nothing is there |
 
 **Evidence:** both cold restores with their commands, the storage provider and version, and the comparison.
 

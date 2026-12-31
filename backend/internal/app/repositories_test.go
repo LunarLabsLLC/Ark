@@ -3,7 +3,9 @@ package app_test
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -372,6 +374,7 @@ func TestG1(t *testing.T) {
 			t.Errorf("a new repository is %+v", made)
 		}
 		const check, clean = ", repository.check_key_files intent, repository.check_key_files_result ", "repository.create intent, repository.create_result done"
+		last := *made.KeyFilesCheckedAt
 		told, inventory := clean, func() repositories.Repository {
 			exported := read[repositories.Inventory](t, k.owner.must(http.MethodGet, k.org.at("/recovery-inventory"), nil))
 			return exported.Repositories[0].Repository
@@ -380,6 +383,10 @@ func TestG1(t *testing.T) {
 			t.Helper()
 			before := s.requestsTo(k.bucket)
 			got := k.checks()
+			if !got.KeyFilesCheckedAt.After(last) {
+				t.Errorf("%s: the last check is still the one of %s", name, last)
+			}
+			last = *got.KeyFilesCheckedAt
 			for from, one := range map[string]repositories.Repository{"repository": got, "inventory": inventory()} {
 				if !slices.Equal(one.UnknownKeyFiles, unknown) || !slices.Equal(one.MissingKeyFiles, missing) {
 					t.Errorf("%s: the %s names the unknown key files %q and the missing ones %q, want %q and %q", name, from, one.UnknownKeyFiles, one.MissingKeyFiles, unknown, missing)
@@ -397,6 +404,31 @@ func TestG1(t *testing.T) {
 		foreign, second := strings.Repeat("a", 64), strings.Repeat("b", 64)
 		s.store.Put(k.path("keys/"+foreign), []byte("{}"))
 		expect("a foreign key file", "failed", []string{foreign}, none)
+		for _, c := range []struct {
+			first   string
+			unknown []string
+		}{{"z", []string{foreign, s3.Other}}, {"!", []string{s3.Other}}} {
+			filler := func(number int) string {
+				return k.path("keys/" + c.first + strings.Repeat("x", 895) + fmt.Sprintf("%04d", number))
+			}
+			for number := range 1200 {
+				s.store.Put(filler(number), nil)
+			}
+			expect("a foreign key file and 1200 others that start with "+c.first, "failed", c.unknown, none)
+			for number := range 1200 {
+				s.store.Forget(filler(number))
+			}
+		}
+		s.store.Forget(k.path("keys/" + foreign))
+		expect("without the foreign key file", "done", none, none)
+		s.store.Allow(k.reader, s3test.Rights{NoLists: true})
+		expect("a list that the storage refuses", "failed", []string{s3.Other}, none)
+		s.store.Allow(k.reader, s3test.Reader)
+		expect("a list again", "done", none, none)
+		s.store.Before(func(s3test.Request) http.HandlerFunc { return s3test.Vanish })
+		expect("a storage that does not answer", "failed", []string{s3.Other}, none)
+		s.store.Before(nil)
+		s.store.Put(k.path("keys/"+foreign), []byte("{}"))
 		s.store.Put(k.path("keys/"+second), []byte("{}"))
 		s.store.Put(k.path("keys/notes.txt"), []byte("{}"))
 		s.store.Forget(k.path("keys/" + made.KeyFiles[1].Name))
@@ -412,6 +444,17 @@ func TestG1(t *testing.T) {
 		insteadOf.Store(unready.bucket, stand(func(context.Context, runner.Job) engine.Result { return engine.Result{Code: engine.Failed} }))
 		broken := unready.orders("two")
 		refused(t, "a check of a repository that is not ready", broken.owner.call(http.MethodPost, broken.at+"/key-checks", nil), http.StatusConflict, "repository_not_ready")
+
+		seen := k.now()
+		reached, release := s.store.Hold(t, 1)
+		s.unattended = true
+		k.checks()
+		await(t, reached)
+		s.stop()
+		release()
+		if now := k.now(); !reflect.DeepEqual(now, seen) || !strings.HasSuffix(k.recorded(), check+"failed") {
+			t.Errorf("a check that ended with its server left %+v and the events %q, want %+v", now, k.recorded(), seen)
+		}
 	})
 }
 

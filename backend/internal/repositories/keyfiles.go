@@ -22,9 +22,9 @@ type keyFiles struct {
 	unknown, missing []string
 }
 
-func (c keyCheck) Run(ctx context.Context, attempt *queue.Attempt) {
+func (c keyCheck) Run(server context.Context, attempt *queue.Attempt) {
 	var seen keyFiles
-	c.run(ctx, attempt, func(ctx context.Context, w *work) (err error) {
+	c.run(server, attempt, func(ctx context.Context, w *work) (err error) {
 		w.state = failed
 		made := make([]string, len(w.about.KeyFiles))
 		for i, file := range w.about.KeyFiles {
@@ -33,8 +33,12 @@ func (c keyCheck) Run(ctx context.Context, attempt *queue.Attempt) {
 		seen, err = w.lookAtKeyFiles(ctx, *w.at.reader, made...)
 		return err
 	}, func(ctx context.Context, tx pgx.Tx, w *work) error {
-		state, details := w.state, map[string]any{"problem": w.problem, "unknown_key_files": seen.unknown, "missing_key_files": seen.missing}
-		if state != ready {
+		state := w.state
+		if state != ready && server.Err() == nil {
+			seen = compare(nil, false, nil)
+		}
+		details := map[string]any{"problem": w.problem, "unknown_key_files": seen.unknown, "missing_key_files": seen.missing}
+		if seen.unknown == nil {
 			return record(ctx, tx, w.Job, checked, state, "", details)
 		}
 		if err := seen.store(ctx, tx, w); err != nil {

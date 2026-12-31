@@ -189,7 +189,7 @@ $$;
 - **`cancelled` means that restic never started.** Only then is the name free again. `failed` and `unknown` keep it for good, because something may be at that place.
 - **`accepted` is a generated column,** and the foreign key of a repository names it. So "no repository before the acceptance" is a rule of the database and not only of the code.
 - **The two sealed passwords** are bound to their table, column and row. The application may write them once and has no right to change them.
-- `unknown_key_files` and `missing_key_files` are what the last check found. They are at most 21 names, and a name that is no key file is stored as `other`.
+- `unknown_key_files` and `missing_key_files` are what the last check found. They are at most 21 names, and a name that is no key file is stored as `other`. **`other` also stands for what Ark could not see:** the storage has more than 100 names below `keys/`, or the list could not be read.
 - **Not here:** a second generation, the approval of a delivery, shared repositories, objects and checkpoints. The sketch has ideas for them.
 
 ### Rights of the database users

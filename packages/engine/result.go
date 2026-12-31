@@ -17,7 +17,7 @@ const (
 	MissingRepo   Code = "repository missing"
 	Locked        Code = "repository locked"
 	WrongPassword Code = "wrong repository password"
-	MissingKey    Code = "repository key file missing or unreadable"
+	MissingKey    Code = "local password file missing or unreadable"
 	Canceled      Code = "job canceled"
 	TimedOut      Code = "job timed out"
 	BadOutput     Code = "invalid or excessive restic output"
@@ -27,6 +27,11 @@ const (
 	NoPID         Code = "private PID namespace required"
 	NoNetwork     Code = "private network namespace required"
 	NoMount       Code = "private mount namespace with bounded staging required"
+	NoIPC         Code = "private IPC namespace required"
+	NoDevices     Code = "private devices required"
+	NoFilter      Code = "job syscall filter required"
+	NoFamilies    Code = "IPv4-only socket filter required"
+	NoNamespaces  Code = "namespace restrictions required"
 	NoProfile     Code = "isolated user and capability profile required"
 	NoUnit        Code = "systemd job unavailable, requires private PID, network and mount namespaces"
 	NoProxy       Code = "job proxy unavailable"
@@ -37,6 +42,24 @@ type Result struct {
 	Snapshot string
 	Files    uint64
 	Bytes    uint64
+}
+
+func (r Result) Valid(profile Profile) bool {
+	codeOnly := r == (Result{Code: r.Code})
+	switch r.Code {
+	case Complete:
+		if profile == Backup {
+			return fullID.MatchString(r.Snapshot)
+		}
+		return profile == Check && codeOnly
+	case Partial:
+		return profile == Backup && (codeOnly || fullID.MatchString(r.Snapshot))
+	case Failed, RuntimeError, MissingRepo, Locked, WrongPassword, MissingKey, Canceled, TimedOut,
+		BadOutput, BadChecksum, Closed, Invalid, NoPID, NoNetwork, NoMount, NoIPC, NoDevices, NoFilter,
+		NoFamilies, NoNamespaces, NoProfile, NoUnit, NoProxy:
+		return codeOnly
+	}
+	return false
 }
 
 func exitCode(profile Profile, exit int) Code {

@@ -57,6 +57,24 @@ func TestProgressAfterDeadline(t *testing.T) {
 	t.Fatal("periodic status output could fill the buffer before the job deadline")
 }
 
+func TestJobResult(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	for _, r := range []Result{{}, {Code: "marker"}, {Code: Failed, Snapshot: "marker"}, {Code: Complete, Snapshot: "marker"}, {Code: NoUnit, Bytes: 1}} {
+		if r.Valid(Backup) || r.Valid(Check) {
+			t.Error("accepted unknown code or unexpected result fields")
+		}
+	}
+	for _, code := range []Code{Complete, Partial} {
+		r := Result{Code: code, Snapshot: id, Files: 1, Bytes: 17}
+		if !r.Valid(Backup) || r.Valid(Check) {
+			t.Error("snapshot accepted for the wrong profile")
+		}
+	}
+	if !(Result{Code: Complete}).Valid(Check) || !(Result{Code: Partial}).Valid(Backup) || !(Result{Code: WrongPassword}).Valid(Check) {
+		t.Error("rejected valid job result")
+	}
+}
+
 func TestExitCodes(t *testing.T) {
 	for exit, want := range map[int]Code{0: Complete, 1: Failed, 2: RuntimeError, 3: Partial, 10: MissingRepo, 11: Locked, 12: WrongPassword, 130: Canceled, -1: Failed, 42: Failed} {
 		if exitCode(Backup, exit) != want {

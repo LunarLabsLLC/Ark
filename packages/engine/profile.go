@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -39,6 +40,29 @@ func (e Engine) Ready(profile Profile) Code {
 	status, err := os.ReadFile("/proc/self/status")
 	if err != nil || os.Geteuid() == 0 || !bytes.Contains(status, []byte("\nNoNewPrivs:\t1\n")) {
 		return NoProfile
+	}
+	if !bytes.Contains(status, []byte("\nSeccomp:\t2\n")) {
+		return NoFilter
+	}
+	if _, _, errno := unix.Syscall(unix.SYS_IO_URING_SETUP, 0, 0, 0); errno != unix.EACCES {
+		return NoFilter
+	}
+	if !errors.Is(unix.Setns(-1, 0), unix.EPERM) {
+		return NoNamespaces
+	}
+	for _, family := range []int{unix.AF_UNIX, unix.AF_INET6} {
+		fd, err := unix.Socket(family, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+		if err == nil {
+			_ = unix.Close(fd)
+		}
+		if !errors.Is(err, unix.EAFNOSUPPORT) {
+			return NoFamilies
+		}
+	}
+	var dev unix.Statfs_t
+	if unix.Statfs("/dev", &dev) != nil || dev.Type != unix.TMPFS_MAGIC ||
+		dev.Flags&(unix.ST_RDONLY|unix.ST_NOEXEC) != unix.ST_RDONLY|unix.ST_NOEXEC {
+		return NoDevices
 	}
 	want := "0000000000000000"
 	if profile == Backup {

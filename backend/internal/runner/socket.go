@@ -1,11 +1,20 @@
 package runner
 
 import (
+	"encoding/binary"
 	"net"
 	"os"
 
 	"golang.org/x/sys/unix"
 )
+
+func ipcNamespace() uint64 {
+	var ns unix.Stat_t
+	if unix.Stat("/proc/self/ns/ipc", &ns) != nil {
+		return 0
+	}
+	return ns.Ino
+}
 
 func sendListener(conn *net.UnixConn, listener *net.TCPListener) error {
 	file, err := listener.File()
@@ -14,7 +23,10 @@ func sendListener(conn *net.UnixConn, listener *net.TCPListener) error {
 	}
 	defer file.Close()
 	_, _, err = conn.WriteMsgUnix([]byte{1}, unix.UnixRights(int(file.Fd())), nil)
-	return err
+	if err != nil {
+		return err
+	}
+	return binary.Write(conn, binary.LittleEndian, ipcNamespace())
 }
 
 func receiveListener(conn *net.UnixConn) (net.Listener, bool) {

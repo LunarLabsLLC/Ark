@@ -3,6 +3,7 @@ package runner
 import (
 	"bufio"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -71,6 +72,11 @@ func run(ctx context.Context, job Job, network egress.Network, rules egress.Rule
 	defer stopProxy(nil)
 	if listener != nil {
 		defer listener.Close()
+		var childIPC uint64
+		hostIPC := ipcNamespace()
+		if binary.Read(conn, binary.LittleEndian, &childIPC) != nil || hostIPC == 0 || childIPC == 0 || hostIPC == childIPC {
+			return engine.Result{Code: engine.NoIPC}
+		}
 		authority := strings.TrimPrefix(job.Place.Address, "https://")
 		if !strings.Contains(authority, ":") {
 			authority += ":443"
@@ -104,6 +110,9 @@ func run(ctx context.Context, job Job, network egress.Network, rules egress.Rule
 		default:
 			return engine.Result{Code: engine.NoUnit}
 		}
+	}
+	if !result.Valid(job.Profile) {
+		return engine.Result{Code: engine.BadOutput}
 	}
 	return result
 }

@@ -55,13 +55,14 @@ func Read(path string, into any) error {
 }
 
 func HasRoom(folder string) bool {
-	path := filepath.Join(folder, "room"+partial)
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
+	var stat unix.Statfs_t
+	if unix.Statfs(folder, &stat) != nil || stat.Flags&unix.ST_RDONLY != 0 || stat.Files > 0 && stat.Ffree == 0 {
 		return false
 	}
-	_, err = file.Write(make([]byte, reserve))
-	return errors.Join(err, file.Sync(), file.Close(), os.Remove(path)) == nil
+	if stat.Bavail >= reserve {
+		return true
+	}
+	return int64(stat.Bavail)*stat.Bsize >= reserve
 }
 
 var ErrInUse = errors.New("the agent runs already; stop it first with systemctl stop ark-agent")

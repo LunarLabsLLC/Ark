@@ -389,7 +389,7 @@ func TestRenewal(t *testing.T) {
 	}
 }
 
-func TestADiskWithoutRoomTakesNoOrder(t *testing.T) {
+func TestAFolderThatCannotBeWrittenTakesNoOrder(t *testing.T) {
 	t.Parallel()
 	if os.Getuid() == 0 {
 		t.Skip("root can write everywhere")
@@ -410,10 +410,10 @@ func TestADiskWithoutRoomTakesNoOrder(t *testing.T) {
 			t.Errorf("order %d is confirmed, reports %s", a.confirmed, a.told())
 		}
 	})
-	var out strings.Builder
-	if err := daemon.Show(options, &out); err != nil || !strings.Contains(out.String(), "the disk is full") {
-		t.Errorf("the status is %s, %v", out.String(), err)
+	if err := os.Chmod(options.Folder, 0o700); err != nil {
+		t.Fatal(err)
 	}
+	a.until("the order ends when the folder can be written again", func() bool { return strings.Contains(a.told(), agentapi.Done) && a.copies == 0 })
 	if err := stop(); err != nil {
 		t.Fatal(err)
 	}

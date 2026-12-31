@@ -211,3 +211,9 @@ func TestARefusedReport(t *testing.T) {
 		t.Errorf("reports %v wait, want 4", got)
 	}
 }
+
+func TestAFileSystemWithoutRoomIsAProblem(t *testing.T) {
+	if _, problem, err := Look("/proc"); err != nil || problem != agentapi.DiskFull {
+		t.Errorf("a file system with 0 blocks has the problem %q, %v", problem, err)
+	}
+}

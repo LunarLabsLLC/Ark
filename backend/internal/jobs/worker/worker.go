@@ -18,6 +18,7 @@ const (
 	AtOnce       = 2
 	KeptFree     = 1
 	betweenLooks = time.Second
+	longestLook  = 10 * time.Second
 )
 
 type Bell chan struct{}
@@ -71,7 +72,7 @@ func (w *Worker) keepTaking(ctx context.Context, leastPriority int) error {
 		if err != nil && ctx.Err() == nil {
 			w.log.ErrorContext(ctx, "no job can be taken", "cause", fault.Describe(err))
 		}
-		if err == nil && attempt != nil {
+		if attempt != nil && (err == nil || w.began(ctx, attempt)) {
 			w.program.Run(ctx, attempt)
 			continue
 		}
@@ -82,6 +83,23 @@ func (w *Worker) keepTaking(ctx context.Context, leastPriority int) error {
 		}
 	}
 	return nil
+}
+
+func (w *Worker) began(ctx context.Context, attempt *queue.Attempt) bool {
+	for {
+		stopping := ctx.Err() != nil
+		look, cancel := context.WithTimeout(context.WithoutCancel(ctx), longestLook)
+		began, err := w.queue.Began(look, attempt)
+		cancel()
+		if err == nil || stopping {
+			return began
+		}
+		w.log.ErrorContext(ctx, "it is not known yet whether a job was taken", "job", attempt.ID, "cause", fault.Describe(err))
+		select {
+		case <-ctx.Done():
+		case <-time.After(betweenLooks):
+		}
+	}
 }
 
 func (w *Worker) Sweep(ctx context.Context) error {

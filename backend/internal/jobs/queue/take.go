@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/LunarLabsLLC/Ark/backend/internal/authz"
@@ -19,16 +20,17 @@ const free = `(SELECT count(*) FROM jobs o WHERE o.organization_id = j.organizat
 	AND NOT EXISTS (SELECT 1 FROM reservations r WHERE r.place = j.place AND r.released_at IS NULL)`
 
 func (q *Queue) Take(ctx context.Context, workerID string, leastPriority int) (attempt *Attempt, err error) {
+	id := uuid.NewString()
 	for refused := true; refused && err == nil; {
 		err = database.InTx(ctx, q.pool, func(tx pgx.Tx) (err error) {
-			attempt, refused, err = q.take(ctx, tx, workerID, leastPriority)
+			attempt, refused, err = q.take(ctx, tx, id, workerID, leastPriority)
 			return err
 		})
 	}
 	return attempt, err
 }
 
-func (q *Queue) take(ctx context.Context, tx pgx.Tx, workerID string, leastPriority int) (attempt *Attempt, refused bool, err error) {
+func (q *Queue) take(ctx context.Context, tx pgx.Tx, id, workerID string, leastPriority int) (attempt *Attempt, refused bool, err error) {
 	job, found, err := next(ctx, tx, leastPriority)
 	if err != nil || !found {
 		return nil, false, err
@@ -64,7 +66,7 @@ func (q *Queue) take(ctx context.Context, tx pgx.Tx, workerID string, leastPrior
 	if err != nil {
 		return nil, false, err
 	}
-	attempt = &Attempt{Job: job}
+	attempt = &Attempt{Job: job, id: id}
 	return attempt, false, attempt.begin(ctx, tx, workerID)
 }
 

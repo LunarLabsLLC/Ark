@@ -309,6 +309,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 - **The place of a job is reserved while it runs,** and nothing else runs there. For a storage test the place is the real bucket. After an "unknown" the place [stays reserved](#14-retention-policy-abuse) until two things are recorded: how the work is known to have ended, and what was found there. Without both the database refuses to give it back. There are two proofs of an end:
   - **The server reports it,** also after its lease.
   - **The process of the server is gone.** Each server keeps a lock on a file of its own in `ARK_DATA_DIR`, which the operating system releases when the process ends. Another server with the same data directory can then take the lock, and only then the server counts as gone. **Time is no proof,** and neither is a server that starts with another data directory. This proof is as good as the locks of the file system: a data directory that was copied while its server runs, or that lies where a lock does not hold for all of these servers, breaks it.
+- **A server that does not know whether it took a job asks.** The answer to the commit can be lost while the server goes on. It then asks the database until it answers, waits for a commit that is still on its way, and runs the job if it has it. A server that stops asks once more and ends the job as cancelled.
 - The answer to the brief's "Repositories" in Phase 1 is the registered storage. Creating a restic repository starts with [G1](#g1-first-repository-and-recovery-kit).
 - CI: lock files, pinned actions and images, scanning for secrets and known holes, an SBOM. A build with an unexplained finding of any severity fails. An explained one is in `.trivyignore.yaml`.
 
@@ -317,6 +318,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 | `phase-1-surface` | The real routes, task kinds, tables, settings and switches, and the values of every field that chooses a mode, equal a list in the repository. No answer is an event stream. A new entry fails until this page names it |
 | `job-taken-once` | Two servers with a job for each free slot, and then three that start at the same moment with more: each job has one attempt, one result and the requests of one test, and the start and the sweep of a server end no job of another. The database refuses a second attempt and a second job at a reserved place |
 | `job-reservation-stays` | A server is killed in the middle of a job. After the lease the place stays reserved, a server with another data directory does not change that, and the next job for this place waits. The database refuses to give the place back without a proof of the end **and** what was found. A server on the same data directory records both, and only then the next job runs. The lock of a process that lives is never taken for a proof |
+| `job-take-without-answer` | The commit of a take is lost, its answer is lost, it arrives after the server asks, the database is away for a while, and the server stops: the job runs once or is cancelled, its place is free afterwards, and the next job runs there |
 | `limits-every-list-and-body` | Too large, too many and too fast: a clear refusal, and other organizations are still served |
 | `ci-finding-stops-build` | A planted test secret and a package with a known hole stop the pipeline |
 
@@ -706,7 +708,7 @@ Each test has one owner, the issue that builds the first thing it can check. #8 
 | **#26** Isolated restic | G4: `engine-full-profile`, `engine-other-ways-out`, `engine-proxy-ends`, `engine-other-job`, `engine-no-isolation`, `engine-wrong-checksum`, `engine-output-is-untrusted` |
 | **#27** Job queue | A1: `job-right-ends-while-waiting` |
 | | A4: `job-intent-and-result`, `job-lost-is-unknown`, `job-late-result` |
-| | A10: `job-taken-once`, `job-reservation-stays` |
+| | A10: `job-taken-once`, `job-reservation-stays`, `job-take-without-answer` |
 
 **Coverage of the job queue.** #27 opens no gate. It brings rules that [G1](#g1-first-repository-and-recovery-kit), [G5](#g5-verification-and-restore-tests) and [G6](#g6-restores-and-downloads) need, and its tests show them with storage tests only. The rows of these gates have to pass again with the jobs of their own. This is what the threats behind A1, A4, A10 and the three gates name under "Tests that must exist":
 

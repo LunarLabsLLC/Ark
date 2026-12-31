@@ -5,7 +5,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/fault"
+	"github.com/LunarLabsLLC/Ark/backend/internal/tenancy"
 )
 
 type Attempt struct {
@@ -25,12 +27,23 @@ func (a *Attempt) begin(ctx context.Context, tx pgx.Tx, workerID string) error {
 	if _, err := tx.Exec(ctx, `UPDATE jobs SET state = 'running' WHERE id = $1`, a.ID); err != nil {
 		return fault.Wrap("start the job", err)
 	}
-	return fault.Wrap("start the attempt", tx.QueryRow(ctx, `
+	_, err := tx.Exec(ctx, `
 		WITH attempt AS (
-			INSERT INTO job_attempts (job_id, organization_id, worker_id, lease_until) VALUES ($1, $2, $3, clock_timestamp() + $4::interval) RETURNING id, organization_id
+			INSERT INTO job_attempts (id, job_id, organization_id, worker_id, lease_until) VALUES ($1, $2, $3, $4, clock_timestamp() + $5::interval) RETURNING id, organization_id
 		)
-		INSERT INTO reservations (organization_id, place, mode, attempt_id) SELECT organization_id, $5, 'exclusive', id FROM attempt RETURNING attempt_id::text`,
-		a.ID, a.OrgID, workerID, Lease, a.Place).Scan(&a.id))
+		INSERT INTO reservations (organization_id, place, mode, attempt_id) SELECT organization_id, $6, 'exclusive', id FROM attempt`,
+		a.id, a.ID, a.OrgID, workerID, Lease, a.Place)
+	return fault.Wrap("start the attempt", err)
+}
+
+func (q *Queue) Began(ctx context.Context, a *Attempt) (began bool, err error) {
+	err = database.InTx(ctx, q.pool, func(tx pgx.Tx) error {
+		if err := tenancy.LockOrganization(ctx, tx, a.OrgID); err != nil {
+			return err
+		}
+		return fault.Wrap("look for the attempt", tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM job_attempts WHERE id = $1)`, a.id).Scan(&began))
+	})
+	return began, err
 }
 
 func (a *Attempt) Renew(ctx context.Context, tx pgx.Tx) error {

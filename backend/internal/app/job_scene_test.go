@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/LunarLabsLLC/Ark/backend/internal/app"
 	"github.com/LunarLabsLLC/Ark/backend/internal/jobs"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/config"
@@ -113,9 +115,14 @@ func (s *scene) another() *scene {
 
 func (s *scene) anotherOn(dataDir string) *scene {
 	s.t.Helper()
+	return s.anotherWith(dataDir, connect(s.t, s.db.application.String()))
+}
+
+func (s *scene) anotherWith(dataDir string, pool *pgxpool.Pool) *scene {
+	s.t.Helper()
 	cfg := configure(s.t, s.db.application.String())
 	cfg.DataDir = dataDir
-	other := bare(s.t, launch(s.t, s.db, cfg, s.Network()))
+	other := bare(s.t, launchOn(s.t, s.db, cfg, s.Network(), pool))
 	other.outside, other.home, other.other = s.outside, s.home, s.other
 	return other
 }

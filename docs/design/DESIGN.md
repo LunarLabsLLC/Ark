@@ -1226,6 +1226,7 @@ A line reads "Passed", or "Refused, as it should be", or what went wrong: "Allow
 | A refusal that something other than the missing right could explain | "Refused, but not clearly because the right is missing. This test does not count." | Test failed |
 | A line got no answer in time | The one message of [connection errors](#connection-errors). Under a line that expected a refusal: "No answer is not a refusal. This test does not count." | Test failed |
 | The test was cut off | "The test did not finish. A test object and its versions may be left. Ark does not remove them. The next test uses a new name." Under it the name of the test object and every version ID that arrived. What did not arrive reads "Unknown" | Not tested |
+| The test waited too long for its turn | "The test waited too long and did not start. Ark sent nothing." | Not tested |
 | The server stopped between the start and the result | "Outcome unknown. Ark does not repeat a test by itself." | Test outcome unknown |
 | Too many tests | "Too many storage tests. The next one can run at 14:05." | Unchanged |
 

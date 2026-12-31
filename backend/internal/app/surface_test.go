@@ -136,7 +136,7 @@ func TestA10Surface(t *testing.T) {
 			}
 		}
 		for want, edit := range map[string][]string{
-			"+1 code backend/internal/app/app.go Serve Go":             {"return group.Wait()", "group.Go(work); return group.Wait()"},
+			"+1 code backend/internal/app/app.go Serve Go":             {"a.keepSweeping(ctx)", "a.keepSweeping(ctx); group.Go(work)"},
 			"+1 code backend/cmd/ark-server/main.go load os.LookupEnv": {"read(os.LookupEnv)", `read(os.LookupEnv); os.LookupEnv("ARK_DEBUG")`},
 		} {
 			if found := strings.Join(hiddenWork.differences(t, edit...), "; "); found != want {
@@ -217,6 +217,7 @@ func objects(t *testing.T, db querier) []string {
 		SELECT 'schema ' || nspname FROM own WHERE nspname <> 'public'
 		UNION ALL SELECT 'table ' || prefix || relname FROM pg_class JOIN own ON own.oid = relnamespace WHERE relkind IN ('r', 'p', 'v', 'm', 'f')
 		UNION ALL SELECT 'function ' || prefix || proname FROM pg_proc JOIN own ON own.oid = pronamespace
+			WHERE NOT EXISTS (SELECT 1 FROM pg_depend WHERE classid = 'pg_proc'::regclass AND objid = pg_proc.oid AND deptype = 'e')
 		UNION ALL SELECT 'value ' || prefix || coalesce(relname, typname) || ' ' || pg_get_constraintdef(pg_constraint.oid)
 			FROM pg_constraint JOIN own ON own.oid = connamespace LEFT JOIN pg_class ON pg_class.oid = conrelid LEFT JOIN pg_type ON pg_type.oid = contypid
 			WHERE contype = 'c'

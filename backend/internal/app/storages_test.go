@@ -205,7 +205,7 @@ func TestA7(t *testing.T) {
 		if r := p.order(); r.StatusCode != http.StatusAccepted {
 			t.Fatalf("order = %d %s", r.StatusCode, r.body)
 		}
-		<-reached
+		await(t, reached)
 		s.stop()
 		release()
 		s.store.Before(nil)

@@ -3,15 +3,14 @@ package probe
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/LunarLabsLLC/Ark/backend/internal/audit"
 	"github.com/LunarLabsLLC/Ark/backend/internal/authz"
+	"github.com/LunarLabsLLC/Ark/backend/internal/jobs/queue"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/fault"
-	"github.com/LunarLabsLLC/Ark/backend/internal/platform/problem"
-	"github.com/LunarLabsLLC/Ark/backend/internal/platform/reqctx"
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages/credential"
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages/s3"
 	"github.com/LunarLabsLLC/Ark/backend/internal/tenancy"
@@ -19,9 +18,13 @@ import (
 
 type run struct {
 	*Service
-	order
-	test  Test
-	first string
+	*queue.Attempt
+	provider  string
+	place     s3.Place
+	storageID string
+	keys      map[string]string
+	test      Test
+	first     string
 }
 
 type verdict struct {
@@ -29,8 +32,9 @@ type verdict struct {
 	problem  string
 	identity string
 	fact     string
-	refused  string
 }
+
+var outcomes = map[string]string{passed: "succeeded", failed: "failed", stopped: "cancelled"}
 
 var (
 	errClosed      = errors.New("the credential cannot be opened")
@@ -38,35 +42,51 @@ var (
 	errNoAnswer    = errors.New("the storage gave no answer")
 )
 
-func (s *Service) run(ctx context.Context, o order) {
-	ctx = authz.WithPrincipal(reqctx.With(ctx, o.info), o.principal)
-	limited, cancel := context.WithTimeout(ctx, longestTest)
+func (s *Service) Needs() authz.Permission { return authz.RepositoryManage }
+
+func (s *Service) Run(ctx context.Context, attempt *queue.Attempt) {
+	running := attempt.Context(ctx)
+	limited, cancel := context.WithTimeout(running, longestTest)
 	defer cancel()
-	r := &run{Service: s, order: o, test: Test{ID: o.id, Object: o.object, Steps: []Step{}, Left: []Left{}}}
+	r := &run{Service: s, Attempt: attempt, storageID: *attempt.Target.ID, test: Test{ID: attempt.TestID, Steps: []Step{}, Left: []Left{}}}
 	result := r.begin(limited)
 	if result.state == "" {
 		result = r.walk(limited)
 	}
-	ending, finish := context.WithTimeout(context.WithoutCancel(ctx), longestEnding)
-	defer finish()
-	if err := r.end(ending, result); err != nil {
-		s.log.ErrorContext(ending, "the result of a storage test is lost, so it will end as unknown", "test", o.id, "request_id", o.info.RequestID, "cause", fault.Describe(err))
+	for !r.report(running, result) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(betweenReports):
+		}
 	}
 }
 
 func (r *run) begin(ctx context.Context) verdict {
-	err := tenancy.Administer(ctx, r.pool, r.grant, authz.RepositoryManage, func(pgx.Tx, authz.Grant) error { return nil })
-	if refusal, known := errors.AsType[*problem.Error](err); known {
-		return verdict{state: stopped, problem: "right_ended", refused: refusal.Code}
-	}
+	var reader, maintenance string
+	err := r.pool.QueryRow(ctx, `
+		SELECT s.provider, t.address, b.bucket, s.settings ->> 'region', s.settings ->> 'addressing', t.object, t.reader_id::text, t.maintenance_id::text
+		FROM storage_tests t JOIN storages s ON s.id = t.storage_id JOIN bucket_owners b ON b.id = s.bucket_owner_id WHERE t.id = $1`, r.TestID).
+		Scan(&r.provider, &r.place.Address, &r.place.Bucket, &r.place.Region, &r.place.Addressing, &r.test.Object, &reader, &maintenance)
 	if err != nil {
-		return r.interrupted(err)
+		return r.interrupted(fault.Wrap("read the storage of the test", err))
 	}
+	r.keys = map[string]string{credential.Reader: reader, credential.Maintenance: maintenance}
 	return verdict{}
 }
 
+func (r *run) report(ctx context.Context, result verdict) (stored bool) {
+	ending, cancel := context.WithTimeout(context.WithoutCancel(ctx), longestEnding)
+	defer cancel()
+	err := r.end(ending, result)
+	if err != nil {
+		r.log.ErrorContext(ending, "the result of a storage test is not stored yet", "test", r.TestID, "request_id", r.Request.RequestID, "cause", fault.Describe(err))
+	}
+	return err == nil
+}
+
 func (r *run) interrupted(err error) verdict {
-	r.log.Warn("a storage test was cut off", "test", r.id, "request_id", r.info.RequestID, "cause", fault.Describe(err))
+	r.log.Warn("a storage test was cut off", "test", r.TestID, "request_id", r.Request.RequestID, "cause", fault.Describe(err))
 	return verdict{state: stopped, problem: "interrupted"}
 }
 
@@ -86,8 +106,11 @@ func (r *run) walk(ctx context.Context) verdict {
 
 func (r *run) save(ctx context.Context) error {
 	return database.InTx(ctx, r.pool, func(tx pgx.Tx) error {
+		if err := r.Renew(ctx, tx); err != nil {
+			return err
+		}
 		saved, err := tx.Exec(ctx, `UPDATE storage_tests SET steps = $2, remains = $3, abilities = $4 WHERE id = $1 AND state = 'running'`,
-			r.id, r.test.Steps, r.test.Left, r.test.Abilities)
+			r.TestID, r.test.Steps, r.test.Left, r.test.Abilities)
 		if err != nil {
 			return fault.Wrap("store the progress of a storage test", err)
 		}
@@ -102,15 +125,18 @@ func (r *run) ask(ctx context.Context, identity string, request s3.Request) (ans
 	if err := r.save(ctx); err != nil {
 		return answer, errors.Join(errInterrupted, err)
 	}
-	request.Object = r.object
+	request.Object = r.test.Object
 	var sent error
 	err = database.Once(ctx, r.pool, func(tx pgx.Tx) error {
-		key, opened, err := credential.Open(ctx, tx, r.vault, r.grant.OrgID, r.keys[identity])
+		key, opened, err := credential.Open(ctx, tx, r.vault, r.OrgID, r.keys[identity])
 		if err != nil {
 			return err
 		}
 		if !opened {
 			return errClosed
+		}
+		if err := r.Held(ctx, tx); err != nil {
+			return err
 		}
 		short, cancel := context.WithTimeout(ctx, longestRequest)
 		defer cancel()
@@ -135,38 +161,34 @@ func (r *run) ask(ctx context.Context, identity string, request s3.Request) (ans
 
 func (r *run) tell(identity string, reason ...any) {
 	r.log.Info("a storage did not do what its test asked", append([]any{
-		"test", r.id, "request_id", r.info.RequestID, "step", r.test.Steps[len(r.test.Steps)-1].Name, "identity", identity,
+		"test", r.TestID, "request_id", r.Request.RequestID, "step", r.test.Steps[len(r.test.Steps)-1].Name, "identity", identity,
 	}, reason...)...)
 }
 
 func (r *run) end(ctx context.Context, result verdict) error {
 	return database.InTx(ctx, r.pool, func(tx pgx.Tx) error {
-		if err := tenancy.LockOrganization(ctx, tx, r.grant.OrgID); err != nil {
+		if err := tenancy.LockOrganization(ctx, tx, r.OrgID); err != nil {
 			return err
 		}
-		closed, err := tx.Exec(ctx, `
-			UPDATE storage_tests SET state = $2, problem = nullif($3, ''), steps = $4, remains = $5, abilities = $6, ended_at = clock_timestamp()
-			WHERE id = $1 AND state = 'running'`, r.id, result.state, result.problem, r.test.Steps, r.test.Left, r.test.Abilities)
-		if err != nil {
-			return fault.Wrap("end the storage test", err)
+		receipt, err := r.Finish(ctx, tx, outcomes[result.state], map[string]any{"problem": result.problem, "steps": r.test.Steps, "left": r.test.Left})
+		if err != nil || receipt == queue.Repeated {
+			return err
 		}
-		if closed.RowsAffected() == 0 {
+		if receipt == queue.Late {
+			r.log.WarnContext(ctx, "the result of a storage test came after its lease and changes nothing", "test", r.TestID, "request_id", r.Request.RequestID)
 			return nil
+		}
+		rows, err := tx.Query(ctx, `
+			UPDATE storage_tests t SET state = $2, problem = nullif($3, ''), steps = $4, remains = $5, abilities = $6, ended_at = clock_timestamp()
+			WHERE t.id = $1 RETURNING `+AsJSON, r.TestID, result.state, result.problem, r.test.Steps, r.test.Left, r.test.Abilities)
+		test, err := database.One(rows, err, pgx.RowTo[Test], "test")
+		if err != nil {
+			return err
 		}
 		if err := r.judge(ctx, tx, result); err != nil {
 			return err
 		}
-		outcome := ""
-		if result.state != passed {
-			outcome = audit.Failed
-		}
-		r.test.State = result.state
-		if result.problem != "" {
-			r.test.Problem = &result.problem
-		}
-		return audit.Record(ctx, tx, audit.Entry{
-			Action: ended, Outcome: outcome, Refused: result.refused, OrgID: r.grant.OrgID, Target: audit.Target{Type: "storage", ID: &r.storageID, Name: r.name}, Details: r.test.details(),
-		})
+		return test.record(ctx, tx, r.Job, "")
 	})
 }
 

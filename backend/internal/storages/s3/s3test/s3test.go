@@ -89,7 +89,17 @@ func Start(t *testing.T) *Server {
 	return s
 }
 
+func (s *Server) Listens() (address string, certificate []byte) {
+	return s.http.Listener.Addr().String(), s.http.Certificate().Raw
+}
+
 func (s *Server) Join(network egress.Network) egress.Network {
+	address, _ := s.Listens()
+	network.Roots.AddCert(s.http.Certificate())
+	return Joined(network, address)
+}
+
+func Joined(network egress.Network, address string) egress.Network {
 	lookup, dial := network.Lookup, network.Dial
 	network.Lookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
 		if name, below := strings.CutSuffix(host, "."+Domain); host == Domain || below && strings.HasPrefix(name, "s3") {
@@ -99,11 +109,10 @@ func (s *Server) Join(network egress.Network) egress.Network {
 	}
 	network.Dial = func(ctx context.Context, to netip.AddrPort) (net.Conn, error) {
 		if to.Addr().String() == machine {
-			return new(net.Dialer).DialContext(ctx, "tcp", s.http.Listener.Addr().String())
+			return new(net.Dialer).DialContext(ctx, "tcp", address)
 		}
 		return dial(ctx, to)
 	}
-	network.Roots.AddCert(s.http.Certificate())
 	return network
 }
 
@@ -158,6 +167,19 @@ func (s *Server) Hold(t *testing.T, number int) (reached <-chan struct{}, releas
 	t.Cleanup(release)
 	s.At(number, func() http.HandlerFunc {
 		close(arrived)
+		<-free
+		return nil
+	})
+	return arrived, release
+}
+
+func (s *Server) HoldAll(t *testing.T) (reached <-chan string, release func()) {
+	t.Helper()
+	arrived, free := make(chan string, 1000), make(chan struct{})
+	release = sync.OnceFunc(func() { close(free) })
+	t.Cleanup(release)
+	s.Before(func(asked Request) http.HandlerFunc {
+		arrived <- asked.Key
 		<-free
 		return nil
 	})

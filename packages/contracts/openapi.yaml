@@ -59,6 +59,8 @@ tags:
     description: Service accounts and API keys.
   - name: Storages
     description: Buckets for backups, the credentials for them and their tests.
+  - name: Jobs
+    description: Work that waits, runs or has ended.
   - name: Administration
     description: This installation of Ark.
 paths:
@@ -1896,9 +1898,9 @@ paths:
       summary: Test a storage
       description: >-
         Needs `repository:manage`. The sign-in must be from the last hour. The test writes one small object below a new
-        random name and reads, overwrites and deletes only that. Its versions stay. It takes at most two minutes; ask
-        for the storage until its state is not `testing`. One storage has one test at a time, and an organization starts
-        at most 10 in an hour.
+        random name and reads, overwrites and deletes only that. Its versions stay. It is a job: it waits at most 30
+        minutes and takes at most two; ask for the storage until its state is not `testing`. One storage has one test at
+        a time, two run at once in an organization, and it starts at most 10 in an hour.
       tags: [Storages]
       security:
         - session: []
@@ -1909,6 +1911,62 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StorageTest"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/jobs:
+    parameters:
+      - $ref: "#/components/parameters/org"
+    get:
+      operationId: listJobs
+      summary: List the jobs
+      description: >-
+        Needs `backup:read`. The newest comes first. With `open=true` only the jobs without a result: they wait, they
+        run, or nobody knows how they ended.
+      tags: [Jobs]
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/open"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Job"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/jobs/{job}:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/job"
+    get:
+      operationId: getJob
+      summary: Show a job
+      description: Needs `backup:read`. Ask again until `finished_at` is set or the state is `unknown`.
+      tags: [Jobs]
+      security:
+        - session: []
+        - apiKey: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
         default:
           $ref: "#/components/responses/Problem"
   /admin/organizations:
@@ -2242,6 +2300,20 @@ components:
       required: true
       schema:
         type: string
+    job:
+      name: job
+      in: path
+      required: true
+      schema:
+        type: string
+    open:
+      name: open
+      in: query
+      description: >-
+        `true` for only the jobs without a result.
+      schema:
+        type: string
+        enum: ["true", "false"]
     limit:
       name: limit
       in: query
@@ -3599,8 +3671,8 @@ components:
           format: uuid
         state:
           description: >-
-            `stopped` when the right of the person, the storage or a credential ended before the test. `unknown` when
-            nobody knows how it ended.
+            `running` also while it waits. `stopped` when the right of the person, the storage or a credential ended
+            before the test, or when it waited too long. `unknown` when nobody knows how it ended.
           type: string
           enum: [running, passed, failed, stopped, unknown]
         problem:
@@ -3620,6 +3692,7 @@ components:
             - refusal_unclear
             - credential_closed
             - right_ended
+            - expired
             - interrupted
             - null
         address:
@@ -3787,6 +3860,91 @@ components:
           format: uuid
         name:
           type: string
+    Job:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - kind
+        - state
+        - target
+        - test_id
+        - ordered_by
+        - created_at
+        - not_after
+        - finished_at
+        - attempt
+        - place_reserved
+        - late_result
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [storage_test]
+        state:
+          description: >-
+            `cancelled` when it was stopped or the person had no right to it any more when it began. `expired` when it
+            waited too long. `unknown` when its server stopped reporting: nobody knows how it ended, and Ark never
+            repeats it.
+          type: string
+          enum: [queued, running, succeeded, partial, failed, cancelled, unknown, expired]
+        target:
+          $ref: "#/components/schemas/AuditTarget"
+        test_id:
+          description: The test of the storage that this job runs.
+          type: string
+          format: uuid
+        ordered_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        not_after:
+          description: It never starts after this time.
+          type: string
+          format: date-time
+        finished_at:
+          description: Null while there is no result, so also when the state is `unknown`.
+          type: [string, "null"]
+          format: date-time
+        attempt:
+          description: The one time it ran. Null when it never started.
+          type: [object, "null"]
+          additionalProperties: false
+          required: [started_at, lease_until, finished_at, outcome]
+          properties:
+            started_at:
+              type: string
+              format: date-time
+            lease_until:
+              description: Its server has to report before this time, otherwise the state becomes `unknown`.
+              type: string
+              format: date-time
+            finished_at:
+              type: [string, "null"]
+              format: date-time
+            outcome:
+              type: [string, "null"]
+              enum: [succeeded, partial, failed, cancelled, lost, null]
+        place_reserved:
+          description: >-
+            Nothing else runs at the bucket. After a lost lease this lasts until Ark knows that the work has ended and
+            what it left.
+          type: boolean
+        late_result:
+          description: What its server reported after its lease had ended. It changes nothing.
+          type: [object, "null"]
+          additionalProperties: false
+          required: [outcome, received_at]
+          properties:
+            outcome:
+              type: string
+              enum: [succeeded, partial, failed, cancelled]
+            received_at:
+              type: string
+              format: date-time
     AuditTarget:
       type: object
       additionalProperties: false

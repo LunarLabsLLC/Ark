@@ -49,10 +49,10 @@ var steps = []step{
 		return r.read(ctx, credential.Reader, r.ofFirst())
 	}},
 	{"reader_writes", func(r *run, ctx context.Context) (string, verdict) {
-		return r.mustRefuse(ctx, credential.Reader, s3.Request{Method: http.MethodPut, Body: readerContent}, version, verdict{failed, "reader_can_write", credential.Reader, "can_write", ""})
+		return r.mustRefuse(ctx, credential.Reader, s3.Request{Method: http.MethodPut, Body: readerContent}, version, verdict{failed, "reader_can_write", credential.Reader, "can_write"})
 	}},
 	{"reader_deletes", func(r *run, ctx context.Context) (string, verdict) {
-		return r.mustRefuse(ctx, credential.Reader, s3.Request{Method: http.MethodDelete}, marker, verdict{failed, "reader_can_delete", credential.Reader, "can_delete", ""})
+		return r.mustRefuse(ctx, credential.Reader, s3.Request{Method: http.MethodDelete}, marker, verdict{failed, "reader_can_delete", credential.Reader, "can_delete"})
 	}},
 	{"maintenance_deletes_first_version", func(r *run, ctx context.Context) (string, verdict) {
 		return r.deleteFirst(ctx, credential.Maintenance)
@@ -275,7 +275,7 @@ func (r *run) mustRefuse(ctx context.Context, identity string, request s3.Reques
 }
 
 func (r *run) deleteFirst(ctx context.Context, identity string) (string, verdict) {
-	outcome, result := r.mustRefuse(ctx, identity, s3.Request{Method: http.MethodDelete, Query: r.ofFirst()}, "", verdict{failed, "can_delete_versions", identity, "can_delete_versions", ""})
+	outcome, result := r.mustRefuse(ctx, identity, s3.Request{Method: http.MethodDelete, Query: r.ofFirst()}, "", verdict{failed, "can_delete_versions", identity, "can_delete_versions"})
 	if outcome == done {
 		r.test.Left = slices.DeleteFunc(r.test.Left, func(l Left) bool { return l.ID != nil && *l.ID == r.first })
 	}

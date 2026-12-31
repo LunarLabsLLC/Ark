@@ -75,14 +75,18 @@ func (p Principal) checkTimes(ctx context.Context, tx pgx.Tx, ends time.Time) er
 	} else if ended {
 		return Unauthenticated()
 	}
-	return p.CheckRecentSignIn()
+	return p.CheckRecentSignIn(ctx, tx)
 }
 
-func (p Principal) CheckRecentSignIn() error {
-	if p.NeedsRecentSignIn && time.Since(p.SignedInAt) > recentSignIn {
+func (p Principal) CheckRecentSignIn(ctx context.Context, db database.Querier) error {
+	if !p.NeedsRecentSignIn {
+		return nil
+	}
+	old, err := database.Passed(ctx, db, p.SignedInAt.Add(recentSignIn))
+	if err == nil && old {
 		return RecentSignInRequired()
 	}
-	return nil
+	return err
 }
 
 func RecentSignInRequired() error {

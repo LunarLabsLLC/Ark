@@ -1,6 +1,7 @@
 package databasetest
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"net"
@@ -97,8 +98,18 @@ func Refusing(t testing.TB, message string) string {
 
 func Administer(t testing.TB, statement string) {
 	t.Helper()
+	AdministerIn(t, "", statement)
+}
+
+func AdministerIn(t testing.TB, name, statement string) {
+	t.Helper()
 	ctx := context.WithoutCancel(t.Context())
-	conn, err := pgx.Connect(ctx, server(t))
+	cfg, err := pgx.ParseConfig(server(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Database = cmp.Or(name, cfg.Database)
+	conn, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

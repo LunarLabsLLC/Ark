@@ -53,6 +53,21 @@ var hiddenWork = search{
 		"code backend/internal/app/app.go prepareDataDir os.MkdirAll",
 		"code backend/internal/app/app.go prepareDataDir os.Remove",
 		"code backend/internal/app/app.go serve context.AfterFunc",
+		"code backend/internal/jobs/worker/presence.go Register os.CreateTemp",
+		"code backend/internal/jobs/worker/presence.go Register os.MkdirAll",
+		"code backend/internal/jobs/worker/presence.go Register os.Rename",
+		"code backend/internal/jobs/worker/presence.go lockFile os.File",
+		"code backend/internal/jobs/worker/presence.go lockFile syscall.EWOULDBLOCK",
+		"code backend/internal/jobs/worker/presence.go lockFile syscall.Flock",
+		"code backend/internal/jobs/worker/presence.go lockFile syscall.LOCK_EX",
+		"code backend/internal/jobs/worker/presence.go lockFile syscall.LOCK_NB",
+		"code backend/internal/jobs/worker/presence.go recordGone os.ErrNotExist",
+		"code backend/internal/jobs/worker/presence.go recordGone os.OpenRoot",
+		"code backend/internal/jobs/worker/presence.go recordIfGone os.ErrNotExist",
+		"code backend/internal/jobs/worker/presence.go recordIfGone os.ErrNotExist",
+		"code backend/internal/jobs/worker/presence.go recordIfGone os.Root",
+		"code backend/internal/jobs/worker/worker.go Work Go",
+		"code backend/internal/jobs/worker/worker.go os.File",
 		"code backend/internal/platform/config/config.go readSecret os.Getegid",
 		"code backend/internal/platform/config/config.go readSecret os.Getgroups",
 		"code backend/internal/platform/config/config.go readSecret os.O_RDONLY",
@@ -362,7 +377,7 @@ func TestA8Code(t *testing.T) {
 			}
 		}
 		for want, edit := range map[string][]string{
-			"+1 code backend/internal/app/app.go Serve net/http.Get":                  {"return group.Wait()", `http.Get(""); return group.Wait()`},
+			"+1 code backend/internal/app/app.go Serve net/http.Get":                  {"a.keepSweeping(ctx)", `a.keepSweeping(ctx); http.Get("")`},
 			"+1 code backend/cmd/ark-server/main.go healthcheck net/http.Client":      {"client.Do(request)", "client.Do(request); new(http.Client).Do(request)"},
 			"+1 code backend/internal/platform/egress/egress.go NewClient net.Dialer": {"c := &client{network: network, rules: rules}", "c := &client{network: network, rules: rules}; new(net.Dialer).Dial(\"\", \"\")"},
 		} {

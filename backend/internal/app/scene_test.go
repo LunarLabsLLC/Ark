@@ -443,6 +443,9 @@ func (v *visitor) prepare(route router.Route) {
 	if needs("storage") {
 		v.values["storage"] = v.register(v.org).id
 	}
+	if needs("job") {
+		v.values["job"] = v.oldJob(v.register(v.org))
+	}
 	if route.Pattern() == bucketCheck {
 		v.link = "/api/v1/orgs/" + v.org.slug + "/bucket-check?" + url.Values{"provider": {s3test.Provider}, "address": {s3test.Address}, "bucket": {v.bucket(v.org)}}.Encode()
 	}

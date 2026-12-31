@@ -14,6 +14,7 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/router"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/transport"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/paging"
+	"github.com/LunarLabsLLC/Ark/backend/internal/platform/problem"
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages"
 	"github.com/LunarLabsLLC/Ark/backend/internal/tenancy"
 )
@@ -41,7 +42,7 @@ func Routes(pool *pgxpool.Pool, organizations *tenancy.Service, places *storages
 		sensitive(http.MethodDelete, "/membership", authz.OrgRead, "member.leave", transport.Do(h.leave)),
 		filtered(list("/audit-events", authz.AuditRead, transport.Show(h.events))),
 	}
-	return slices.Concat(routes, h.people(), h.projects(), h.machines(), h.placesToStore())
+	return slices.Concat(routes, h.people(), h.projects(), h.machines(), h.placesToStore(), h.work())
 }
 
 func show(path string, needs authz.Permission, handler transport.Handler) router.Route {
@@ -57,6 +58,14 @@ func list(path string, needs authz.Permission, handler transport.Handler) router
 func filtered(route router.Route) router.Route {
 	route.Query = audit.FilterNames
 	return route
+}
+
+func flag(rq *transport.Request, name string) (bool, error) {
+	value := rq.URL.Query().Get(name)
+	if value != "" && value != "true" && value != "false" {
+		return false, problem.InvalidField(name, "must be true or false")
+	}
+	return value == "true", nil
 }
 
 func change(method, path string, needs authz.Permission, action string, handler transport.Handler) router.Route {

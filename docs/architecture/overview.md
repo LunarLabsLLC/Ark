@@ -214,6 +214,8 @@ Each part, and each kind of change, needs its own stored credential with its own
 
 ## Jobs
 
+**Only the storage test is a job today.** #27 built the queue with the servers themselves as workers, and [its tables](data-model.md#jobs-in-the-migration) have what that needs. Several `ark-server serve` can share one database. Each takes two jobs at a time and keeps a third slot for restores, an organization has at most two running, and a job that waits longer than 30 minutes ends as **expired** *(all proposed)*. A job runs once and is never repeated. Everything else in this section is the plan for later kinds.
+
 ### Kinds
 
 | Kind | Made by | Runs on |

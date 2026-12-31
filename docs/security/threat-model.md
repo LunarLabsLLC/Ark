@@ -179,7 +179,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 - The database user of the application may add events and read them. It has no right to change or delete them.
 - Work outside the database writes its **intent** before and its **result** after. In Phase 1 that is only the [storage test](#a7-registering-a-storage). A test that did not pass has the result `failed`, or `refused` when somebody lost the right to it. An intent without a result is shown as "unknown", never as done.
 - **The queue does not work without an intent.** The job, its intent and what it is for are stored in one transaction. The intent says who ordered the job, from which session and for what, and a job without one can neither be stored nor taken. A job whose end nobody knows stays in the list of open jobs.
-- **A server holds a job with a lease,** which it renews with each step. A lease that ends without a result makes the job "unknown", and nothing ever takes it again. What the server reports afterwards is kept beside it, and changes neither the job, nor what the job is for, nor the log.
+- **A server holds a job with a lease,** which it renews with each step. A lease that ends without a result makes the job "unknown", and nothing ever takes it again. What the server reports afterwards is kept beside it, and changes neither the job, nor what the job is for, nor the log. A result that the database has already is not stored a second time, so a server that missed the answer can report again.
 - Events have names and IDs, never secrets.
 - **The result of a sign-in is an event, also when nobody is signed in:** a wrong password, code, passkey, setup secret or invitation, and what a sign-in provider answers. This is bounded. From one address Ark accepts at most 300 wrong proofs of one kind in 24 hours, and for one account 100 passwords and 100 codes. **Only a proof that Ark has checked and found wrong counts.** A right one does not, and neither does a request that Ark refuses before it checks a proof.
 - **Beginning a sign-in needs no proof, so it has a limit of its own.** For passkeys and for providers each, one address can begin 300 sign-ins in 24 hours that do not lead to a session. A sign-in takes its place before Ark stores it, and gives it back when its session begins, also after a second step. One that is given up, refused or expired keeps its place, and each still has its own event. After that, passwords and second steps still work from this address.
@@ -198,6 +198,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 | `job-intent-and-result` | Without its event no job is stored. A server is killed between intent and result: the intent stays the only event and the job is in the list of open jobs, before and after its lease. A job with a result has exactly one of each and is not in the list |
 | `job-lost-is-unknown` | A lease is renewed with each step. When it ends, the job is "unknown", its server sends nothing more, and there is never a second attempt |
 | `job-late-result` | A result for an attempt that is closed, or whose lease has ended, a good one and a bad one: it is kept and cannot be changed. The job, the storage, its credentials and the log are the same as before |
+| `job-result-without-answer` | The commit of a result does not arrive, and the next one arrives but its answer is lost: the server reports until it has an answer. The result is stored once, and it is late only when the lease had ended |
 
 ### A5. Secrets
 
@@ -707,7 +708,7 @@ Each test has one owner, the issue that builds the first thing it can check. #8 
 | **#10** Web app | `web-hostile-names`, `web-no-claims` |
 | **#26** Isolated restic | G4: `engine-full-profile`, `engine-other-ways-out`, `engine-proxy-ends`, `engine-other-job`, `engine-no-isolation`, `engine-wrong-checksum`, `engine-output-is-untrusted` |
 | **#27** Job queue | A1: `job-right-ends-while-waiting` |
-| | A4: `job-intent-and-result`, `job-lost-is-unknown`, `job-late-result` |
+| | A4: `job-intent-and-result`, `job-lost-is-unknown`, `job-late-result`, `job-result-without-answer` |
 | | A10: `job-taken-once`, `job-reservation-stays`, `job-take-without-answer` |
 
 **Coverage of the job queue.** #27 opens no gate. It brings rules that [G1](#g1-first-repository-and-recovery-kit), [G5](#g5-verification-and-restore-tests) and [G6](#g6-restores-and-downloads) need, and its tests show them with storage tests only. The rows of these gates have to pass again with the jobs of their own. This is what the threats behind A1, A4, A10 and the three gates name under "Tests that must exist":

@@ -170,11 +170,11 @@ func (r *run) end(ctx context.Context, result verdict) error {
 		if err := tenancy.LockOrganization(ctx, tx, r.OrgID); err != nil {
 			return err
 		}
-		late, err := r.Finish(ctx, tx, outcomes[result.state], map[string]any{"problem": result.problem, "steps": r.test.Steps, "left": r.test.Left})
-		if err != nil {
+		receipt, err := r.Finish(ctx, tx, outcomes[result.state], map[string]any{"problem": result.problem, "steps": r.test.Steps, "left": r.test.Left})
+		if err != nil || receipt == queue.Repeated {
 			return err
 		}
-		if late {
+		if receipt == queue.Late {
 			r.log.WarnContext(ctx, "the result of a storage test came after its lease and changes nothing", "test", r.TestID, "request_id", r.Request.RequestID)
 			return nil
 		}

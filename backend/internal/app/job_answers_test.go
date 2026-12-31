@@ -8,7 +8,10 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database/databasetest"
 )
 
-const takes = `INSERT INTO reservations`
+const (
+	takes    = `INSERT INTO reservations`
+	finishes = `UPDATE job_attempts SET outcome = $2`
+)
 
 func (s *scene) behind() (*scene, *databasetest.Line) {
 	s.t.Helper()
@@ -73,6 +76,51 @@ func takeWithoutAnswer(t *testing.T) {
 				t.Errorf("the storage got %d requests, want %d", len(seen), c.requests)
 			}
 			told(t, "the next test", p.seenFrom(s.another()).test(), "tested", "passed", "")
+		})
+	}
+}
+
+func resultWithoutAnswer(t *testing.T) {
+	t.Parallel()
+	for name, late := range map[string]bool{"in time": false, "late": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := populate(t)
+			p := s.register(s.home)
+			s.stop()
+			server, line := s.behind()
+			finished := line.Hold(finishes)
+			reached, release := s.store.Hold(t, wholeTest)
+			p.sends()
+			await(t, reached)
+			if late {
+				s.endLeases()
+			}
+			release()
+
+			lost := await(t, finished)
+			finished = line.Hold(finishes)
+			lost.Ends()
+			unanswered := await(t, finished)
+			toldJob(t, "after a result that was lost", p.job(), map[bool]string{false: "running", true: "unknown"}[late], map[bool]string{false: "open", true: "lost"}[late], true)
+			finished = line.Hold(finishes)
+			unanswered.Arrives()
+			before, got := s.state(s.owner), p.job()
+			unanswered.Ends()
+			repeated := await(t, finished)
+			repeated.Arrives()
+			repeated.Answers()
+			server.stop()
+
+			if after := s.state(s.owner); after != before {
+				t.Errorf("a result that is stored already changes:\n%s", difference(before, after))
+			}
+			if (got.LateResult != nil) != late || got.PlaceReserved {
+				t.Errorf("the late result is %+v and the place reserved: %v", got.LateResult, got.PlaceReserved)
+			}
+			if said, want := strings.Count(server.logs.String(), "came after its lease"), map[bool]int{false: 0, true: 2}[late]; said != want {
+				t.Errorf("the log says %d times that the result is late, want %d", said, want)
+			}
 		})
 	}
 }

@@ -169,7 +169,7 @@ $$;
 | `jobs` | Each order. It points to its `storage_tests` row and to its intent in `audit_events`. Who ordered it, from which session and for what stands only in that event | A job without an intent, a second job for one test, a change of one that has ended |
 | `job_attempts` | The one time a job ran, with its server and the end of its lease | **A second attempt,** and a change of one that has ended |
 | `reservations` | Each place that an attempt has. For a storage test the place is the row in `bucket_owners` | Two jobs at one place, and **giving it back without both** `stopped_how` and what was found (`reconciled_at`, `real_state`) |
-| `late_results` | A result for an attempt that was closed already, or whose lease had ended | Every change |
+| `late_results` | A result that came after the lease of its attempt had ended | Every change |
 
 - **`finished_at` stays empty while there is no result:** for `queued`, `running` and `unknown`. These are the open jobs.
 - `partial` and shared places have a word in the checks and tests of the constraints, but no job makes them yet.

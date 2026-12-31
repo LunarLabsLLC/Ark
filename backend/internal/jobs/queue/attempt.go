@@ -15,6 +15,14 @@ type Attempt struct {
 	id string
 }
 
+type Receipt int
+
+const (
+	InTime Receipt = iota
+	Late
+	Repeated
+)
+
 const held = `id = $1 AND outcome IS NULL AND lease_until > clock_timestamp()`
 
 var errLost = fault.New("the lease of the job has ended")
@@ -68,21 +76,27 @@ func (a *Attempt) Held(ctx context.Context, tx pgx.Tx) error {
 	return nil
 }
 
-func (a *Attempt) Finish(ctx context.Context, tx pgx.Tx, outcome string, realState any) (late bool, err error) {
+func (a *Attempt) Finish(ctx context.Context, tx pgx.Tx, outcome string, realState any) (Receipt, error) {
 	ended, err := tx.Exec(ctx, `UPDATE job_attempts SET outcome = $2, finished_at = clock_timestamp() WHERE `+held, a.id, outcome)
 	if err != nil {
-		return false, fault.Wrap("end the attempt", err)
+		return 0, fault.Wrap("end the attempt", err)
 	}
-	late = ended.RowsAffected() == 0
-	if late {
-		_, err = tx.Exec(ctx, `INSERT INTO late_results (attempt_id, outcome, fields) VALUES ($1, $2, $3) ON CONFLICT (attempt_id) DO NOTHING`, a.id, outcome, realState)
-	} else {
-		_, err = tx.Exec(ctx, `UPDATE jobs SET state = $2, finished_at = clock_timestamp() WHERE id = $1`, a.ID, outcome)
+	if ended.RowsAffected() > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE jobs SET state = $2, finished_at = clock_timestamp() WHERE id = $1`, a.ID, outcome); err != nil {
+			return 0, fault.Wrap("store the result of the job", err)
+		}
+		return InTime, release(ctx, tx, a.id, "reported", realState)
 	}
+	kept, err := tx.Exec(ctx, `
+		INSERT INTO late_results (attempt_id, outcome, fields) SELECT id, $2, $3 FROM job_attempts WHERE id = $1 AND coalesce(outcome, 'lost') = 'lost'
+		ON CONFLICT (attempt_id) DO NOTHING`, a.id, outcome, realState)
 	if err != nil {
-		return late, fault.Wrap("store the result of the job", err)
+		return 0, fault.Wrap("store the late result of the job", err)
 	}
-	return late, release(ctx, tx, a.id, "reported", realState)
+	if kept.RowsAffected() == 0 {
+		return Repeated, nil
+	}
+	return Late, release(ctx, tx, a.id, "reported", realState)
 }
 
 func release(ctx context.Context, tx pgx.Tx, attemptID, stoppedHow string, realState any) error {

@@ -25,6 +25,7 @@ const (
 
 func TestA10Jobs(t *testing.T) {
 	t.Run("job-take-without-answer", takeWithoutAnswer)
+	t.Run("job-result-without-answer", resultWithoutAnswer)
 
 	t.Run("job-taken-once", func(t *testing.T) {
 		t.Parallel()

@@ -108,7 +108,7 @@ paths:
               $ref: "#/components/schemas/Batch"
       responses:
         "200":
-          description: Ark has every report up to this number. The machine can forget them.
+          description: Ark has every report up to this number. The machine can forget them, and its next number is higher.
           content:
             application/json:
               schema:
@@ -294,7 +294,7 @@ components:
           description: Reports on the disk of the machine that Ark does not have yet.
           type: integer
         lost_reports:
-          description: Reports since the enrollment that the machine had no room for, or whose content Ark did not take.
+          description: Reports since the enrollment that the machine had no room for, or whose content or number Ark did not take.
           type: integer
         policy:
           $ref: "#/components/schemas/Policy"

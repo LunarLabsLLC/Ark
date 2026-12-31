@@ -4749,7 +4749,7 @@ components:
           description: Reports on the disk of the machine that Ark does not have yet.
           type: integer
         lost_reports:
-          description: Reports since the enrollment that the machine had no room for, or whose content Ark did not take.
+          description: Reports since the enrollment that the machine had no room for, or whose content or number Ark did not take.
           type: integer
         policy:
           $ref: "#/components/schemas/AgentPolicy"

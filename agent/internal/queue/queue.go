@@ -254,14 +254,18 @@ func (q *Queue) Next() ([]agentapi.Report, error) {
 func (q *Queue) Received(last int64) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	last = min(last, q.last())
-	if last <= q.state.LastReport {
-		return nil
+	if last > max(q.last(), agentapi.HighestNumber) {
+		return errors.New("the count of Ark is higher than a machine can reach")
 	}
-	next := q.state
-	next.LastReport = last
-	if err := q.save(next); err != nil {
-		q.state = next
+	if last > q.state.LastReport {
+		next := q.state
+		next.LastReport = last
+		if last > q.last() {
+			next.Lost += int64(len(q.kept))
+		}
+		if err := q.save(next); err != nil {
+			return err
+		}
 	}
 	return q.forget(last)
 }

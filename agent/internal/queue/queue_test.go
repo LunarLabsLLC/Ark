@@ -128,6 +128,47 @@ func TestABatchHasALimit(t *testing.T) {
 	}
 }
 
+func TestAnAnswerThatCannotBeStoredKeepsTheReports(t *testing.T) {
+	folder := t.TempDir()
+	q := open(t, folder)
+	for range 3 {
+		must(t, q.Add(started()))
+	}
+	blocker := filepath.Join(folder, stateFile+".partial")
+	must(t, os.Mkdir(blocker, 0o700))
+	if q.Received(3) == nil {
+		t.Error("an answer that is not stored has no error")
+	}
+	must(t, os.Remove(blocker))
+	q = open(t, folder)
+	must(t, q.Add(started()))
+	if got := numbers(t, q); !slices.Equal(got, []int64{1, 2, 3, 4}) {
+		t.Errorf("reports %v wait, want 1 to 4", got)
+	}
+	must(t, q.Received(3))
+	if got := numbers(t, q); !slices.Equal(got, []int64{4}) {
+		t.Errorf("reports %v wait, want 4", got)
+	}
+}
+
+func TestNoNumberIsBelowTheCountOfArk(t *testing.T) {
+	folder := t.TempDir()
+	q := open(t, folder)
+	must(t, q.Add(started()))
+	must(t, q.Received(3))
+	q = open(t, folder)
+	must(t, q.Add(started()))
+	if waiting, lost := q.Count(); waiting != 1 || lost != 1 {
+		t.Errorf("%d wait and %d are lost", waiting, lost)
+	}
+	if q.Received(agentapi.HighestNumber+1) == nil {
+		t.Error("Ark can count more reports than there are numbers")
+	}
+	if got := numbers(t, q); !slices.Equal(got, []int64{4}) {
+		t.Errorf("reports %v wait, want 4", got)
+	}
+}
+
 func TestARefusedReport(t *testing.T) {
 	folder := t.TempDir()
 	q := open(t, folder)

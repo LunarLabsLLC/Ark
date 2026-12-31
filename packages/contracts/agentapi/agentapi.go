@@ -14,6 +14,8 @@ const (
 	MostSystems = 200
 	LongestPath = 1000
 	LongestType = 100
+
+	HighestNumber = 1 << 53
 )
 
 const InventoryScan = "inventory.scan"

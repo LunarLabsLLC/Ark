@@ -24,6 +24,10 @@ func TestMain(m *testing.M) {
 		_, _, _ = unix.Syscall(unix.SYS_KEYCTL, 0, 0, 0)
 		os.Exit(1)
 	}
+	if len(os.Args) == 2 && os.Args[1] == "memfd_create" {
+		_, _ = unix.MemfdCreate("ark-drill", 0)
+		os.Exit(1)
+	}
 	if len(os.Args) == 2 && os.Args[1] == "abort" {
 		panic("drill abort")
 	}
@@ -123,7 +127,7 @@ func TestProfiles(t *testing.T) {
 				if err != nil || string(answer) != "ok" {
 					t.Fatal("child signal or core flag check failed")
 				}
-				t.Log("keyctl SIGSYS and abort SIGABRT, neither dumped core")
+				t.Log("keyctl and memfd_create SIGSYS, abort SIGABRT, no core dumps")
 			})
 		}
 	case "full":

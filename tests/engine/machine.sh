@@ -130,9 +130,9 @@ on 'for profile in backup check; do
   test "$(systemctl show -p User --value "$unit")" = "ark${profile:0:1}-probe"
   filter="$(systemctl show -p SystemCallFilter --value "$unit")"
   [[ "$filter" == "~"* ]]
-  for call in add_key keyctl request_key; do [[ " ${filter#\~} " == *" $call "* ]]; done
+  for call in add_key keyctl request_key memfd_create; do [[ " ${filter#\~} " == *" $call "* ]]; done
 done'
-echo "both units require native syscalls, per-instance dynamic users and deny add_key, keyctl and request_key"
+echo "both units require native syscalls, per-instance dynamic users and deny add_key, keyctl, request_key and memfd_create"
 drill full
 new_source
 drill transfer

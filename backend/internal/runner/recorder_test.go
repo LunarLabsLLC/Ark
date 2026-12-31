@@ -121,7 +121,7 @@ func confined(profile engine.Profile) string {
 func crashChildren() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	for name, signal := range map[string]syscall.Signal{"keyctl": unix.SIGSYS, "abort": unix.SIGABRT} {
+	for name, signal := range map[string]syscall.Signal{"keyctl": unix.SIGSYS, "memfd_create": unix.SIGSYS, "abort": unix.SIGABRT} {
 		cmd := exec.CommandContext(ctx, "/usr/lib/ark/ark-server", name)
 		cmd.Env = []string{"AWS_SECRET_ACCESS_KEY=ark-crash-marker", "GOTRACEBACK=crash"}
 		if cmd.Run() == nil || cmd.ProcessState == nil {

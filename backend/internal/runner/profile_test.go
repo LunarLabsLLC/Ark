@@ -3,10 +3,14 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/egress"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/secret"
@@ -16,6 +20,13 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == "keyctl" {
+		_, _, _ = unix.Syscall(unix.SYS_KEYCTL, 0, 0, 0)
+		os.Exit(1)
+	}
+	if len(os.Args) == 2 && os.Args[1] == "abort" {
+		panic("drill abort")
+	}
 	if len(os.Args) == 2 && os.Args[1] == "recorder" {
 		record()
 		return
@@ -27,6 +38,12 @@ func TestMain(m *testing.M) {
 	if len(os.Args) == 2 && strings.HasPrefix(os.Args[1], "engine-") {
 		profile := engine.Profile(strings.TrimPrefix(os.Args[1], "engine-"))
 		test := engine.New([]engine.Approval{{Platform: engine.Platform(), Digest: engine.Digest}})
+		if os.Getenv("ARK_ENGINE_CRASH") == "1" {
+			if test.Ready(profile) == engine.Complete && crashChildren() {
+				_, _ = os.Stdin.WriteString("ok")
+			}
+			return
+		}
 		if test.Ready(profile) == engine.Complete {
 			if problem := confined(profile); problem != "" {
 				_, _ = os.Stdin.Write([]byte{0})
@@ -93,6 +110,22 @@ func TestProfiles(t *testing.T) {
 			}
 			t.Log(engine.NoPID)
 		})
+	case "crash":
+		for _, profile := range []engine.Profile{engine.Backup, engine.Check} {
+			t.Run("engine-output-is-untrusted/crash/"+string(profile), func(t *testing.T) {
+				conn, err := (&net.Dialer{}).DialContext(ctx, "unix", "/run/ark-engine-"+string(profile)+".sock")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer conn.Close()
+				_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+				answer, err := io.ReadAll(io.LimitReader(conn, 3))
+				if err != nil || string(answer) != "ok" {
+					t.Fatal("child signal or core flag check failed")
+				}
+				t.Log("keyctl SIGSYS and abort SIGABRT, neither dumped core")
+			})
+		}
 	case "full":
 		t.Run("engine-full-profile", func(t *testing.T) {
 			t.Setenv("NO_PROXY", "*")
@@ -124,6 +157,8 @@ func TestProfiles(t *testing.T) {
 			"SystemCallFilter": engine.NoFilter, "RestrictAddressFamilies": engine.NoFamilies,
 			"PrivateDevices": engine.NoDevices, "PrivateIPC": engine.NoIPC, "RestrictNamespaces": engine.NoNamespaces,
 			"User": engine.NoProfile, "CapabilityBoundingSet": engine.NoProfile,
+			"LimitCORE": engine.NoCore, "setrlimit": engine.NoCore, "prlimit64": engine.NoCore,
+			"open_by_handle_at": engine.NoFilter, "DynamicUser": engine.NoProfile, "netlink": engine.NoFamilies,
 		}[suite]
 		if want == "" {
 			t.Fatal("unknown drill")

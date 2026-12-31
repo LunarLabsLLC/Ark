@@ -21,14 +21,16 @@ clean() {
 drill() {
   local status=0
   docker exec --user ark --env "ARK_ENGINE_DRILL=$1" "$machine" /usr/lib/ark/engine-test -test.run '^TestProfiles$' -test.v -test.timeout 90s > "$work/output" 2>&1 || status=$?
-  on 'journalctl -b --no-pager' > "$work/journal"
+  on 'journalctl --sync; journalctl -b -o export --no-pager' > "$work/journal"
   clean "$work/output" "$work/journal"
   cat "$work/output"
   return "$status"
 }
-weaken() {
+override() {
+  local suite="$1"
+  shift
   printf '%s\n' '[Service]' "$@" | docker exec -i "$machine" bash -ec 'cat > /run/systemd/system/ark-engine-.service.d/weaken.conf; systemctl daemon-reload'
-  drill "${1%%=*}"
+  drill "$suite"
 }
 new_source() {
   on 'umask 077; printf "content-mark-" > /srv/ark/source/private; head -c 8388595 /dev/urandom >> /srv/ark/source/private'
@@ -80,6 +82,7 @@ openssl rand -hex 24 > "$work/fixtures/wrong"
   cat "$work/fixtures/password" "$work/fixtures/wrong"
   jq -r '.accessKey, .secretKey' "$work/fixtures/writer" "$work/fixtures/reader"
   echo content-mark-
+  echo ark-crash-marker
 } > "$work/markers"
 docker run -d --name "$recorder" --network "$network" --ip 172.28.26.20 --network-alias redirect.test --network-alias other.test \
   -v "$work/certs:/certs:ro" -v "$PWD/dist/engine-test:/probe:ro" --entrypoint /probe "ark-recovery-$distribution" recorder >/dev/null
@@ -101,13 +104,34 @@ docker exec --env-file "$work/init.env" "$machine" /usr/lib/ark/restic --no-cach
 drill closed
 on 'mv /usr/lib/ark/ark-server /usr/lib/ark/release; cp /usr/lib/ark/engine-test /usr/lib/ark/ark-server'
 on 'mkdir -p /run/systemd/system/ark-engine-.service.d'
-for setting in SystemCallFilter= RestrictAddressFamilies= PrivateDevices=no PrivateIPC=no RestrictNamespaces=no PrivatePIDs=no PrivateNetwork=no; do
-  weaken "$setting"
+for setting in SystemCallFilter= RestrictAddressFamilies= PrivateDevices=no PrivateIPC=no RestrictNamespaces=no PrivatePIDs=no PrivateNetwork=no LimitCORE=0; do
+  override "${setting%%=*}" "$setting"
 done
-weaken TemporaryFileSystem= 'TemporaryFileSystem=/tmp:ro,nodev,nosuid,noexec /var/tmp:ro,nodev,nosuid,noexec /dev/shm:ro,nodev,nosuid,noexec /staging:nodev,nosuid,noexec,size=512M,mode=1777'
-weaken User=root DynamicUser=no
-weaken CapabilityBoundingSet=CAP_NET_BIND_SERVICE AmbientCapabilities=CAP_NET_BIND_SERVICE
+filter="$(grep '^SystemCallFilter=' deploy/systemd/ark-engine-.service.d/isolation.conf)"
+for entry in open_by_handle_at:EACCES setrlimit:EPERM prlimit64:EPERM; do
+  override "${entry%%:*}" SystemCallFilter= "${filter/ $entry/}"
+done
+override netlink RestrictAddressFamilies=AF_NETLINK
+override TemporaryFileSystem TemporaryFileSystem= 'TemporaryFileSystem=/tmp:ro,nodev,nosuid,noexec /var/tmp:ro,nodev,nosuid,noexec /dev/shm:ro,nodev,nosuid,noexec /staging:nodev,nosuid,noexec,size=512M,mode=1777'
+override User User=root DynamicUser=no
+override DynamicUser DynamicUser=no User=nobody
+override CapabilityBoundingSet CapabilityBoundingSet=CAP_NET_BIND_SERVICE AmbientCapabilities=CAP_NET_BIND_SERVICE
+if [[ "$distribution" == arch && "${ARK_ENGINE_ARCH_COLLECTOR:-}" == 1 ]]; then
+  (source tests/engine/collector.sh)
+else
+  override crash Environment=ARK_ENGINE_CRASH=1
+fi
 on 'rm /run/systemd/system/ark-engine-.service.d/weaken.conf; systemctl daemon-reload'
+on 'for profile in backup check; do
+  unit="ark-engine-$profile@probe.service"
+  test "$(systemctl show -p SystemCallArchitectures --value "$unit")" = native
+  test "$(systemctl show -p DynamicUser --value "$unit")" = yes
+  test "$(systemctl show -p User --value "$unit")" = "ark${profile:0:1}-probe"
+  filter="$(systemctl show -p SystemCallFilter --value "$unit")"
+  [[ "$filter" == "~"* ]]
+  for call in add_key keyctl request_key; do [[ " ${filter#\~} " == *" $call "* ]]; done
+done'
+echo "both units require native syscalls, per-instance dynamic users and deny add_key, keyctl and request_key"
 drill full
 new_source
 drill transfer

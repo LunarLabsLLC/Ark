@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -115,6 +116,23 @@ func confined(profile engine.Profile) string {
 		return "child probe failed: " + err.Error()
 	}
 	return ""
+}
+
+func crashChildren() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for name, signal := range map[string]syscall.Signal{"keyctl": unix.SIGSYS, "abort": unix.SIGABRT} {
+		cmd := exec.CommandContext(ctx, "/usr/lib/ark/ark-server", name)
+		cmd.Env = []string{"AWS_SECRET_ACCESS_KEY=ark-crash-marker", "GOTRACEBACK=crash"}
+		if cmd.Run() == nil || cmd.ProcessState == nil {
+			return false
+		}
+		status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus)
+		if !ok || status.Signal() != signal || status.CoreDump() {
+			return false
+		}
+	}
+	return true
 }
 
 func probe() {

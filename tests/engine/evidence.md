@@ -6,16 +6,23 @@
 
 Each machine used a fresh TLS MinIO repository initialized outside the engine. The writer and reader could both read a canary and neither could delete it. After testing one weakened configuration at a time, the drill removed the override and reloaded the packaged profiles. A non-root caller backed up one root-only 8 MiB file. Ark checked the full 64-digit snapshot ID against the repository. A reader-only `check --read-data --no-lock` returned a summary with zero errors. These are process results. No restore ran.
 
+## Second re-check of d8bdb16
+
+| Finding | Change | Regression check |
+| --- | --- | --- |
+| N5. Socket crash collectors | `Ready` returns `NoCore` on a read error, an empty read or a leading `@` in `/proc/sys/kernel/core_pattern`. The handler checks before accepting credentials and the engine checks again before starting restic | `engine-no-isolation/InaccessiblePaths` masks the setting in both profiles. On Arch, `engine-no-isolation/core_pattern` requires the same refusal for both `@` and `@@`. The pipe control and protected children run next |
+| N6. Crash records | Deny `memfd_create` in both units to prevent job-chosen memfd names in executable paths. A job can still choose a different process name for each crash | The drill checks both loaded filters. A child calling `memfd_create` must receive `SIGSYS` with the core flag clear. `engine-full-profile` then requires a real backup and full read check |
+
 ## Re-check of 187f58a
 
 | Finding | Change | Regression check |
 | --- | --- | --- |
-| N1. Crash reports | Set both core limits to one byte. Require `EPERM` on `prlimit64` and `setrlimit`. Before credentials arrive, `Ready` reads both limits, tries to lower the soft limit with `prlimit64` and probes the legacy call with a null pointer | `engine-no-isolation` resets the limit and removes each denial separately. `engine-output-is-untrusted/crash` checks the signal and clear core flag for two marked children per profile. See the Arch control below |
+| N1. Crash reports | Set both core limits to one byte. Require `EPERM` on `prlimit64` and `setrlimit`. Before credentials arrive, `Ready` reads both limits, tries to lower the soft limit with `prlimit64` and probes the legacy call with a null pointer | `engine-no-isolation` resets the limit and removes each denial separately. `engine-output-is-untrusted/crash` checks the signal and clear core flag for three marked children per profile. See the Arch control below |
 | N2. Filter coverage | Require `EACCES` for both `open_by_handle_at` and `io_uring_setup`, check the netlink socket denial and require a UID in [systemd's dynamic range](https://man7.org/linux/man-pages/man5/systemd.exec.5.html) of 61184–65519 | Both profiles refuse removal of the handle rule alone, addition of netlink and a static `nobody` user. The drill checks `SystemCallArchitectures=native`, `DynamicUser=yes` and the per-instance user names with `systemctl show`. Concurrent jobs must have different UIDs |
 | N3. Persistent user keys | Deny `@keyring` in the shared filter | The drill checks that both loaded units deny `add_key`, `keyctl` and `request_key`. The filter must kill the child calling `keyctl` with `SIGSYS` |
-| N4. Large stderr | Discard stderr independently of the 4 MiB stdout limit | `TestLargeStderr` writes 5 MiB to stderr, prints a summary and exits 3. The result must retain the partial backup and its byte count. `TestEngine/engine-output-is-untrusted` still requires cancellation on excess stdout |
+| N4. Large stderr | Leave stderr unset so [Go sends it to the null device](https://pkg.go.dev/os/exec#Cmd) independently of the 4 MiB stdout limit | `TestLargeStderr` writes 5 MiB to stderr, prints a summary and exits 3. The result must retain the partial backup and its byte count. `TestEngine/engine-output-is-untrusted` still requires cancellation on excess stdout |
 
-**Why one byte?** [Piped core dumps](https://man7.org/linux/man-pages/man5/core.5.html) ignore the usual size limit. [Linux 7.0](https://github.com/torvalds/linux/blob/v7.0/fs/coredump.c#L924-L942) treats exactly one byte as a recursion guard and stops before invoking the collector. This is why lowering the limit to zero must also fail.
+**Why one byte?** [Piped core dumps](https://man7.org/linux/man-pages/man5/core.5.html) ignore the usual size limit. [Linux 7.0](https://github.com/torvalds/linux/blob/v7.0/fs/coredump.c#L979-L996) treats exactly one byte as a recursion guard and stops before invoking a pipe collector. This is why lowering the limit to zero must also fail. The [socket path](https://github.com/torvalds/linux/blob/v7.0/fs/coredump.c#L722-L729) sets the limit to infinity. The host must keep a file or pipe pattern throughout the job.
 
 The [Arch collector check](collector.sh) temporarily changes the **sandbox kernel's** `core_pattern`. Use `ARK_ENGINE_ARCH_COLLECTOR=1` only in a dedicated disposable sandbox. The forwarder maps the crashing PID into the Arch machine and runs its own `systemd-coredump`. A control process outside the job must put its harmless environment marker in the exported journal. The test clears the invocation flag before starting the protected children. Neither a filter kill nor an abort may set it. The exit trap restores the old pattern.
 
@@ -38,8 +45,8 @@ The runner samples restic arguments during concurrent jobs. The shell syncs the 
 
 ## Limits
 
-- The independent reviews cover `9495418` and `187f58a`. The N1–N4 fixes still need independent review. The release allowlist is empty. Platform approval still uses the hash of `/etc/os-release` on Linux amd64 with the restic digest. It does not bind the kernel or systemd version.
-- Only Arch used the controlled collector. All four machines check the child wait status and exported journal. We accept that kernel and audit lines can contain the job's chosen 15-byte process name.
+- The independent reviews cover `9495418`, `187f58a` and `d8bdb16`. The N5 and N6 fixes still need independent review. The release allowlist is empty. Platform approval still uses the hash of `/etc/os-release` on Linux amd64 with the restic digest. It does not bind the kernel or systemd version.
+- Only Arch used the controlled pipe collector. The socket cases test refusal without a listening collector. All four machines check child wait status and the exported journal. Each kernel or audit crash record can carry up to 15 bytes of job-chosen process name. Repeated records can disclose more.
 - The four privileged systemd containers share one kernel. No distribution-specific kernel, kernel built without namespaces, VM, SELinux, AppArmor or worker container was tested.
 - The engine accepts Ceph but this drill used only MinIO. No production data or cloud bucket participated.
 - Only the forbidden target records arrivals. The absence of a direct path to storage after proxy loss is inferred from network isolation. No capture ran at the storage address. The output test checks the interval without waiting two hours.
@@ -47,21 +54,23 @@ The runner samples restic arguments during concurrent jobs. The shell syncs the 
 
 ## Run on 2026-12-31 UTC
 
-Two disposable Boat sandboxes ran the Go sources and drill from `ddcc489`. The commands below exited with status 0. Output omits terminal colors, dependency and image download progress, and repetitive top-level Go test headers and footers from the machine drill.
+Two disposable Boat sandboxes ran the Go sources and drill from `8dd66da`. The commands below exited with status 0. Output omits terminal colors, download progress, scanner diagnostics and repetitive top-level Go test headers and footers from the machine drill.
 
-| Distribution | systemd | Test groups passed | Weakened units refused per profile | Check bytes at proxy loss | Backup bytes at proxy loss |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Debian GNU/Linux 13 (trixie) | 257 | 7/7 | 16 | 1681346 | 1075202 |
-| Ubuntu 26.04.1 LTS | 259 | 7/7 | 16 | 1139828 | 1131451 |
-| Arch Linux | 263 | 7/7 | 16 | 1156613 | 1050406 |
-| Fedora Linux 45 (Container Image) | 262 | 7/7 | 16 | 1074805 | 1898429 |
+| Distribution | systemd | Test groups passed | Unit overrides refused per profile | Socket patterns refused per profile | Check bytes at proxy loss | Backup bytes at proxy loss |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Debian GNU/Linux 13 (trixie) | 257 | 7/7 | 17 | — | 3338534 | 1050556 |
+| Ubuntu 26.04.1 LTS | 259 | 7/7 | 17 | — | 1058365 | 1052417 |
+| Arch Linux | 263 | 7/7 | 17 | 2 | 1056512 | 1178601 |
+| Fedora Linux 45 (Container Image) | 262 | 7/7 | 17 | — | 1205696 | 1184551 |
+
+On Arch, both profiles refused each socket pattern. With the pipe pattern, the collector recorded the control crash and received none of the six protected crashes. The drill restored the sandbox's original pattern.
 
 ### Go checks
 
-Start the integration services with `ARK_BOAT_BOX=ark-26-n-go-1d87 scripts/boat.sh 'maid services-up'`. The suite reads the test database URL from the maidfile.
+Start the integration services with `ARK_BOAT_BOX=ark-26-n5-go-ca3f scripts/boat.sh 'maid services-up'`. The suite reads the test database URL from the maidfile.
 
 ```sh
-ARK_BOAT_BOX=ark-26-n-go-1d87 scripts/boat.sh "$(cat <<'BOAT'
+ARK_BOAT_BOX=ark-26-n5-go-ca3f scripts/boat.sh "$(cat <<'BOAT'
 set -euo pipefail
 date -u +%FT%TZ
 go version
@@ -84,13 +93,11 @@ BOAT
 ```
 
 ```text
-2026-12-31T08:03:07Z
+2026-12-31T08:57:45Z
 go version go1.26.12 linux/amd64
 golangci-lint has version 2.16.0 built with go1.27.4 from 4142a21e on 2026-12-09T12:11:09Z
 Docker 29.7.0
 postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
-8:03AM INF scanned ~4044006 bytes (4.04 MB) in 356ms
-8:03AM INF no leaks found
 0 issues.
 === RUN   TestArguments
 --- PASS: TestArguments (0.00s)
@@ -101,94 +108,94 @@ postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
 === RUN   TestExitCodes
 --- PASS: TestExitCodes (0.00s)
 === RUN   TestLargeStderr
---- PASS: TestLargeStderr (0.03s)
+--- PASS: TestLargeStderr (0.05s)
 === RUN   TestEngine
 === RUN   TestEngine/engine-no-isolation
 === RUN   TestEngine/engine-output-is-untrusted
---- PASS: TestEngine (0.00s)
+--- PASS: TestEngine (0.01s)
     --- PASS: TestEngine/engine-no-isolation (0.00s)
-    --- PASS: TestEngine/engine-output-is-untrusted (0.00s)
+    --- PASS: TestEngine/engine-output-is-untrusted (0.01s)
 PASS
-ok  	github.com/LunarLabsLLC/Ark/packages/engine	1.057s
+ok  	github.com/LunarLabsLLC/Ark/packages/engine	1.087s
 === RUN   TestJobProxy
 === PAUSE TestJobProxy
 === CONT  TestJobProxy
---- PASS: TestJobProxy (0.04s)
+--- PASS: TestJobProxy (0.07s)
 PASS
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/platform/egress	1.053s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/platform/egress	1.089s
 ?   	github.com/LunarLabsLLC/Ark/backend/cmd/ark-server	[no test files]
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/access	[no test files]
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/apikeys	[no test files]
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/app	467.602s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/app	498.348s
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/audit	[no test files]
 ok  	github.com/LunarLabsLLC/Ark/backend/internal/authz	1.017s
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/httpapi	1.618s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/httpapi	1.773s
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/httpapi/account	[no test files]
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/httpapi/contracttest	[no test files]
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/httpapi/instance	[no test files]
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/httpapi/organization	[no test files]
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/httpapi/router	1.129s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/httpapi/router	1.172s
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/httpapi/signin	[no test files]
 ok  	github.com/LunarLabsLLC/Ark/backend/internal/httpapi/transport	1.037s
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/identity	[no test files]
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/identity/account	[no test files]
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/identity/endings	[no test files]
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/identity/limits	7.383s
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/identity/openid	3.525s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/identity/limits	10.133s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/identity/openid	3.605s
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/identity/openid/openidtest	[no test files]
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/identity/passkeys	[no test files]
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/identity/passkeys/passkeytest	[no test files]
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/identity/password	6.009s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/identity/password	8.646s
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/identity/providers	[no test files]
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/identity/sessions	[no test files]
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/identity/twostep	1.030s
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/platform/config	2.481s
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/platform/database	4.844s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/identity/twostep	1.060s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/platform/config	2.937s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/platform/database	5.558s
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/platform/database/databasetest	[no test files]
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/platform/egress	3.742s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/platform/egress	4.500s
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/platform/fault	[no test files]
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/platform/paging	[no test files]
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/platform/problem	[no test files]
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/platform/ratelimit	2.245s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/platform/ratelimit	3.001s
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/platform/reqctx	[no test files]
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/platform/sealing	1.037s
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/platform/secret	1.021s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/platform/sealing	1.029s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/platform/secret	1.035s
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/platform/telemetry	[no test files]
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/platform/token	[no test files]
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/platform/validate	1.025s
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/runner	1.016s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/platform/validate	1.016s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/runner	1.034s
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/storages	[no test files]
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/storages/bucket	1.026s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/storages/bucket	1.028s
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/storages/credential	[no test files]
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/storages/operator	[no test files]
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/storages/probe	[no test files]
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/storages/s3	1.015s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/storages/s3	1.017s
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/storages/s3/s3test	[no test files]
 ?   	github.com/LunarLabsLLC/Ark/backend/internal/tenancy	[no test files]
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/webapp	1.033s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/webapp	1.030s
 ?   	github.com/LunarLabsLLC/Ark/packages/contracts	[no test files]
-ok  	github.com/LunarLabsLLC/Ark/packages/engine	1.052s
-ok  	github.com/LunarLabsLLC/Ark/scripts/ci	1.099s
+ok  	github.com/LunarLabsLLC/Ark/packages/engine	1.056s
+ok  	github.com/LunarLabsLLC/Ark/scripts/ci	1.087s
 === RUN   TestA10Surface
 === RUN   TestA10Surface/phase-1-surface
 === PAUSE TestA10Surface/phase-1-surface
 === CONT  TestA10Surface/phase-1-surface
 --- PASS: TestA10Surface (0.00s)
-    --- PASS: TestA10Surface/phase-1-surface (5.69s)
+    --- PASS: TestA10Surface/phase-1-surface (4.70s)
 === RUN   TestA8Code
 === RUN   TestA8Code/egress-only-one-client
 === PAUSE TestA8Code/egress-only-one-client
 === CONT  TestA8Code/egress-only-one-client
 --- PASS: TestA8Code (0.00s)
-    --- PASS: TestA8Code/egress-only-one-client (0.55s)
+    --- PASS: TestA8Code/egress-only-one-client (0.49s)
 PASS
-ok  	github.com/LunarLabsLLC/Ark/backend/internal/app	6.273s
+ok  	github.com/LunarLabsLLC/Ark/backend/internal/app	5.208s
 ```
 
 ### Control plane image
 
 ```sh
-ARK_BOAT_BOX=ark-26-n-drill-1d87 scripts/boat.sh "$(cat <<'BOAT'
+ARK_BOAT_BOX=ark-26-n5-drill-ca3f scripts/boat.sh "$(cat <<'BOAT'
 set -euo pipefail
 date -u +%FT%TZ
 docker build --quiet --file deploy/docker/Dockerfile --tag ark-server:ci .
@@ -198,9 +205,9 @@ BOAT
 ```
 
 ```text
-2026-12-31T08:07:12Z
-sha256:376df898d4d27c07438c1ab16b9265b58f174851a25531c6ee2aadfa2f9363d7
-sha256:376df898d4d27c07438c1ab16b9265b58f174851a25531c6ee2aadfa2f9363d7 linux/amd64
+2026-12-31T08:59:04Z
+sha256:4c532cafd3aa16ce5dd13e1995d54b403b67cacaac54d31abfcb47c1cefa4203
+sha256:4c532cafd3aa16ce5dd13e1995d54b403b67cacaac54d31abfcb47c1cefa4203 linux/amd64
 ```
 
 ### Release archive and systemd machines
@@ -208,7 +215,7 @@ sha256:376df898d4d27c07438c1ab16b9265b58f174851a25531c6ee2aadfa2f9363d7 linux/am
 The [pinned download](../recovery/restic.sha256) for `restic_0.20.0_linux_amd64.bz2` has SHA-256 `0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7`. The output includes the unpacked binary, archive, server, test binary, units, image digests and OS release files. The archive is unsigned and unpublished.
 
 ```sh
-ARK_BOAT_BOX=ark-26-n-drill-1d87 scripts/boat.sh "$(cat <<'BOAT'
+ARK_BOAT_BOX=ark-26-n5-drill-ca3f scripts/boat.sh "$(cat <<'BOAT'
 set -euo pipefail
 before="$(cat /proc/sys/kernel/core_pattern)"
 sha256sum tests/engine/*.sh
@@ -220,24 +227,24 @@ BOAT
 ```
 
 ```text
-63173ce950c87ffbe02cc4327cdb8c17aba6438a56c364995aceaf6ad310fe62  tests/engine/collector.sh
-d781911a153b1fa196382522002b1621a4ad01775a2d8dcfedcd318759d78540  tests/engine/machine.sh
+a4c968cfe5ffa3aec082e9bb60707500033d203dfba9918206c488b1abdccec4  tests/engine/collector.sh
+6baac44fcaf08a68f3b5bff1b2230958a0e4158363960a162ea9c3d7bd55922a  tests/engine/machine.sh
 0c8a8ceb445ae6d7051d857803b5d0a00b9c1db8de8f8f7f4851a40d0b09ece7  tests/engine/run.sh
-2026-12-31T08:04:19Z
+2026-12-31T08:53:57Z
 go version go1.26.12 linux/amd64
 Docker 29.7.0
 restic_0.20.0_linux_amd64.bz2: OK
-dist/engine.0Mqco58e/usr/lib/ark/restic: OK
+dist/engine.G7OCR9wU/usr/lib/ark/restic: OK
 ark-linux-amd64.tar.gz: OK
-fbe83ea1d2f67534b82b8b287258483f250c28685a4311610fe124854f6994c5  ark-linux-amd64.tar.gz
-6a4fc9895322ea3905531e1c23e497bbf013f46edc9db5a96125750f3012b141  dist/engine-test
+38eba7aa1d33164156227602b7b691103013c7bd34cebbe4653b8a96d06335a7  ark-linux-amd64.tar.gz
+1a521611f785be14fd881f4359f400be05209ed73b516449ed57bd5ee42c7229  dist/engine-test
 f417d080c85ce3df46a095bbf40076616a964dc9533ec9d977d73ac9759b9fd0  deploy/systemd/ark-engine-backup@.service
 aad3bf7499df95319bad41a3681a154fc8bcfbd374b76fdecb1195af90d74f46  deploy/systemd/ark-engine-check@.service
 f336f5e73bdf8a4dda69a2b6e0f6a5170aef7194ec5ca0155d46946bda34b1a7  deploy/systemd/ark-engine-backup.socket
 00ee22880098a11d58f25d4a0be6e09ec2864be207e541dc25cff556e287ff28  deploy/systemd/ark-engine-check.socket
-23960d25ca47832269fed1044727f92e12fdc33989f21d5366ab5e57423ba23c  deploy/systemd/ark-engine-.service.d/isolation.conf
+7a33e3f6dcffdcd8ffe23450a4e31c12a17da6da5dfe9cd840bc07a700b18039  deploy/systemd/ark-engine-.service.d/isolation.conf
 debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
-sha256:0cfbc086db8fe6d9477b5dfb89b5194f86545cfe9580b0dd0f6c6d0ba4172420
+sha256:7c17799aff8204f7be0c46fe76f79d32369953b088f9f6e9a73e03b59412791b
 cgr.dev/chainguard/minio@sha256:a983f12acfd924339915814eac52147034055aaf58d3f1374f1f51dd4a1bc8e9
 cgr.dev/chainguard/minio-client@sha256:58b0008d2ad5b459cd384453030c8348b4002f592c3f85bb32e71f5e20b6538d
 minio version RELEASE.2026-12-21T00-09-29Z (commit-id=5202b624ab7ae8aea72f1eb8ec60040f5a176ab4)
@@ -253,7 +260,7 @@ usr/lib/systemd/system/ark-engine-.service.d/isolation.conf: OK
 usr/share/doc/ark/LICENSE: OK
 usr/share/doc/ark/README.md: OK
 usr/share/doc/ark/THIRD_PARTY_NOTICES.md: OK
-b681448f2e35bdfddda9d9d71d1a37c5999bb06e1c562e2f0c74af6d6d9afa40  usr/lib/ark/ark-server
+734003a6786e22438093f3d2bfd0328e8c16a102974f82bbf9fd7c9e7b2e85c9  usr/lib/ark/ark-server
 c109579d3a1a4d26094bef5400ac5645fceb1043414c05f51b8fb48272001c72  usr/lib/ark/restic
 dc9c3051d3ba0ff2fd430e1698fa4e223e4a20625fbc200975cb5c3ed56dff79  /etc/os-release
 Debian GNU/Linux 13 (trixie)
@@ -261,65 +268,68 @@ systemd 257 (257.13-1~deb13u1)
 Linux 7.0.0-44-generic x86_64
 restic 0.20.0 compiled with go1.27.4 on linux/amd64
 === RUN   TestProfiles/engine-no-isolation
-    profile_test.go:111: private PID namespace required
-    --- PASS: TestProfiles/engine-no-isolation (0.06s)
+    profile_test.go:115: private PID namespace required
+    --- PASS: TestProfiles/engine-no-isolation (0.14s)
 === RUN   TestProfiles/engine-no-isolation/SystemCallFilter
-    profile_test.go:169: backup and check refused: job syscall filter required
-    --- PASS: TestProfiles/engine-no-isolation/SystemCallFilter (0.05s)
+    profile_test.go:174: backup and check refused: job syscall filter required
+    --- PASS: TestProfiles/engine-no-isolation/SystemCallFilter (0.17s)
 === RUN   TestProfiles/engine-no-isolation/RestrictAddressFamilies
-    profile_test.go:169: backup and check refused: IPv4-only socket filter required
-    --- PASS: TestProfiles/engine-no-isolation/RestrictAddressFamilies (0.05s)
+    profile_test.go:174: backup and check refused: IPv4-only socket filter required
+    --- PASS: TestProfiles/engine-no-isolation/RestrictAddressFamilies (0.14s)
 === RUN   TestProfiles/engine-no-isolation/PrivateDevices
-    profile_test.go:169: backup and check refused: private devices required
-    --- PASS: TestProfiles/engine-no-isolation/PrivateDevices (0.05s)
+    profile_test.go:174: backup and check refused: private devices required
+    --- PASS: TestProfiles/engine-no-isolation/PrivateDevices (0.16s)
 === RUN   TestProfiles/engine-no-isolation/PrivateIPC
-    profile_test.go:169: backup and check refused: private IPC namespace required
-    --- PASS: TestProfiles/engine-no-isolation/PrivateIPC (0.05s)
+    profile_test.go:174: backup and check refused: private IPC namespace required
+    --- PASS: TestProfiles/engine-no-isolation/PrivateIPC (0.16s)
 === RUN   TestProfiles/engine-no-isolation/RestrictNamespaces
-    profile_test.go:169: backup and check refused: namespace restrictions required
-    --- PASS: TestProfiles/engine-no-isolation/RestrictNamespaces (0.06s)
+    profile_test.go:174: backup and check refused: namespace restrictions required
+    --- PASS: TestProfiles/engine-no-isolation/RestrictNamespaces (0.14s)
 === RUN   TestProfiles/engine-no-isolation/PrivatePIDs
-    profile_test.go:169: backup and check refused: private PID namespace required
-    --- PASS: TestProfiles/engine-no-isolation/PrivatePIDs (0.04s)
+    profile_test.go:174: backup and check refused: private PID namespace required
+    --- PASS: TestProfiles/engine-no-isolation/PrivatePIDs (0.11s)
 === RUN   TestProfiles/engine-no-isolation/PrivateNetwork
-    profile_test.go:169: backup and check refused: private network namespace required
-    --- PASS: TestProfiles/engine-no-isolation/PrivateNetwork (0.05s)
+    profile_test.go:174: backup and check refused: private network namespace required
+    --- PASS: TestProfiles/engine-no-isolation/PrivateNetwork (0.21s)
 === RUN   TestProfiles/engine-no-isolation/LimitCORE
-    profile_test.go:169: backup and check refused: locked one-byte core limit required
-    --- PASS: TestProfiles/engine-no-isolation/LimitCORE (0.04s)
+    profile_test.go:174: backup and check refused: locked one-byte core limit required
+    --- PASS: TestProfiles/engine-no-isolation/LimitCORE (0.12s)
 === RUN   TestProfiles/engine-no-isolation/open_by_handle_at
-    profile_test.go:169: backup and check refused: job syscall filter required
-    --- PASS: TestProfiles/engine-no-isolation/open_by_handle_at (0.05s)
+    profile_test.go:174: backup and check refused: job syscall filter required
+    --- PASS: TestProfiles/engine-no-isolation/open_by_handle_at (0.11s)
 === RUN   TestProfiles/engine-no-isolation/setrlimit
-    profile_test.go:169: backup and check refused: locked one-byte core limit required
-    --- PASS: TestProfiles/engine-no-isolation/setrlimit (0.06s)
+    profile_test.go:174: backup and check refused: locked one-byte core limit required
+    --- PASS: TestProfiles/engine-no-isolation/setrlimit (0.09s)
 === RUN   TestProfiles/engine-no-isolation/prlimit64
-    profile_test.go:169: backup and check refused: locked one-byte core limit required
-    --- PASS: TestProfiles/engine-no-isolation/prlimit64 (0.04s)
+    profile_test.go:174: backup and check refused: locked one-byte core limit required
+    --- PASS: TestProfiles/engine-no-isolation/prlimit64 (0.10s)
 === RUN   TestProfiles/engine-no-isolation/netlink
-    profile_test.go:169: backup and check refused: IPv4-only socket filter required
-    --- PASS: TestProfiles/engine-no-isolation/netlink (0.05s)
+    profile_test.go:174: backup and check refused: IPv4-only socket filter required
+    --- PASS: TestProfiles/engine-no-isolation/netlink (0.16s)
+=== RUN   TestProfiles/engine-no-isolation/InaccessiblePaths
+    profile_test.go:174: backup and check refused: locked one-byte core limit required
+    --- PASS: TestProfiles/engine-no-isolation/InaccessiblePaths (0.12s)
 === RUN   TestProfiles/engine-no-isolation/TemporaryFileSystem
-    profile_test.go:169: backup and check refused: private mount namespace with bounded staging required
-    --- PASS: TestProfiles/engine-no-isolation/TemporaryFileSystem (0.05s)
+    profile_test.go:174: backup and check refused: private mount namespace with bounded staging required
+    --- PASS: TestProfiles/engine-no-isolation/TemporaryFileSystem (0.11s)
 === RUN   TestProfiles/engine-no-isolation/User
-    profile_test.go:169: backup and check refused: isolated user and capability profile required
-    --- PASS: TestProfiles/engine-no-isolation/User (0.04s)
+    profile_test.go:174: backup and check refused: isolated user and capability profile required
+    --- PASS: TestProfiles/engine-no-isolation/User (0.16s)
 === RUN   TestProfiles/engine-no-isolation/DynamicUser
-    profile_test.go:169: backup and check refused: isolated user and capability profile required
-    --- PASS: TestProfiles/engine-no-isolation/DynamicUser (0.05s)
+    profile_test.go:174: backup and check refused: isolated user and capability profile required
+    --- PASS: TestProfiles/engine-no-isolation/DynamicUser (0.14s)
 === RUN   TestProfiles/engine-no-isolation/CapabilityBoundingSet
-    profile_test.go:169: backup and check refused: isolated user and capability profile required
-    --- PASS: TestProfiles/engine-no-isolation/CapabilityBoundingSet (0.06s)
+    profile_test.go:174: backup and check refused: isolated user and capability profile required
+    --- PASS: TestProfiles/engine-no-isolation/CapabilityBoundingSet (0.14s)
 === RUN   TestProfiles/engine-output-is-untrusted/crash/backup
-    profile_test.go:126: keyctl SIGSYS and abort SIGABRT, neither dumped core
+    profile_test.go:130: keyctl and memfd_create SIGSYS, abort SIGABRT, no core dumps
 === RUN   TestProfiles/engine-output-is-untrusted/crash/check
-    profile_test.go:126: keyctl SIGSYS and abort SIGABRT, neither dumped core
-    --- PASS: TestProfiles/engine-output-is-untrusted/crash/backup (0.03s)
-    --- PASS: TestProfiles/engine-output-is-untrusted/crash/check (0.03s)
-both units require native syscalls, per-instance dynamic users and deny add_key, keyctl and request_key
+    profile_test.go:130: keyctl and memfd_create SIGSYS, abort SIGABRT, no core dumps
+    --- PASS: TestProfiles/engine-output-is-untrusted/crash/backup (0.09s)
+    --- PASS: TestProfiles/engine-output-is-untrusted/crash/check (0.08s)
+both units require native syscalls, per-instance dynamic users and deny add_key, keyctl, request_key and memfd_create
 === RUN   TestProfiles/engine-full-profile
-    profile_test.go:138: one root-only 8 MiB file, full snapshot ID found, check --read-data passed
+    profile_test.go:142: one root-only 8 MiB file, full snapshot ID found, check --read-data passed
 === RUN   TestProfiles/engine-other-ways-out
     isolation_test.go:69: direct IP, child TCP, DNS and UDP refused, NO_PROXY ignored, redirect and second lookup blocked
 === RUN   TestProfiles/engine-other-job
@@ -329,31 +339,31 @@ both units require native syscalls, per-instance dynamic users and deny add_key,
     isolation_test.go:161: two distinct users, private PIDs and staging, no host credentials
 === RUN   TestProfiles/engine-other-job/backup-backup
     isolation_test.go:161: two distinct users, private PIDs and staging, no host credentials
-    --- PASS: TestProfiles/engine-full-profile (2.01s)
+    --- PASS: TestProfiles/engine-full-profile (1.90s)
     --- PASS: TestProfiles/engine-other-ways-out (12.00s)
-    --- PASS: TestProfiles/engine-other-job (5.79s)
-        --- PASS: TestProfiles/engine-other-job/backup-check (1.98s)
-        --- PASS: TestProfiles/engine-other-job/check-check (1.15s)
-        --- PASS: TestProfiles/engine-other-job/backup-backup (2.66s)
+    --- PASS: TestProfiles/engine-other-job (5.94s)
+        --- PASS: TestProfiles/engine-other-job/backup-check (1.95s)
+        --- PASS: TestProfiles/engine-other-job/check-check (1.27s)
+        --- PASS: TestProfiles/engine-other-job/backup-backup (2.72s)
 === RUN   TestProfiles/engine-proxy-ends/check
-    isolation_test.go:207: proxy stopped after 1681346 bytes, restic gone
+    isolation_test.go:207: proxy stopped after 3338534 bytes, restic gone
 === RUN   TestProfiles/engine-output-is-untrusted/check
     isolation_test.go:242: missing local password file, wrong password and retry timeout distinguished
 === RUN   TestProfiles/engine-proxy-ends/backup
-    isolation_test.go:207: proxy stopped after 1075202 bytes, restic gone
+    isolation_test.go:207: proxy stopped after 1050556 bytes, restic gone
 === RUN   TestProfiles/engine-output-is-untrusted/backup
     isolation_test.go:242: missing local password file, wrong password and retry timeout distinguished
-    --- PASS: TestProfiles/engine-proxy-ends/check (0.57s)
-    --- PASS: TestProfiles/engine-output-is-untrusted/check (2.35s)
-    --- PASS: TestProfiles/engine-proxy-ends/backup (0.84s)
-    --- PASS: TestProfiles/engine-output-is-untrusted/backup (2.38s)
+    --- PASS: TestProfiles/engine-proxy-ends/check (0.66s)
+    --- PASS: TestProfiles/engine-output-is-untrusted/check (2.38s)
+    --- PASS: TestProfiles/engine-proxy-ends/backup (1.01s)
+    --- PASS: TestProfiles/engine-output-is-untrusted/backup (2.33s)
 recorder saw redirect request and zero forbidden TCP, DNS or UDP arrivals
 === RUN   TestProfiles/engine-wrong-checksum
-    --- PASS: TestProfiles/engine-wrong-checksum (0.09s)
+    --- PASS: TestProfiles/engine-wrong-checksum (0.17s)
 no credential or content markers in test output, journal or leftover files
 PASSED debian
 ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
-sha256:795eeb4fbb49e6051baf2b436dcb5190a88d942a275ece4c45da85f89f25816c
+sha256:e39c56226382b5e4ae44ea16b60edb91f4e4ad27b1655387786e5f83268c0912
 cgr.dev/chainguard/minio@sha256:a983f12acfd924339915814eac52147034055aaf58d3f1374f1f51dd4a1bc8e9
 cgr.dev/chainguard/minio-client@sha256:58b0008d2ad5b459cd384453030c8348b4002f592c3f85bb32e71f5e20b6538d
 minio version RELEASE.2026-12-21T00-09-29Z (commit-id=5202b624ab7ae8aea72f1eb8ec60040f5a176ab4)
@@ -369,7 +379,7 @@ usr/lib/systemd/system/ark-engine-.service.d/isolation.conf: OK
 usr/share/doc/ark/LICENSE: OK
 usr/share/doc/ark/README.md: OK
 usr/share/doc/ark/THIRD_PARTY_NOTICES.md: OK
-b681448f2e35bdfddda9d9d71d1a37c5999bb06e1c562e2f0c74af6d6d9afa40  usr/lib/ark/ark-server
+734003a6786e22438093f3d2bfd0328e8c16a102974f82bbf9fd7c9e7b2e85c9  usr/lib/ark/ark-server
 c109579d3a1a4d26094bef5400ac5645fceb1043414c05f51b8fb48272001c72  usr/lib/ark/restic
 cf72627ff81aef345d0a9f3807eb80f1035e0f80fe2932d12d94efc02fd68104  /etc/os-release
 Ubuntu 26.04.1 LTS
@@ -377,299 +387,68 @@ systemd 259 (259.9-0ubuntu0.1)
 Linux 7.0.0-44-generic x86_64
 restic 0.20.0 compiled with go1.27.4 on linux/amd64
 === RUN   TestProfiles/engine-no-isolation
-    profile_test.go:111: private PID namespace required
-    --- PASS: TestProfiles/engine-no-isolation (0.06s)
+    profile_test.go:115: private PID namespace required
+    --- PASS: TestProfiles/engine-no-isolation (0.13s)
 === RUN   TestProfiles/engine-no-isolation/SystemCallFilter
-    profile_test.go:169: backup and check refused: job syscall filter required
-    --- PASS: TestProfiles/engine-no-isolation/SystemCallFilter (0.04s)
+    profile_test.go:174: backup and check refused: job syscall filter required
+    --- PASS: TestProfiles/engine-no-isolation/SystemCallFilter (0.12s)
 === RUN   TestProfiles/engine-no-isolation/RestrictAddressFamilies
-    profile_test.go:169: backup and check refused: IPv4-only socket filter required
-    --- PASS: TestProfiles/engine-no-isolation/RestrictAddressFamilies (0.04s)
+    profile_test.go:174: backup and check refused: IPv4-only socket filter required
+    --- PASS: TestProfiles/engine-no-isolation/RestrictAddressFamilies (0.10s)
 === RUN   TestProfiles/engine-no-isolation/PrivateDevices
-    profile_test.go:169: backup and check refused: private devices required
-    --- PASS: TestProfiles/engine-no-isolation/PrivateDevices (0.04s)
+    profile_test.go:174: backup and check refused: private devices required
+    --- PASS: TestProfiles/engine-no-isolation/PrivateDevices (0.10s)
 === RUN   TestProfiles/engine-no-isolation/PrivateIPC
-    profile_test.go:169: backup and check refused: private IPC namespace required
-    --- PASS: TestProfiles/engine-no-isolation/PrivateIPC (0.06s)
+    profile_test.go:174: backup and check refused: private IPC namespace required
+    --- PASS: TestProfiles/engine-no-isolation/PrivateIPC (0.10s)
 === RUN   TestProfiles/engine-no-isolation/RestrictNamespaces
-    profile_test.go:169: backup and check refused: namespace restrictions required
-    --- PASS: TestProfiles/engine-no-isolation/RestrictNamespaces (0.04s)
+    profile_test.go:174: backup and check refused: namespace restrictions required
+    --- PASS: TestProfiles/engine-no-isolation/RestrictNamespaces (0.11s)
 === RUN   TestProfiles/engine-no-isolation/PrivatePIDs
-    profile_test.go:169: backup and check refused: private PID namespace required
-    --- PASS: TestProfiles/engine-no-isolation/PrivatePIDs (0.04s)
+    profile_test.go:174: backup and check refused: private PID namespace required
+    --- PASS: TestProfiles/engine-no-isolation/PrivatePIDs (0.08s)
 === RUN   TestProfiles/engine-no-isolation/PrivateNetwork
-    profile_test.go:169: backup and check refused: private network namespace required
-    --- PASS: TestProfiles/engine-no-isolation/PrivateNetwork (0.04s)
+    profile_test.go:174: backup and check refused: private network namespace required
+    --- PASS: TestProfiles/engine-no-isolation/PrivateNetwork (0.09s)
 === RUN   TestProfiles/engine-no-isolation/LimitCORE
-    profile_test.go:169: backup and check refused: locked one-byte core limit required
-    --- PASS: TestProfiles/engine-no-isolation/LimitCORE (0.04s)
+    profile_test.go:174: backup and check refused: locked one-byte core limit required
+    --- PASS: TestProfiles/engine-no-isolation/LimitCORE (0.11s)
 === RUN   TestProfiles/engine-no-isolation/open_by_handle_at
-    profile_test.go:169: backup and check refused: job syscall filter required
-    --- PASS: TestProfiles/engine-no-isolation/open_by_handle_at (0.05s)
+    profile_test.go:174: backup and check refused: job syscall filter required
+    --- PASS: TestProfiles/engine-no-isolation/open_by_handle_at (0.11s)
 === RUN   TestProfiles/engine-no-isolation/setrlimit
-    profile_test.go:169: backup and check refused: locked one-byte core limit required
-    --- PASS: TestProfiles/engine-no-isolation/setrlimit (0.05s)
+    profile_test.go:174: backup and check refused: locked one-byte core limit required
+    --- PASS: TestProfiles/engine-no-isolation/setrlimit (0.09s)
 === RUN   TestProfiles/engine-no-isolation/prlimit64
-    profile_test.go:169: backup and check refused: locked one-byte core limit required
-    --- PASS: TestProfiles/engine-no-isolation/prlimit64 (0.05s)
+    profile_test.go:174: backup and check refused: locked one-byte core limit required
+    --- PASS: TestProfiles/engine-no-isolation/prlimit64 (0.10s)
 === RUN   TestProfiles/engine-no-isolation/netlink
-    profile_test.go:169: backup and check refused: IPv4-only socket filter required
-    --- PASS: TestProfiles/engine-no-isolation/netlink (0.05s)
+    profile_test.go:174: backup and check refused: IPv4-only socket filter required
+    --- PASS: TestProfiles/engine-no-isolation/netlink (0.10s)
+=== RUN   TestProfiles/engine-no-isolation/InaccessiblePaths
+    profile_test.go:174: backup and check refused: locked one-byte core limit required
+    --- PASS: TestProfiles/engine-no-isolation/InaccessiblePaths (0.11s)
 === RUN   TestProfiles/engine-no-isolation/TemporaryFileSystem
-    profile_test.go:169: backup and check refused: private mount namespace with bounded staging required
-    --- PASS: TestProfiles/engine-no-isolation/TemporaryFileSystem (0.06s)
+    profile_test.go:174: backup and check refused: private mount namespace with bounded staging required
+    --- PASS: TestProfiles/engine-no-isolation/TemporaryFileSystem (0.10s)
 === RUN   TestProfiles/engine-no-isolation/User
-    profile_test.go:169: backup and check refused: isolated user and capability profile required
-    --- PASS: TestProfiles/engine-no-isolation/User (0.05s)
+    profile_test.go:174: backup and check refused: isolated user and capability profile required
+    --- PASS: TestProfiles/engine-no-isolation/User (0.12s)
 === RUN   TestProfiles/engine-no-isolation/DynamicUser
-    profile_test.go:169: backup and check refused: isolated user and capability profile required
-    --- PASS: TestProfiles/engine-no-isolation/DynamicUser (0.04s)
+    profile_test.go:174: backup and check refused: isolated user and capability profile required
+    --- PASS: TestProfiles/engine-no-isolation/DynamicUser (0.09s)
 === RUN   TestProfiles/engine-no-isolation/CapabilityBoundingSet
-    profile_test.go:169: backup and check refused: isolated user and capability profile required
-    --- PASS: TestProfiles/engine-no-isolation/CapabilityBoundingSet (0.04s)
+    profile_test.go:174: backup and check refused: isolated user and capability profile required
+    --- PASS: TestProfiles/engine-no-isolation/CapabilityBoundingSet (0.09s)
 === RUN   TestProfiles/engine-output-is-untrusted/crash/backup
-    profile_test.go:126: keyctl SIGSYS and abort SIGABRT, neither dumped core
+    profile_test.go:130: keyctl and memfd_create SIGSYS, abort SIGABRT, no core dumps
 === RUN   TestProfiles/engine-output-is-untrusted/crash/check
-    profile_test.go:126: keyctl SIGSYS and abort SIGABRT, neither dumped core
-    --- PASS: TestProfiles/engine-output-is-untrusted/crash/backup (0.03s)
-    --- PASS: TestProfiles/engine-output-is-untrusted/crash/check (0.03s)
-both units require native syscalls, per-instance dynamic users and deny add_key, keyctl and request_key
+    profile_test.go:130: keyctl and memfd_create SIGSYS, abort SIGABRT, no core dumps
+    --- PASS: TestProfiles/engine-output-is-untrusted/crash/backup (0.07s)
+    --- PASS: TestProfiles/engine-output-is-untrusted/crash/check (0.07s)
+both units require native syscalls, per-instance dynamic users and deny add_key, keyctl, request_key and memfd_create
 === RUN   TestProfiles/engine-full-profile
-    profile_test.go:138: one root-only 8 MiB file, full snapshot ID found, check --read-data passed
-=== RUN   TestProfiles/engine-other-ways-out
-    isolation_test.go:69: direct IP, child TCP, DNS and UDP refused, NO_PROXY ignored, redirect and second lookup blocked
-=== RUN   TestProfiles/engine-other-job
-=== RUN   TestProfiles/engine-other-job/backup-check
-    isolation_test.go:161: two distinct users, private PIDs and staging, no host credentials
-=== RUN   TestProfiles/engine-other-job/check-check
-    isolation_test.go:161: two distinct users, private PIDs and staging, no host credentials
-=== RUN   TestProfiles/engine-other-job/backup-backup
-    isolation_test.go:161: two distinct users, private PIDs and staging, no host credentials
-    --- PASS: TestProfiles/engine-full-profile (1.88s)
-    --- PASS: TestProfiles/engine-other-ways-out (12.00s)
-    --- PASS: TestProfiles/engine-other-job (5.53s)
-        --- PASS: TestProfiles/engine-other-job/backup-check (1.86s)
-        --- PASS: TestProfiles/engine-other-job/check-check (1.12s)
-        --- PASS: TestProfiles/engine-other-job/backup-backup (2.55s)
-=== RUN   TestProfiles/engine-proxy-ends/check
-    isolation_test.go:207: proxy stopped after 1139828 bytes, restic gone
-=== RUN   TestProfiles/engine-output-is-untrusted/check
-    isolation_test.go:242: missing local password file, wrong password and retry timeout distinguished
-=== RUN   TestProfiles/engine-proxy-ends/backup
-    isolation_test.go:207: proxy stopped after 1131451 bytes, restic gone
-=== RUN   TestProfiles/engine-output-is-untrusted/backup
-    isolation_test.go:242: missing local password file, wrong password and retry timeout distinguished
-    --- PASS: TestProfiles/engine-proxy-ends/check (0.51s)
-    --- PASS: TestProfiles/engine-output-is-untrusted/check (2.32s)
-    --- PASS: TestProfiles/engine-proxy-ends/backup (0.78s)
-    --- PASS: TestProfiles/engine-output-is-untrusted/backup (2.33s)
-recorder saw redirect request and zero forbidden TCP, DNS or UDP arrivals
-=== RUN   TestProfiles/engine-wrong-checksum
-    --- PASS: TestProfiles/engine-wrong-checksum (0.08s)
-no credential or content markers in test output, journal or leftover files
-PASSED ubuntu
-archlinux:base@sha256:2ae190ae22928877ca9c8c3b6f4843db3462597fea2c376958402e05715f731c
-sha256:53842b36af941b0748ada61c6fe8bb50f822649e29514c6094415be194c0ad89
-cgr.dev/chainguard/minio@sha256:a983f12acfd924339915814eac52147034055aaf58d3f1374f1f51dd4a1bc8e9
-cgr.dev/chainguard/minio-client@sha256:58b0008d2ad5b459cd384453030c8348b4002f592c3f85bb32e71f5e20b6538d
-minio version RELEASE.2026-12-21T00-09-29Z (commit-id=5202b624ab7ae8aea72f1eb8ec60040f5a176ab4)
-writer read canary, deletion denied
-reader read canary, deletion denied
-usr/lib/ark/ark-server: OK
-usr/lib/ark/restic: OK
-usr/lib/systemd/system/ark-engine-backup@.service: OK
-usr/lib/systemd/system/ark-engine-backup.socket: OK
-usr/lib/systemd/system/ark-engine-check@.service: OK
-usr/lib/systemd/system/ark-engine-check.socket: OK
-usr/lib/systemd/system/ark-engine-.service.d/isolation.conf: OK
-usr/share/doc/ark/LICENSE: OK
-usr/share/doc/ark/README.md: OK
-usr/share/doc/ark/THIRD_PARTY_NOTICES.md: OK
-b681448f2e35bdfddda9d9d71d1a37c5999bb06e1c562e2f0c74af6d6d9afa40  usr/lib/ark/ark-server
-c109579d3a1a4d26094bef5400ac5645fceb1043414c05f51b8fb48272001c72  usr/lib/ark/restic
-17de1d5e7325623f0ad4870eb860f4fe56b76a51c56cef52fa3ebd4a4a558642  /etc/os-release
-Arch Linux
-systemd 263 (263-1-arch)
-Linux 7.0.0-44-generic x86_64
-restic 0.20.0 compiled with go1.27.4 on linux/amd64
-=== RUN   TestProfiles/engine-no-isolation
-    profile_test.go:111: private PID namespace required
-    --- PASS: TestProfiles/engine-no-isolation (0.08s)
-=== RUN   TestProfiles/engine-no-isolation/SystemCallFilter
-    profile_test.go:169: backup and check refused: job syscall filter required
-    --- PASS: TestProfiles/engine-no-isolation/SystemCallFilter (0.06s)
-=== RUN   TestProfiles/engine-no-isolation/RestrictAddressFamilies
-    profile_test.go:169: backup and check refused: IPv4-only socket filter required
-    --- PASS: TestProfiles/engine-no-isolation/RestrictAddressFamilies (0.07s)
-=== RUN   TestProfiles/engine-no-isolation/PrivateDevices
-    profile_test.go:169: backup and check refused: private devices required
-    --- PASS: TestProfiles/engine-no-isolation/PrivateDevices (0.08s)
-=== RUN   TestProfiles/engine-no-isolation/PrivateIPC
-    profile_test.go:169: backup and check refused: private IPC namespace required
-    --- PASS: TestProfiles/engine-no-isolation/PrivateIPC (0.07s)
-=== RUN   TestProfiles/engine-no-isolation/RestrictNamespaces
-    profile_test.go:169: backup and check refused: namespace restrictions required
-    --- PASS: TestProfiles/engine-no-isolation/RestrictNamespaces (0.06s)
-=== RUN   TestProfiles/engine-no-isolation/PrivatePIDs
-    profile_test.go:169: backup and check refused: private PID namespace required
-    --- PASS: TestProfiles/engine-no-isolation/PrivatePIDs (0.05s)
-=== RUN   TestProfiles/engine-no-isolation/PrivateNetwork
-    profile_test.go:169: backup and check refused: private network namespace required
-    --- PASS: TestProfiles/engine-no-isolation/PrivateNetwork (0.05s)
-=== RUN   TestProfiles/engine-no-isolation/LimitCORE
-    profile_test.go:169: backup and check refused: locked one-byte core limit required
-    --- PASS: TestProfiles/engine-no-isolation/LimitCORE (0.06s)
-=== RUN   TestProfiles/engine-no-isolation/open_by_handle_at
-    profile_test.go:169: backup and check refused: job syscall filter required
-    --- PASS: TestProfiles/engine-no-isolation/open_by_handle_at (0.05s)
-=== RUN   TestProfiles/engine-no-isolation/setrlimit
-    profile_test.go:169: backup and check refused: locked one-byte core limit required
-    --- PASS: TestProfiles/engine-no-isolation/setrlimit (0.06s)
-=== RUN   TestProfiles/engine-no-isolation/prlimit64
-    profile_test.go:169: backup and check refused: locked one-byte core limit required
-    --- PASS: TestProfiles/engine-no-isolation/prlimit64 (0.05s)
-=== RUN   TestProfiles/engine-no-isolation/netlink
-    profile_test.go:169: backup and check refused: IPv4-only socket filter required
-    --- PASS: TestProfiles/engine-no-isolation/netlink (0.05s)
-=== RUN   TestProfiles/engine-no-isolation/TemporaryFileSystem
-    profile_test.go:169: backup and check refused: private mount namespace with bounded staging required
-    --- PASS: TestProfiles/engine-no-isolation/TemporaryFileSystem (0.06s)
-=== RUN   TestProfiles/engine-no-isolation/User
-    profile_test.go:169: backup and check refused: isolated user and capability profile required
-    --- PASS: TestProfiles/engine-no-isolation/User (0.05s)
-=== RUN   TestProfiles/engine-no-isolation/DynamicUser
-    profile_test.go:169: backup and check refused: isolated user and capability profile required
-    --- PASS: TestProfiles/engine-no-isolation/DynamicUser (0.06s)
-=== RUN   TestProfiles/engine-no-isolation/CapabilityBoundingSet
-    profile_test.go:169: backup and check refused: isolated user and capability profile required
-    --- PASS: TestProfiles/engine-no-isolation/CapabilityBoundingSet (0.05s)
-Arch systemd-coredump recorded the control environment
-=== RUN   TestProfiles/engine-output-is-untrusted/crash/backup
-    profile_test.go:126: keyctl SIGSYS and abort SIGABRT, neither dumped core
-=== RUN   TestProfiles/engine-output-is-untrusted/crash/check
-    profile_test.go:126: keyctl SIGSYS and abort SIGABRT, neither dumped core
-    --- PASS: TestProfiles/engine-output-is-untrusted/crash/backup (0.04s)
-    --- PASS: TestProfiles/engine-output-is-untrusted/crash/check (0.04s)
-Arch collector not called by either job
-both units require native syscalls, per-instance dynamic users and deny add_key, keyctl and request_key
-=== RUN   TestProfiles/engine-full-profile
-    profile_test.go:138: one root-only 8 MiB file, full snapshot ID found, check --read-data passed
-=== RUN   TestProfiles/engine-other-ways-out
-    isolation_test.go:69: direct IP, child TCP, DNS and UDP refused, NO_PROXY ignored, redirect and second lookup blocked
-=== RUN   TestProfiles/engine-other-job
-=== RUN   TestProfiles/engine-other-job/backup-check
-    isolation_test.go:161: two distinct users, private PIDs and staging, no host credentials
-=== RUN   TestProfiles/engine-other-job/check-check
-    isolation_test.go:161: two distinct users, private PIDs and staging, no host credentials
-=== RUN   TestProfiles/engine-other-job/backup-backup
-    isolation_test.go:161: two distinct users, private PIDs and staging, no host credentials
-    --- PASS: TestProfiles/engine-full-profile (1.83s)
-    --- PASS: TestProfiles/engine-other-ways-out (12.00s)
-    --- PASS: TestProfiles/engine-other-job (5.44s)
-        --- PASS: TestProfiles/engine-other-job/backup-check (1.85s)
-        --- PASS: TestProfiles/engine-other-job/check-check (1.14s)
-        --- PASS: TestProfiles/engine-other-job/backup-backup (2.45s)
-=== RUN   TestProfiles/engine-proxy-ends/check
-    isolation_test.go:207: proxy stopped after 1156613 bytes, restic gone
-=== RUN   TestProfiles/engine-output-is-untrusted/check
-    isolation_test.go:242: missing local password file, wrong password and retry timeout distinguished
-=== RUN   TestProfiles/engine-proxy-ends/backup
-    isolation_test.go:207: proxy stopped after 1050406 bytes, restic gone
-=== RUN   TestProfiles/engine-output-is-untrusted/backup
-    isolation_test.go:242: missing local password file, wrong password and retry timeout distinguished
-    --- PASS: TestProfiles/engine-proxy-ends/check (0.55s)
-    --- PASS: TestProfiles/engine-output-is-untrusted/check (2.34s)
-    --- PASS: TestProfiles/engine-proxy-ends/backup (0.79s)
-    --- PASS: TestProfiles/engine-output-is-untrusted/backup (2.33s)
-recorder saw redirect request and zero forbidden TCP, DNS or UDP arrivals
-=== RUN   TestProfiles/engine-wrong-checksum
-    --- PASS: TestProfiles/engine-wrong-checksum (0.08s)
-no credential or content markers in test output, journal or leftover files
-PASSED arch
-fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
-sha256:587b4bfaeee478316f5b410aa93ee79c7db476b31e3ce46c9e337c6810e754dd
-cgr.dev/chainguard/minio@sha256:a983f12acfd924339915814eac52147034055aaf58d3f1374f1f51dd4a1bc8e9
-cgr.dev/chainguard/minio-client@sha256:58b0008d2ad5b459cd384453030c8348b4002f592c3f85bb32e71f5e20b6538d
-minio version RELEASE.2026-12-21T00-09-29Z (commit-id=5202b624ab7ae8aea72f1eb8ec60040f5a176ab4)
-writer read canary, deletion denied
-reader read canary, deletion denied
-usr/lib/ark/ark-server: OK
-usr/lib/ark/restic: OK
-usr/lib/systemd/system/ark-engine-backup@.service: OK
-usr/lib/systemd/system/ark-engine-backup.socket: OK
-usr/lib/systemd/system/ark-engine-check@.service: OK
-usr/lib/systemd/system/ark-engine-check.socket: OK
-usr/lib/systemd/system/ark-engine-.service.d/isolation.conf: OK
-usr/share/doc/ark/LICENSE: OK
-usr/share/doc/ark/README.md: OK
-usr/share/doc/ark/THIRD_PARTY_NOTICES.md: OK
-b681448f2e35bdfddda9d9d71d1a37c5999bb06e1c562e2f0c74af6d6d9afa40  usr/lib/ark/ark-server
-c109579d3a1a4d26094bef5400ac5645fceb1043414c05f51b8fb48272001c72  usr/lib/ark/restic
-001ecbaf59d613706b9f748b3d70eb1bd7f8923fa5a223172e99d41038b4e49e  /etc/os-release
-Fedora Linux 45 (Container Image)
-systemd 262 (262.2-1.fc45)
-Linux 7.0.0-44-generic x86_64
-restic 0.20.0 compiled with go1.27.4 on linux/amd64
-=== RUN   TestProfiles/engine-no-isolation
-    profile_test.go:111: private PID namespace required
-    --- PASS: TestProfiles/engine-no-isolation (0.05s)
-=== RUN   TestProfiles/engine-no-isolation/SystemCallFilter
-    profile_test.go:169: backup and check refused: job syscall filter required
-    --- PASS: TestProfiles/engine-no-isolation/SystemCallFilter (0.05s)
-=== RUN   TestProfiles/engine-no-isolation/RestrictAddressFamilies
-    profile_test.go:169: backup and check refused: IPv4-only socket filter required
-    --- PASS: TestProfiles/engine-no-isolation/RestrictAddressFamilies (0.05s)
-=== RUN   TestProfiles/engine-no-isolation/PrivateDevices
-    profile_test.go:169: backup and check refused: private devices required
-    --- PASS: TestProfiles/engine-no-isolation/PrivateDevices (0.04s)
-=== RUN   TestProfiles/engine-no-isolation/PrivateIPC
-    profile_test.go:169: backup and check refused: private IPC namespace required
-    --- PASS: TestProfiles/engine-no-isolation/PrivateIPC (0.05s)
-=== RUN   TestProfiles/engine-no-isolation/RestrictNamespaces
-    profile_test.go:169: backup and check refused: namespace restrictions required
-    --- PASS: TestProfiles/engine-no-isolation/RestrictNamespaces (0.04s)
-=== RUN   TestProfiles/engine-no-isolation/PrivatePIDs
-    profile_test.go:169: backup and check refused: private PID namespace required
-    --- PASS: TestProfiles/engine-no-isolation/PrivatePIDs (0.04s)
-=== RUN   TestProfiles/engine-no-isolation/PrivateNetwork
-    profile_test.go:169: backup and check refused: private network namespace required
-    --- PASS: TestProfiles/engine-no-isolation/PrivateNetwork (0.05s)
-=== RUN   TestProfiles/engine-no-isolation/LimitCORE
-    profile_test.go:169: backup and check refused: locked one-byte core limit required
-    --- PASS: TestProfiles/engine-no-isolation/LimitCORE (0.05s)
-=== RUN   TestProfiles/engine-no-isolation/open_by_handle_at
-    profile_test.go:169: backup and check refused: job syscall filter required
-    --- PASS: TestProfiles/engine-no-isolation/open_by_handle_at (0.04s)
-=== RUN   TestProfiles/engine-no-isolation/setrlimit
-    profile_test.go:169: backup and check refused: locked one-byte core limit required
-    --- PASS: TestProfiles/engine-no-isolation/setrlimit (0.05s)
-=== RUN   TestProfiles/engine-no-isolation/prlimit64
-    profile_test.go:169: backup and check refused: locked one-byte core limit required
-    --- PASS: TestProfiles/engine-no-isolation/prlimit64 (0.04s)
-=== RUN   TestProfiles/engine-no-isolation/netlink
-    profile_test.go:169: backup and check refused: IPv4-only socket filter required
-    --- PASS: TestProfiles/engine-no-isolation/netlink (0.04s)
-=== RUN   TestProfiles/engine-no-isolation/TemporaryFileSystem
-    profile_test.go:169: backup and check refused: private mount namespace with bounded staging required
-    --- PASS: TestProfiles/engine-no-isolation/TemporaryFileSystem (0.05s)
-=== RUN   TestProfiles/engine-no-isolation/User
-    profile_test.go:169: backup and check refused: isolated user and capability profile required
-    --- PASS: TestProfiles/engine-no-isolation/User (0.05s)
-=== RUN   TestProfiles/engine-no-isolation/DynamicUser
-    profile_test.go:169: backup and check refused: isolated user and capability profile required
-    --- PASS: TestProfiles/engine-no-isolation/DynamicUser (0.04s)
-=== RUN   TestProfiles/engine-no-isolation/CapabilityBoundingSet
-    profile_test.go:169: backup and check refused: isolated user and capability profile required
-    --- PASS: TestProfiles/engine-no-isolation/CapabilityBoundingSet (0.04s)
-=== RUN   TestProfiles/engine-output-is-untrusted/crash/backup
-    profile_test.go:126: keyctl SIGSYS and abort SIGABRT, neither dumped core
-=== RUN   TestProfiles/engine-output-is-untrusted/crash/check
-    profile_test.go:126: keyctl SIGSYS and abort SIGABRT, neither dumped core
-    --- PASS: TestProfiles/engine-output-is-untrusted/crash/backup (0.02s)
-    --- PASS: TestProfiles/engine-output-is-untrusted/crash/check (0.03s)
-both units require native syscalls, per-instance dynamic users and deny add_key, keyctl and request_key
-=== RUN   TestProfiles/engine-full-profile
-    profile_test.go:138: one root-only 8 MiB file, full snapshot ID found, check --read-data passed
+    profile_test.go:142: one root-only 8 MiB file, full snapshot ID found, check --read-data passed
 === RUN   TestProfiles/engine-other-ways-out
     isolation_test.go:69: direct IP, child TCP, DNS and UDP refused, NO_PROXY ignored, redirect and second lookup blocked
 === RUN   TestProfiles/engine-other-job
@@ -681,25 +460,273 @@ both units require native syscalls, per-instance dynamic users and deny add_key,
     isolation_test.go:161: two distinct users, private PIDs and staging, no host credentials
     --- PASS: TestProfiles/engine-full-profile (1.94s)
     --- PASS: TestProfiles/engine-other-ways-out (12.00s)
-    --- PASS: TestProfiles/engine-other-job (5.49s)
-        --- PASS: TestProfiles/engine-other-job/backup-check (1.81s)
-        --- PASS: TestProfiles/engine-other-job/check-check (1.13s)
-        --- PASS: TestProfiles/engine-other-job/backup-backup (2.54s)
+    --- PASS: TestProfiles/engine-other-job (5.82s)
+        --- PASS: TestProfiles/engine-other-job/backup-check (1.87s)
+        --- PASS: TestProfiles/engine-other-job/check-check (1.19s)
+        --- PASS: TestProfiles/engine-other-job/backup-backup (2.76s)
 === RUN   TestProfiles/engine-proxy-ends/check
-    isolation_test.go:207: proxy stopped after 1074805 bytes, restic gone
+    isolation_test.go:207: proxy stopped after 1058365 bytes, restic gone
 === RUN   TestProfiles/engine-output-is-untrusted/check
     isolation_test.go:242: missing local password file, wrong password and retry timeout distinguished
 === RUN   TestProfiles/engine-proxy-ends/backup
-    isolation_test.go:207: proxy stopped after 1898429 bytes, restic gone
+    isolation_test.go:207: proxy stopped after 1052417 bytes, restic gone
 === RUN   TestProfiles/engine-output-is-untrusted/backup
     isolation_test.go:242: missing local password file, wrong password and retry timeout distinguished
-    --- PASS: TestProfiles/engine-proxy-ends/check (0.53s)
-    --- PASS: TestProfiles/engine-output-is-untrusted/check (2.31s)
-    --- PASS: TestProfiles/engine-proxy-ends/backup (0.80s)
-    --- PASS: TestProfiles/engine-output-is-untrusted/backup (2.35s)
+    --- PASS: TestProfiles/engine-proxy-ends/check (0.74s)
+    --- PASS: TestProfiles/engine-output-is-untrusted/check (2.51s)
+    --- PASS: TestProfiles/engine-proxy-ends/backup (1.16s)
+    --- PASS: TestProfiles/engine-output-is-untrusted/backup (2.43s)
 recorder saw redirect request and zero forbidden TCP, DNS or UDP arrivals
 === RUN   TestProfiles/engine-wrong-checksum
-    --- PASS: TestProfiles/engine-wrong-checksum (0.08s)
+    --- PASS: TestProfiles/engine-wrong-checksum (0.21s)
+no credential or content markers in test output, journal or leftover files
+PASSED ubuntu
+archlinux:base@sha256:2ae190ae22928877ca9c8c3b6f4843db3462597fea2c376958402e05715f731c
+sha256:952925dff1ce1eeadc8ae866dc0faa35ff748327f161895b12a3e71b61fc9b58
+cgr.dev/chainguard/minio@sha256:a983f12acfd924339915814eac52147034055aaf58d3f1374f1f51dd4a1bc8e9
+cgr.dev/chainguard/minio-client@sha256:58b0008d2ad5b459cd384453030c8348b4002f592c3f85bb32e71f5e20b6538d
+minio version RELEASE.2026-12-21T00-09-29Z (commit-id=5202b624ab7ae8aea72f1eb8ec60040f5a176ab4)
+writer read canary, deletion denied
+reader read canary, deletion denied
+usr/lib/ark/ark-server: OK
+usr/lib/ark/restic: OK
+usr/lib/systemd/system/ark-engine-backup@.service: OK
+usr/lib/systemd/system/ark-engine-backup.socket: OK
+usr/lib/systemd/system/ark-engine-check@.service: OK
+usr/lib/systemd/system/ark-engine-check.socket: OK
+usr/lib/systemd/system/ark-engine-.service.d/isolation.conf: OK
+usr/share/doc/ark/LICENSE: OK
+usr/share/doc/ark/README.md: OK
+usr/share/doc/ark/THIRD_PARTY_NOTICES.md: OK
+734003a6786e22438093f3d2bfd0328e8c16a102974f82bbf9fd7c9e7b2e85c9  usr/lib/ark/ark-server
+c109579d3a1a4d26094bef5400ac5645fceb1043414c05f51b8fb48272001c72  usr/lib/ark/restic
+17de1d5e7325623f0ad4870eb860f4fe56b76a51c56cef52fa3ebd4a4a558642  /etc/os-release
+Arch Linux
+systemd 263 (263-1-arch)
+Linux 7.0.0-44-generic x86_64
+restic 0.20.0 compiled with go1.27.4 on linux/amd64
+=== RUN   TestProfiles/engine-no-isolation
+    profile_test.go:115: private PID namespace required
+    --- PASS: TestProfiles/engine-no-isolation (0.13s)
+=== RUN   TestProfiles/engine-no-isolation/SystemCallFilter
+    profile_test.go:174: backup and check refused: job syscall filter required
+    --- PASS: TestProfiles/engine-no-isolation/SystemCallFilter (0.12s)
+=== RUN   TestProfiles/engine-no-isolation/RestrictAddressFamilies
+    profile_test.go:174: backup and check refused: IPv4-only socket filter required
+    --- PASS: TestProfiles/engine-no-isolation/RestrictAddressFamilies (0.13s)
+=== RUN   TestProfiles/engine-no-isolation/PrivateDevices
+    profile_test.go:174: backup and check refused: private devices required
+    --- PASS: TestProfiles/engine-no-isolation/PrivateDevices (0.12s)
+=== RUN   TestProfiles/engine-no-isolation/PrivateIPC
+    profile_test.go:174: backup and check refused: private IPC namespace required
+    --- PASS: TestProfiles/engine-no-isolation/PrivateIPC (0.12s)
+=== RUN   TestProfiles/engine-no-isolation/RestrictNamespaces
+    profile_test.go:174: backup and check refused: namespace restrictions required
+    --- PASS: TestProfiles/engine-no-isolation/RestrictNamespaces (0.12s)
+=== RUN   TestProfiles/engine-no-isolation/PrivatePIDs
+    profile_test.go:174: backup and check refused: private PID namespace required
+    --- PASS: TestProfiles/engine-no-isolation/PrivatePIDs (0.13s)
+=== RUN   TestProfiles/engine-no-isolation/PrivateNetwork
+    profile_test.go:174: backup and check refused: private network namespace required
+    --- PASS: TestProfiles/engine-no-isolation/PrivateNetwork (0.11s)
+=== RUN   TestProfiles/engine-no-isolation/LimitCORE
+    profile_test.go:174: backup and check refused: locked one-byte core limit required
+    --- PASS: TestProfiles/engine-no-isolation/LimitCORE (0.12s)
+=== RUN   TestProfiles/engine-no-isolation/open_by_handle_at
+    profile_test.go:174: backup and check refused: job syscall filter required
+    --- PASS: TestProfiles/engine-no-isolation/open_by_handle_at (0.11s)
+=== RUN   TestProfiles/engine-no-isolation/setrlimit
+    profile_test.go:174: backup and check refused: locked one-byte core limit required
+    --- PASS: TestProfiles/engine-no-isolation/setrlimit (0.12s)
+=== RUN   TestProfiles/engine-no-isolation/prlimit64
+    profile_test.go:174: backup and check refused: locked one-byte core limit required
+    --- PASS: TestProfiles/engine-no-isolation/prlimit64 (0.11s)
+=== RUN   TestProfiles/engine-no-isolation/netlink
+    profile_test.go:174: backup and check refused: IPv4-only socket filter required
+    --- PASS: TestProfiles/engine-no-isolation/netlink (0.12s)
+=== RUN   TestProfiles/engine-no-isolation/InaccessiblePaths
+    profile_test.go:174: backup and check refused: locked one-byte core limit required
+    --- PASS: TestProfiles/engine-no-isolation/InaccessiblePaths (0.14s)
+=== RUN   TestProfiles/engine-no-isolation/TemporaryFileSystem
+    profile_test.go:174: backup and check refused: private mount namespace with bounded staging required
+    --- PASS: TestProfiles/engine-no-isolation/TemporaryFileSystem (0.12s)
+=== RUN   TestProfiles/engine-no-isolation/User
+    profile_test.go:174: backup and check refused: isolated user and capability profile required
+    --- PASS: TestProfiles/engine-no-isolation/User (0.11s)
+=== RUN   TestProfiles/engine-no-isolation/DynamicUser
+    profile_test.go:174: backup and check refused: isolated user and capability profile required
+    --- PASS: TestProfiles/engine-no-isolation/DynamicUser (0.11s)
+=== RUN   TestProfiles/engine-no-isolation/CapabilityBoundingSet
+    profile_test.go:174: backup and check refused: isolated user and capability profile required
+    --- PASS: TestProfiles/engine-no-isolation/CapabilityBoundingSet (0.13s)
+=== RUN   TestProfiles/engine-no-isolation/core_pattern
+    profile_test.go:174: backup and check refused: locked one-byte core limit required
+    --- PASS: TestProfiles/engine-no-isolation/core_pattern (0.15s)
+Arch backup and check refused the @ socket pattern
+=== RUN   TestProfiles/engine-no-isolation/core_pattern
+    profile_test.go:174: backup and check refused: locked one-byte core limit required
+    --- PASS: TestProfiles/engine-no-isolation/core_pattern (0.13s)
+Arch backup and check refused the @@ socket pattern
+Arch systemd-coredump recorded the control environment
+=== RUN   TestProfiles/engine-output-is-untrusted/crash/backup
+    profile_test.go:130: keyctl and memfd_create SIGSYS, abort SIGABRT, no core dumps
+=== RUN   TestProfiles/engine-output-is-untrusted/crash/check
+    profile_test.go:130: keyctl and memfd_create SIGSYS, abort SIGABRT, no core dumps
+    --- PASS: TestProfiles/engine-output-is-untrusted/crash/backup (0.09s)
+    --- PASS: TestProfiles/engine-output-is-untrusted/crash/check (0.10s)
+Arch collector not called by either job
+both units require native syscalls, per-instance dynamic users and deny add_key, keyctl, request_key and memfd_create
+=== RUN   TestProfiles/engine-full-profile
+    profile_test.go:142: one root-only 8 MiB file, full snapshot ID found, check --read-data passed
+=== RUN   TestProfiles/engine-other-ways-out
+    isolation_test.go:69: direct IP, child TCP, DNS and UDP refused, NO_PROXY ignored, redirect and second lookup blocked
+=== RUN   TestProfiles/engine-other-job
+=== RUN   TestProfiles/engine-other-job/backup-check
+    isolation_test.go:161: two distinct users, private PIDs and staging, no host credentials
+=== RUN   TestProfiles/engine-other-job/check-check
+    isolation_test.go:161: two distinct users, private PIDs and staging, no host credentials
+=== RUN   TestProfiles/engine-other-job/backup-backup
+    isolation_test.go:161: two distinct users, private PIDs and staging, no host credentials
+    --- PASS: TestProfiles/engine-full-profile (2.46s)
+    --- PASS: TestProfiles/engine-other-ways-out (12.00s)
+    --- PASS: TestProfiles/engine-other-job (6.88s)
+        --- PASS: TestProfiles/engine-other-job/backup-check (2.20s)
+        --- PASS: TestProfiles/engine-other-job/check-check (1.66s)
+        --- PASS: TestProfiles/engine-other-job/backup-backup (3.02s)
+=== RUN   TestProfiles/engine-proxy-ends/check
+    isolation_test.go:207: proxy stopped after 1056512 bytes, restic gone
+=== RUN   TestProfiles/engine-output-is-untrusted/check
+    isolation_test.go:242: missing local password file, wrong password and retry timeout distinguished
+=== RUN   TestProfiles/engine-proxy-ends/backup
+    isolation_test.go:207: proxy stopped after 1178601 bytes, restic gone
+=== RUN   TestProfiles/engine-output-is-untrusted/backup
+    isolation_test.go:242: missing local password file, wrong password and retry timeout distinguished
+    --- PASS: TestProfiles/engine-proxy-ends/check (0.90s)
+    --- PASS: TestProfiles/engine-output-is-untrusted/check (2.75s)
+    --- PASS: TestProfiles/engine-proxy-ends/backup (1.07s)
+    --- PASS: TestProfiles/engine-output-is-untrusted/backup (2.32s)
+recorder saw redirect request and zero forbidden TCP, DNS or UDP arrivals
+=== RUN   TestProfiles/engine-wrong-checksum
+    --- PASS: TestProfiles/engine-wrong-checksum (0.19s)
+no credential or content markers in test output, journal or leftover files
+PASSED arch
+fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+sha256:86473a7c21dac86d73ee4712fde205d7166370c80b4f0c7c6477c3ca5184322d
+cgr.dev/chainguard/minio@sha256:a983f12acfd924339915814eac52147034055aaf58d3f1374f1f51dd4a1bc8e9
+cgr.dev/chainguard/minio-client@sha256:58b0008d2ad5b459cd384453030c8348b4002f592c3f85bb32e71f5e20b6538d
+minio version RELEASE.2026-12-21T00-09-29Z (commit-id=5202b624ab7ae8aea72f1eb8ec60040f5a176ab4)
+writer read canary, deletion denied
+reader read canary, deletion denied
+usr/lib/ark/ark-server: OK
+usr/lib/ark/restic: OK
+usr/lib/systemd/system/ark-engine-backup@.service: OK
+usr/lib/systemd/system/ark-engine-backup.socket: OK
+usr/lib/systemd/system/ark-engine-check@.service: OK
+usr/lib/systemd/system/ark-engine-check.socket: OK
+usr/lib/systemd/system/ark-engine-.service.d/isolation.conf: OK
+usr/share/doc/ark/LICENSE: OK
+usr/share/doc/ark/README.md: OK
+usr/share/doc/ark/THIRD_PARTY_NOTICES.md: OK
+734003a6786e22438093f3d2bfd0328e8c16a102974f82bbf9fd7c9e7b2e85c9  usr/lib/ark/ark-server
+c109579d3a1a4d26094bef5400ac5645fceb1043414c05f51b8fb48272001c72  usr/lib/ark/restic
+001ecbaf59d613706b9f748b3d70eb1bd7f8923fa5a223172e99d41038b4e49e  /etc/os-release
+Fedora Linux 45 (Container Image)
+systemd 262 (262.2-1.fc45)
+Linux 7.0.0-44-generic x86_64
+restic 0.20.0 compiled with go1.27.4 on linux/amd64
+=== RUN   TestProfiles/engine-no-isolation
+    profile_test.go:115: private PID namespace required
+    --- PASS: TestProfiles/engine-no-isolation (0.14s)
+=== RUN   TestProfiles/engine-no-isolation/SystemCallFilter
+    profile_test.go:174: backup and check refused: job syscall filter required
+    --- PASS: TestProfiles/engine-no-isolation/SystemCallFilter (0.16s)
+=== RUN   TestProfiles/engine-no-isolation/RestrictAddressFamilies
+    profile_test.go:174: backup and check refused: IPv4-only socket filter required
+    --- PASS: TestProfiles/engine-no-isolation/RestrictAddressFamilies (0.11s)
+=== RUN   TestProfiles/engine-no-isolation/PrivateDevices
+    profile_test.go:174: backup and check refused: private devices required
+    --- PASS: TestProfiles/engine-no-isolation/PrivateDevices (0.16s)
+=== RUN   TestProfiles/engine-no-isolation/PrivateIPC
+    profile_test.go:174: backup and check refused: private IPC namespace required
+    --- PASS: TestProfiles/engine-no-isolation/PrivateIPC (0.18s)
+=== RUN   TestProfiles/engine-no-isolation/RestrictNamespaces
+    profile_test.go:174: backup and check refused: namespace restrictions required
+    --- PASS: TestProfiles/engine-no-isolation/RestrictNamespaces (0.11s)
+=== RUN   TestProfiles/engine-no-isolation/PrivatePIDs
+    profile_test.go:174: backup and check refused: private PID namespace required
+    --- PASS: TestProfiles/engine-no-isolation/PrivatePIDs (0.13s)
+=== RUN   TestProfiles/engine-no-isolation/PrivateNetwork
+    profile_test.go:174: backup and check refused: private network namespace required
+    --- PASS: TestProfiles/engine-no-isolation/PrivateNetwork (0.10s)
+=== RUN   TestProfiles/engine-no-isolation/LimitCORE
+    profile_test.go:174: backup and check refused: locked one-byte core limit required
+    --- PASS: TestProfiles/engine-no-isolation/LimitCORE (0.09s)
+=== RUN   TestProfiles/engine-no-isolation/open_by_handle_at
+    profile_test.go:174: backup and check refused: job syscall filter required
+    --- PASS: TestProfiles/engine-no-isolation/open_by_handle_at (0.10s)
+=== RUN   TestProfiles/engine-no-isolation/setrlimit
+    profile_test.go:174: backup and check refused: locked one-byte core limit required
+    --- PASS: TestProfiles/engine-no-isolation/setrlimit (0.10s)
+=== RUN   TestProfiles/engine-no-isolation/prlimit64
+    profile_test.go:174: backup and check refused: locked one-byte core limit required
+    --- PASS: TestProfiles/engine-no-isolation/prlimit64 (0.10s)
+=== RUN   TestProfiles/engine-no-isolation/netlink
+    profile_test.go:174: backup and check refused: IPv4-only socket filter required
+    --- PASS: TestProfiles/engine-no-isolation/netlink (0.10s)
+=== RUN   TestProfiles/engine-no-isolation/InaccessiblePaths
+    profile_test.go:174: backup and check refused: locked one-byte core limit required
+    --- PASS: TestProfiles/engine-no-isolation/InaccessiblePaths (0.14s)
+=== RUN   TestProfiles/engine-no-isolation/TemporaryFileSystem
+    profile_test.go:174: backup and check refused: private mount namespace with bounded staging required
+    --- PASS: TestProfiles/engine-no-isolation/TemporaryFileSystem (0.15s)
+=== RUN   TestProfiles/engine-no-isolation/User
+    profile_test.go:174: backup and check refused: isolated user and capability profile required
+    --- PASS: TestProfiles/engine-no-isolation/User (0.10s)
+=== RUN   TestProfiles/engine-no-isolation/DynamicUser
+    profile_test.go:174: backup and check refused: isolated user and capability profile required
+    --- PASS: TestProfiles/engine-no-isolation/DynamicUser (0.15s)
+=== RUN   TestProfiles/engine-no-isolation/CapabilityBoundingSet
+    profile_test.go:174: backup and check refused: isolated user and capability profile required
+    --- PASS: TestProfiles/engine-no-isolation/CapabilityBoundingSet (0.16s)
+=== RUN   TestProfiles/engine-output-is-untrusted/crash/backup
+    profile_test.go:130: keyctl and memfd_create SIGSYS, abort SIGABRT, no core dumps
+=== RUN   TestProfiles/engine-output-is-untrusted/crash/check
+    profile_test.go:130: keyctl and memfd_create SIGSYS, abort SIGABRT, no core dumps
+    --- PASS: TestProfiles/engine-output-is-untrusted/crash/backup (0.10s)
+    --- PASS: TestProfiles/engine-output-is-untrusted/crash/check (0.07s)
+both units require native syscalls, per-instance dynamic users and deny add_key, keyctl, request_key and memfd_create
+=== RUN   TestProfiles/engine-full-profile
+    profile_test.go:142: one root-only 8 MiB file, full snapshot ID found, check --read-data passed
+=== RUN   TestProfiles/engine-other-ways-out
+    isolation_test.go:69: direct IP, child TCP, DNS and UDP refused, NO_PROXY ignored, redirect and second lookup blocked
+=== RUN   TestProfiles/engine-other-job
+=== RUN   TestProfiles/engine-other-job/backup-check
+    isolation_test.go:161: two distinct users, private PIDs and staging, no host credentials
+=== RUN   TestProfiles/engine-other-job/check-check
+    isolation_test.go:161: two distinct users, private PIDs and staging, no host credentials
+=== RUN   TestProfiles/engine-other-job/backup-backup
+    isolation_test.go:161: two distinct users, private PIDs and staging, no host credentials
+    --- PASS: TestProfiles/engine-full-profile (2.44s)
+    --- PASS: TestProfiles/engine-other-ways-out (12.01s)
+    --- PASS: TestProfiles/engine-other-job (6.17s)
+        --- PASS: TestProfiles/engine-other-job/backup-check (2.19s)
+        --- PASS: TestProfiles/engine-other-job/check-check (1.37s)
+        --- PASS: TestProfiles/engine-other-job/backup-backup (2.61s)
+=== RUN   TestProfiles/engine-proxy-ends/check
+    isolation_test.go:207: proxy stopped after 1205696 bytes, restic gone
+=== RUN   TestProfiles/engine-output-is-untrusted/check
+    isolation_test.go:242: missing local password file, wrong password and retry timeout distinguished
+=== RUN   TestProfiles/engine-proxy-ends/backup
+    isolation_test.go:207: proxy stopped after 1184551 bytes, restic gone
+=== RUN   TestProfiles/engine-output-is-untrusted/backup
+    isolation_test.go:242: missing local password file, wrong password and retry timeout distinguished
+    --- PASS: TestProfiles/engine-proxy-ends/check (0.56s)
+    --- PASS: TestProfiles/engine-output-is-untrusted/check (2.33s)
+    --- PASS: TestProfiles/engine-proxy-ends/backup (0.92s)
+    --- PASS: TestProfiles/engine-output-is-untrusted/backup (2.38s)
+recorder saw redirect request and zero forbidden TCP, DNS or UDP arrivals
+=== RUN   TestProfiles/engine-wrong-checksum
+    --- PASS: TestProfiles/engine-wrong-checksum (0.16s)
 no credential or content markers in test output, journal or leftover files
 PASSED fedora
 sandbox core_pattern restored

@@ -58,6 +58,7 @@ func (Repository) Format(state fmt.State, _ rune) {
 
 func (r Repository) environment() []string {
 	return []string{
+		"RESTIC_PROGRESS_FPS=0.0001",
 		"TMPDIR=/staging", "HTTPS_PROXY=http://" + r.Proxy.String(), "RESTIC_REPOSITORY=s3:" + r.Location,
 		"AWS_ACCESS_KEY_ID=" + r.Access, "AWS_SECRET_ACCESS_KEY=" + r.Secret, "AWS_SESSION_TOKEN=" + r.Token,
 	}

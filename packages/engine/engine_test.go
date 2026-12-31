@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -32,7 +33,7 @@ func TestArguments(t *testing.T) {
 	t.Setenv("NO_PROXY", "*")
 	t.Setenv("RESTIC_PASSWORD", "inherited")
 	r := Repository{Location: "https://storage.test/drill", Proxy: netip.MustParseAddrPort("127.0.0.1:1234"), Access: "mark-a", Secret: "mark-b", Token: "mark-c", Password: "mark-d"}
-	want := []string{"TMPDIR=/staging", "HTTPS_PROXY=http://" + r.Proxy.String(), "RESTIC_REPOSITORY=s3:" + r.Location,
+	want := []string{"RESTIC_PROGRESS_FPS=0.0001", "TMPDIR=/staging", "HTTPS_PROXY=http://" + r.Proxy.String(), "RESTIC_REPOSITORY=s3:" + r.Location,
 		"AWS_ACCESS_KEY_ID=mark-a", "AWS_SECRET_ACCESS_KEY=mark-b", "AWS_SESSION_TOKEN=mark-c"}
 	encoded, err := json.Marshal(r)
 	if err != nil || strings.Contains(string(encoded)+fmt.Sprintf("%#v", r), "mark-") {
@@ -41,6 +42,19 @@ func TestArguments(t *testing.T) {
 	if !slices.Equal(r.environment(), want) {
 		t.Fatal("unexpected environment")
 	}
+}
+
+func TestProgressAfterDeadline(t *testing.T) {
+	t.Setenv("RESTIC_PROGRESS_FPS", "60")
+	for _, value := range (Repository{}).environment() {
+		if raw, ok := strings.CutPrefix(value, "RESTIC_PROGRESS_FPS="); ok {
+			fps, err := strconv.ParseFloat(raw, 64)
+			if err == nil && fps > 0 && fps*Limit.Seconds() < 1 {
+				return
+			}
+		}
+	}
+	t.Fatal("periodic status output could fill the buffer before the job deadline")
 }
 
 func TestExitCodes(t *testing.T) {

@@ -4,11 +4,11 @@ script = "CGO_ENABLED=0 go build -trimpath -o bin/ ./backend/cmd/..."
 
 [tasks.format]
 info = "Format Go code"
-script = "gofmt -w backend packages/contracts scripts"
+script = "gofmt -w backend packages/contracts packages/engine scripts"
 
 [tasks.format-check]
 info = "Fail when Go code is not formatted"
-script = "test -z \"$(gofmt -l backend packages/contracts scripts | tee /dev/stderr)\""
+script = "test -z \"$(gofmt -l backend packages/contracts packages/engine scripts | tee /dev/stderr)\""
 
 [tasks.tidy-check]
 info = "Fail when go.mod and go.sum do not match the code"
@@ -61,7 +61,7 @@ script = "scripts/ci/make-sbom.sh"
 
 [tasks.ci]
 info = "Run every check of CI except the one of commit messages, on one version of Postgres; start services-up first"
-depends = { stdout = true, tasks = ["format-check", "tidy-check", "lint", "vet", "build", "test-integration", "test-recovery", "scan", "scan-image", "sbom"] }
+depends = { stdout = true, tasks = ["format-check", "tidy-check", "lint", "vet", "build", "test-integration", "test-recovery", "test-engine", "scan", "scan-image", "sbom"] }
 script = "echo all checks passed"
 
 [tasks.web-install]
@@ -88,3 +88,11 @@ script = "cd web && bun run test"
 info = "Check the dashboard with Postgres and Chromium installed"
 depends = { stdout = true, tasks = ["web-install", "web-lint", "web-typecheck", "web-build", "web-test"] }
 script = "echo web checks passed"
+
+[tasks.engine-archive]
+info = "Package ark-server, the pinned restic and the systemd units for Linux amd64"
+script = "bash deploy/systemd/archive.sh"
+
+[tasks.test-engine]
+info = "Run the systemd isolation drill with restic and MinIO on four distributions"
+script = "bash tests/engine/run.sh"

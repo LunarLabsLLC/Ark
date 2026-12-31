@@ -26,7 +26,8 @@ The passwords and keys go only into files and variables on the machine that rest
   "Version": "2012-10-17",
   "Statement": [
     { "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ["arn:aws:s3:::BUCKET"] },
-    { "Effect": "Allow", "Action": ["s3:GetObject", "s3:GetObjectVersion"], "Resource": ["arn:aws:s3:::BUCKET/PREFIX*"] }
+    { "Effect": "Allow", "Action": ["s3:GetObject", "s3:GetObjectVersion"], "Resource": ["arn:aws:s3:::BUCKET/PREFIX*"] },
+    { "Effect": "Deny", "Action": ["s3:DeleteObjectVersion", "s3:BypassGovernanceRetention"], "Resource": ["arn:aws:s3:::BUCKET/PREFIX*"] }
   ]
 }
 ```

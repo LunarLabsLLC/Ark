@@ -121,6 +121,16 @@ With each request for orders the agent shows a value that it made for this one s
 
 If you cannot tell, revoke the machine and create a new one.
 
+## When the database of Ark was set back
+
+**Restoring an older database of Ark stops every machine that has asked for orders since that backup.** An idle machine asks about once a minute, so expect all of them. The same happens after a switch to a copy of the database that was behind. Ark cannot tell this from a stolen identity: each machine shows a value that this database does not know.
+
+You see `stopped` for the machines, one `agent.stop` for each in the audit log, and services that ended with exit code 78.
+
+Enroll each of them again, with a new token and a new comparison. This needs root on the machine. It keeps its history as far as the restored database has it.
+
+There is no shorter way yet. Whether Ark gets one is an open decision of the owner, and [G3](https://github.com/LunarLabsLLC/Ark/blob/main/docs/security/threat-model.md#g3-agents-and-their-access) stays closed until it is made.
+
 ## Revoke a machine
 
 `POST …/agents/{agent}/revocation`. A request that waits for orders ends at once, open orders are cancelled, and nothing brings this machine back. **Revoke first when a machine is lost or stolen,** and look into it afterwards.

@@ -125,3 +125,62 @@ From the can-follow list: unknown codes are rejected (`runner.go:114`), `io_urin
 | 7 | Secrets in no argument, log, error | Not met on a host with a crash collector (N1) |
 
 Limits: one shared kernel, privileged containers. N1 ran on Arch, its fix on Arch (collector) and Debian (drill). N2 and N3 ran on Debian only. The Debian, Ubuntu and Fedora images carry no collector, so I did not test their defaults.
+
+## Second re-check of head `d8bdb16`
+
+Reviewer: Claude Fable 5.2, who did not write the fixes. Date: 2026-12-31. Compared `187f58a..d8bdb16`, reran the drill on all four distributions (Arch with `ARK_ENGINE_ARCH_COLLECTOR=1`) and ran my own crash probe inside the packaged units, in a disposable Boat sandbox (kernel 7.0.0-44).
+
+**Verdict: G4 may open after fixes.** N2, N3 and N4 are fixed. N1 is fixed for a collector reached through a pipe and not for one reached through a socket (N5, must fix). PR #38 still keeps G4 closed (`Release()` is empty), so it is safe to merge.
+
+### N1 to N4
+
+| # | Finding | Result | Basis |
+| --- | --- | --- | --- |
+| N1 | Crash collector | Partly fixed | Probe in place of `ark-server` in the packaged units on Arch, 51 crashes per profile (filter kills, aborts, segfaults), marker in `AWS_SECRET_ACCESS_KEY`. Pipe collector: 0 of 102 collected, core flag clear, no marker in the exported journal. Control with `LimitCORE=0`: 102 of 102 collected, 102 journal entries with the marker. Socket collector: 102 of 102 collected (N5) |
+| N2 | `Ready()` canaries | Fixed as asked | Drill: removing the handle rule alone, adding netlink and a static `nobody` user are refused in both profiles on all four. Still passing `Ready()` on Debian, both profiles: the filter cut down to the four probed calls, `SystemCallArchitectures=` reset, `AF_ALG AF_PACKET` added, `MemoryDenyWriteExecute=no` with `LockPersonality=no`. `evidence.md:46` says so and `threat-model.md:793` is narrowed |
+| N3 | User keyrings | Fixed | Probe: `add_key` and `keyctl` children killed by SIGSYS in both profiles. `/proc/key-users` listed no key for the job UIDs after the jobs (3 per UID before the fix) |
+| N4 | Large stderr | Fixed | `TestLargeStderr` passes. Real restic 0.20.0 through `capture`: 30,000 unreadable files, 9.3 MB on stderr, exit 3, not cancelled, result `partial backup` with the snapshot ID |
+
+### Must fix before G4 opens
+
+**N5. High: the one-byte core limit does not stop a collector that listens on a socket.** `packages/engine/profile.go:53-63`, `deploy/systemd/ark-engine-.service.d/isolation.conf:36`, `tests/engine/collector.sh:21`
+- Read: Linux 7.0 `fs/coredump.c`. The one-byte guard is in `coredump_pipe` (lines 979 to 996). `coredump_sock_connect` (line 726) sets the limit to unlimited without reading it.
+- Ran: packaged units on Arch, sandbox `core_pattern` set to `@<path>` with my own listener. All 102 crashes in the two jobs connected and delivered about 377 kB each, with the marker inside. Core limit 1/1, core flag set. With `@@<path>` and no listener, the kernel logged a failed connection for the same crashes, so that form skips the guard too.
+- Gate: with the socket pattern, `Ready()` passed in both profiles and restic started (Debian).
+- Who has one: systemd on Arch (263) and Fedora 45 (262.2) ships `systemd-coredumpd.service`. Its register unit sets `kernel.core_pattern=@@/run/systemd/coredumpd/kernel`, and the preset file in the Arch image enables it. It was disabled where I looked: the Arch image, an Arch workstation (systemd 262.2, pipe pattern) and the Fedora image after package install. Debian 13 and Ubuntu 26.04 do not ship it.
+- Scenario: an operator enables that stock unit. Any crash of restic, or of the supervisor that holds the password and keys in memory, hands them to the collector. This is N1 again, and it needs no attacker.
+- The drill cannot see it: `collector.sh:21` replaces the pattern with a pipe before the test. My re-check of `187f58a` did the same, so the fix I proposed then only covers pipes.
+- Fix, tried: in `Ready()`, read `/proc/sys/kernel/core_pattern` and return `NoCore` when it is unreadable or begins with `@` (three lines after `profile.go:63`). The job can read the file in both profiles. With the change, both profiles refused under the socket pattern and passed under the pipe pattern, and the Debian drill passed. `backend/internal/app/uses_test.go:121` needs a second `Ready os.ReadFile` line; the surface test fails without it.
+- Also: a socket case in `collector.sh` that requires the refusal, and the socket limit stated in `threat-model.md:799`, `evidence.md:18` and the host contract (`deploy/systemd/README.md:7`).
+- Not run: systemd's own socket collector end to end. It did not start on the sandbox kernel (its requirement check failed).
+
+### Can follow
+
+**N6. Low: the accepted log leak is a channel, not 15 bytes.** `docs/security/threat-model.md:799`, `tests/engine/evidence.md:42`, `isolation.conf:22`
+- Ran: packaged units on Arch. A child executed from a memfd and killed by the filter left an audit record in the kernel log whose `exe=` field held the memfd name, 200 bytes that the job chose. 104 crashes in under a second left 24 kernel lines (the rest were rate-limited), 3 of them with different chosen process names. The machine's journal stored them. Not run: a host with auditd.
+- Scenario: a subverted restic writes keys to the kernel and audit log one record at a time. The 15-byte name cannot be closed from the unit. The path can.
+- Fix, tried: add `memfd_create` to the denied calls. The child died at that call, no chosen path reached the log, and the Debian drill passed with backup and check. Then say at `threat-model.md:799` that every crash record carries a chosen name and that records repeat.
+
+**Nits**
+- `evidence.md:18` links `coredump.c#L924-L942` at v7.0. Those lines open a core file. The guard is at L979-L996.
+- `c14561f` and `1670df0` name the review model in the commit header. `AGENTS.md` allows no AI attribution in commits. Use a neutral title when squashing.
+- `packages/engine/engine.go:106`: leaving `cmd.Stderr` unset sends stderr to the null device without a copy loop. Optional, not tried.
+
+### Checked, no finding
+
+- Other ways to change the limit: `prlimit64` and `setrlimit` return EPERM. The x32 and `int 0x80` variants are killed with the packaged units. With `SystemCallArchitectures=` reset they return EPERM, the limit stays 1/1 and nothing is collected. `PR_SET_DUMPABLE=1` before an abort changes nothing. Children started with `execve` keep 1/1.
+- restic and the Go runtime under the denials: backup and check ran in the full profile on all four. Side effect: reading limits through `prlimit64` is refused too, and the open-file limit stays at 1024 of 524288 because Go cannot raise it. Small fixtures only.
+- Discarding stderr hides nothing from the result: the mapping uses the exit code and stdout, and the old code discarded the content as well. Endless stderr now runs to the deadline instead of cancelling.
+- Drill at `d8bdb16`: passed on Debian, Ubuntu, Arch and Fedora, 16 refusals per profile on each. On Arch the control process was recorded and the collector was not called for either job.
+- Archive `fbe83ea1…`, test binary `6a4fc989…` and `isolation.conf` `23960d25…` equal the evidence.
+- Go: gofmt, tidy, vet, build, race tests for engine, egress, runner and `scripts/ci`, golangci-lint (0 issues), `TestA10Surface/phase-1-surface`, `TestA8Code/egress-only-one-client` and the secret scan all pass.
+- House rules: no comment lines in the changed Go, shell or unit files; five Conventional Commit headers of at most 68 characters, no trailers.
+
+### Acceptance criteria that changed
+
+| # | Criterion | Result |
+| --- | --- | --- |
+| 6 | Host without namespaces | Met for the 16 overrides the drill runs |
+| 7 | Secrets in no argument, log, error | Met with a pipe collector or none. Not met with a socket collector (N5) |
+
+Limits: one shared kernel (7.0.0-44), privileged containers. The probe ran on Arch; the gate checks and both fix trials ran on Debian. The socket result comes from my own listener, not from systemd's collector. I did not boot a real host of any distribution.

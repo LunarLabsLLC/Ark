@@ -30,6 +30,7 @@ const (
 	NoIPC         Code = "private IPC namespace required"
 	NoDevices     Code = "private devices required"
 	NoFilter      Code = "job syscall filter required"
+	NoCore        Code = "locked one-byte core limit required"
 	NoFamilies    Code = "IPv4-only socket filter required"
 	NoNamespaces  Code = "namespace restrictions required"
 	NoProfile     Code = "isolated user and capability profile required"
@@ -56,7 +57,7 @@ func (r Result) Valid(profile Profile) bool {
 		return profile == Backup && (codeOnly || fullID.MatchString(r.Snapshot))
 	case Failed, RuntimeError, MissingRepo, Locked, WrongPassword, MissingKey, Canceled, TimedOut,
 		BadOutput, BadChecksum, Closed, Invalid, NoPID, NoNetwork, NoMount, NoIPC, NoDevices, NoFilter,
-		NoFamilies, NoNamespaces, NoProfile, NoUnit, NoProxy:
+		NoCore, NoFamilies, NoNamespaces, NoProfile, NoUnit, NoProxy:
 		return codeOnly
 	}
 	return false

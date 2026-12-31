@@ -38,19 +38,33 @@ func (e Engine) Ready(profile Profile) Code {
 		return NoMount
 	}
 	status, err := os.ReadFile("/proc/self/status")
-	if err != nil || os.Geteuid() == 0 || !bytes.Contains(status, []byte("\nNoNewPrivs:\t1\n")) {
+	uid := os.Geteuid()
+	if err != nil || uid < 61184 || uid > 65519 || !bytes.Contains(status, []byte("\nNoNewPrivs:\t1\n")) {
 		return NoProfile
 	}
 	if !bytes.Contains(status, []byte("\nSeccomp:\t2\n")) {
 		return NoFilter
 	}
-	if _, _, errno := unix.Syscall(unix.SYS_IO_URING_SETUP, 0, 0, 0); errno != unix.EACCES {
-		return NoFilter
+	for _, call := range []uintptr{unix.SYS_IO_URING_SETUP, unix.SYS_OPEN_BY_HANDLE_AT} {
+		if _, _, errno := unix.Syscall(call, 0, 0, 0); errno != unix.EACCES {
+			return NoFilter
+		}
+	}
+	var core unix.Rlimit
+	if unix.Getrlimit(unix.RLIMIT_CORE, &core) != nil || core.Cur != 1 || core.Max != 1 {
+		return NoCore
+	}
+	core.Cur = 0
+	if !errors.Is(unix.Prlimit(0, unix.RLIMIT_CORE, &core, nil), unix.EPERM) {
+		return NoCore
+	}
+	if _, _, errno := unix.Syscall(unix.SYS_SETRLIMIT, unix.RLIMIT_CORE, 0, 0); errno != unix.EPERM {
+		return NoCore
 	}
 	if !errors.Is(unix.Setns(-1, 0), unix.EPERM) {
 		return NoNamespaces
 	}
-	for _, family := range []int{unix.AF_UNIX, unix.AF_INET6} {
+	for _, family := range []int{unix.AF_UNIX, unix.AF_INET6, unix.AF_NETLINK} {
 		fd, err := unix.Socket(family, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
 		if err == nil {
 			_ = unix.Close(fd)

@@ -32,6 +32,7 @@ type Request struct {
 	Session secret.Secret
 	Attempt secret.Secret
 	Grant   authz.Grant
+	Machine authz.Machine
 }
 
 type Handler func(rq *Request) error

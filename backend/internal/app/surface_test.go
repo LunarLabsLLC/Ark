@@ -166,6 +166,7 @@ func settings(t *testing.T) []string {
 	}
 	_, _ = config.Load(lookup)
 	asService = slices.Clone(asked)
+	_, _ = config.LoadAuthority(lookup)
 	_, _ = config.LoadMigration(lookup)
 	if slices.Contains(asService, "ARK_MIGRATION_DATABASE_URL_FILE") {
 		t.Error("the serving process reads the database user that owns the tables")
@@ -180,13 +181,18 @@ func settings(t *testing.T) []string {
 func (s *scene) reached() []string {
 	s.t.Helper()
 	entries := prefixed("header ", router.Headers)
-	for listener, handler := range map[string]*router.Router{"api": s.app.API, "metrics": s.app.Metrics} {
+	for listener, handler := range map[string]*router.Router{"api": s.app.API, "metrics": s.app.Metrics, "agents": s.app.Agents} {
 		for _, route := range handler.Routes() {
 			entries = append(entries, "route "+listener+" "+route.Pattern())
 			entries = append(entries, prefixed("query "+route.Pattern()+" ", route.QueryNames())...)
-			v := s.visitor(route, authz.RoleOwner)
-			body := v.body(route)
-			r := v.send(handler, route.Method, v.path(route), asJSON(s.t, body), "Accept: text/event-stream")
+			var r answer
+			if listener == "agents" {
+				_, r = s.agentAt(route.Pattern())
+			} else {
+				v := s.visitor(route, authz.RoleOwner)
+				body := v.body(route)
+				r = v.send(handler, route.Method, v.path(route), asJSON(s.t, body), "Accept: text/event-stream")
+			}
 			if r.StatusCode < 200 || r.StatusCode >= 400 || eventStream(r.Header) {
 				s.t.Errorf("%s = %d %s %s", route.Pattern(), r.StatusCode, r.Header.Get("Content-Type"), r.body)
 			}
@@ -235,7 +241,12 @@ func objects(t *testing.T, db querier) []string {
 
 func modes(t *testing.T) []string {
 	t.Helper()
-	doc, err := openapi3.NewLoader().LoadFromData(contracts.OpenAPI)
+	return append(modesOf(t, "contract", contracts.OpenAPI), modesOf(t, "agents", contracts.Agents)...)
+}
+
+func modesOf(t *testing.T, name string, contract []byte) []string {
+	t.Helper()
+	doc, err := openapi3.NewLoader().LoadFromData(contract)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +261,7 @@ func modes(t *testing.T) []string {
 	if err := json.Unmarshal(raw, &tree); err != nil {
 		t.Fatal(err)
 	}
-	return choices("", tree)
+	return choices(name, tree)
 }
 
 func choices(path string, node any) []string {
@@ -259,7 +270,7 @@ func choices(path string, node any) []string {
 	case map[string]any:
 		for name, child := range node {
 			if name == "enum" || name == "const" || name == "type" && child == "boolean" {
-				out = append(out, fmt.Sprintf("value contract%s %v", path, child))
+				out = append(out, fmt.Sprintf("value %s %v", path, child))
 			}
 			out = append(out, choices(path+"/"+name, child)...)
 		}

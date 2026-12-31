@@ -1,5 +1,7 @@
 # Local restic units
 
+The units of the Linux agent are in [`agent/`](agent), with a [guide of their own](../../docs/operations/agents.md).
+
 **G4 is closed.** The packaged server refuses all three operations. `ark-server serve` has routes that would start the third unit, `ark-engine-create`, and refuses them because [G1](../../docs/security/threat-model.md#g1-first-repository-and-recovery-kit) and G4 are closed. No route, scheduler, worker container or agent starts the other two. The [isolation drill](../../tests/engine/evidence.md) and the [cold restore of the recovery kit](../../tests/recovery/evidence/kit) supply approvals only in separate Go test executables.
 
 Run `maid engine-archive` in the build sandbox. The unsigned Linux amd64 archive and its SHA-256 file are in `dist/`. Verify the outside checksum there with `sha256sum -c SHA256SUMS`. Extract into an empty directory and check the inside manifest there with the same command. The archive contains the server, restic, the socket and service units, their shared isolation settings, empty service roots and licence notices.

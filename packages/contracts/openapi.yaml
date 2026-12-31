@@ -61,6 +61,8 @@ tags:
     description: Buckets for backups, the credentials for them and their tests.
   - name: Repositories
     description: The recovery kit and the encrypted repositories.
+  - name: Agents
+    description: Machines that Ark protects, and what they report.
   - name: Jobs
     description: Work that waits, runs or has ended.
   - name: Administration
@@ -1383,7 +1385,8 @@ paths:
       summary: Delete a project
       description: >-
         Needs `project:delete`. The sign-in must be from the last hour. It ends every access to the project and every API key that is
-        limited to it, and needs each right that these accesses give. In this release nothing else belongs to a project.
+        limited to it, and needs each right that these accesses give. Ark keeps the history of every machine, so a project
+        that has or had one, also a revoked one, stays: the answer is `409` `project_has_machines`.
       tags: [Projects]
       security:
         - session: []
@@ -1462,6 +1465,224 @@ paths:
       responses:
         "204":
           description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/projects/{project}/agents:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/project"
+    get:
+      operationId: listAgents
+      summary: List the machines of a project
+      description: >-
+        Needs `backup:read`. The oldest comes first.
+      tags: [Agents]
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Agent"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createAgent
+      summary: Add a machine
+      description: >-
+        Needs `agent:manage`. The sign-in must be from the last hour. It has no access until it has enrolled and a
+        person has confirmed it. While agents are closed in this version of Ark, the answer is `409` `gate_closed`.
+      tags: [Agents]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewAgent"
+      responses:
+        "201":
+          description: It was added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentDetail"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/projects/{project}/agents/{agent}:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/agent"
+    get:
+      operationId: getAgent
+      summary: Show a machine with its last inventory
+      description: >-
+        Needs `backup:read`.
+      tags: [Agents]
+      security:
+        - session: []
+        - apiKey: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentDetail"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/projects/{project}/agents/{agent}/enrollments:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/agent"
+    post:
+      operationId: offerAgentToken
+      summary: Make a token for the enrollment of a machine
+      description: >-
+        Needs `agent:manage`. The sign-in must be from the last hour. The token is in this answer and nowhere else. It
+        works once and for one hour, and ends every earlier one. A machine that enrolls again gets a new identity, and
+        a person has to confirm it again. While agents are closed in this version of Ark, the answer is `409`
+        `gate_closed`.
+      tags: [Agents]
+      security:
+        - session: []
+      responses:
+        "201":
+          description: The token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentToken"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/projects/{project}/agents/{agent}/confirmation:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/agent"
+    post:
+      operationId: confirmAgent
+      summary: Confirm the fingerprint of a machine
+      description: >-
+        Needs `agent:manage`. The sign-in must be from the last hour. Type the fingerprint that the machine shows. Ark
+        never shows its own value, also not when the two differ. While agents are closed in this version of Ark, the
+        answer is `409` `gate_closed`.
+      tags: [Agents]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentConfirmation"
+      responses:
+        "200":
+          description: The machine gets orders from now on.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentDetail"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/projects/{project}/agents/{agent}/revocation:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/agent"
+    post:
+      operationId: revokeAgent
+      summary: Revoke a machine
+      description: >-
+        Needs `agent:manage`. The sign-in must be from the last hour. It ends the waiting request of the machine at
+        once and cancels its open orders. It is final.
+      tags: [Agents]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: It is revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentDetail"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/projects/{project}/agents/{agent}/inventory-scans:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/agent"
+    post:
+      operationId: scanAgent
+      summary: Order an inventory of a machine
+      description: >-
+        Needs `agent:manage`. The sign-in must be from the last hour. The machine reads its mounted file systems and
+        which databases and container runtimes it has. It refuses when its own policy does not allow it. While agents
+        are closed in this version of Ark, the answer is `409` `gate_closed`.
+      tags: [Agents]
+      security:
+        - session: []
+      responses:
+        "202":
+          description: It was ordered.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentOrder"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/projects/{project}/agents/{agent}/orders:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/project"
+      - $ref: "#/components/parameters/agent"
+    get:
+      operationId: listAgentOrders
+      summary: List the orders of a machine
+      description: >-
+        Needs `backup:read`. The newest comes first.
+      tags: [Agents]
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AgentOrder"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
         default:
           $ref: "#/components/responses/Problem"
   /orgs/{org}/service-accounts:
@@ -2430,6 +2651,12 @@ components:
       type: http
       scheme: bearer
   parameters:
+    agent:
+      name: agent
+      in: path
+      required: true
+      schema:
+        type: string
     org:
       name: org
       in: path
@@ -4315,12 +4542,268 @@ components:
       properties:
         type:
           type: string
-          enum: [user, service_account, operator, unknown]
+          enum: [user, service_account, operator, agent, unknown]
         id:
           type: [string, "null"]
           format: uuid
         name:
           type: string
+    NewAgent:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          description: 1 to 100 characters, and only once in the project.
+          type: string
+    AgentToken:
+      type: object
+      additionalProperties: false
+      required: [token, address, expires_at]
+      properties:
+        token:
+          type: string
+          format: password
+        address:
+          description: The address of this Ark for agents.
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+    AgentConfirmation:
+      type: object
+      additionalProperties: false
+      required: [fingerprint]
+      properties:
+        fingerprint:
+          description: The 64 hexadecimal digits that the machine shows. Spaces and colons do not count.
+          type: string
+    Agent:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - state
+        - last_seen_at
+        - heartbeat
+        - certificate_expires_at
+        - token_expires_at
+        - confirmed_by
+        - confirmed_at
+        - inventory_at
+        - created_by
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        state:
+          description: >-
+            `created` has not enrolled yet. `waiting` has enrolled and needs a person who compares its fingerprint. `active`
+            gets orders. `stopped` was used by two holders at once; revoke it, or let it enroll again. `revoked` is final.
+          type: string
+          enum: [created, waiting, active, stopped, revoked]
+        last_seen_at:
+          type: [string, "null"]
+          format: date-time
+        heartbeat:
+          anyOf:
+            - $ref: "#/components/schemas/AgentHeartbeat"
+            - type: "null"
+        certificate_expires_at:
+          type: [string, "null"]
+          format: date-time
+        token_expires_at:
+          description: Set while a token for the enrollment is open.
+          type: [string, "null"]
+          format: date-time
+        confirmed_by:
+          type: [string, "null"]
+        confirmed_at:
+          type: [string, "null"]
+          format: date-time
+        inventory_at:
+          type: [string, "null"]
+          format: date-time
+        created_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    AgentDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - state
+        - last_seen_at
+        - heartbeat
+        - certificate_expires_at
+        - token_expires_at
+        - confirmed_by
+        - confirmed_at
+        - inventory_at
+        - created_by
+        - created_at
+        - inventory
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        state:
+          description: >-
+            `created` has not enrolled yet. `waiting` has enrolled and needs a person who compares its fingerprint. `active`
+            gets orders. `stopped` was used by two holders at once; revoke it, or let it enroll again. `revoked` is final.
+          type: string
+          enum: [created, waiting, active, stopped, revoked]
+        last_seen_at:
+          type: [string, "null"]
+          format: date-time
+        heartbeat:
+          anyOf:
+            - $ref: "#/components/schemas/AgentHeartbeat"
+            - type: "null"
+        certificate_expires_at:
+          type: [string, "null"]
+          format: date-time
+        token_expires_at:
+          description: Set while a token for the enrollment is open.
+          type: [string, "null"]
+          format: date-time
+        confirmed_by:
+          type: [string, "null"]
+        confirmed_at:
+          type: [string, "null"]
+          format: date-time
+        inventory_at:
+          type: [string, "null"]
+          format: date-time
+        created_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        inventory:
+          anyOf:
+            - $ref: "#/components/schemas/AgentInventory"
+            - type: "null"
+    AgentOrder:
+      type: object
+      additionalProperties: false
+      required: [number, kind, ordered_by, created_at, expires_at, confirmed_at, outcome, reason, ended_at]
+      properties:
+        number:
+          type: integer
+        kind:
+          type: string
+          enum: [inventory.scan]
+        ordered_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          description: An order that the machine has not fetched until then is not carried out.
+          type: string
+          format: date-time
+        confirmed_at:
+          description: When the machine had it on its disk.
+          type: [string, "null"]
+          format: date-time
+        outcome:
+          type: [string, "null"]
+          enum: [done, refused, failed, cancelled, expired, null]
+        reason:
+          description: Why the machine refused it or failed.
+          type: [string, "null"]
+        ended_at:
+          type: [string, "null"]
+          format: date-time
+    AgentHeartbeat:
+      description: What the agent said about itself last. None of it is proven.
+      type: object
+      additionalProperties: false
+      required: [version, platform, isolation, problem, waiting_reports, lost_reports, policy]
+      properties:
+        version:
+          type: string
+        platform:
+          type: string
+        isolation:
+          description: >-
+            `complete` when this machine can isolate a program that Ark starts, `closed` when no program is approved for
+            it in this version, `unavailable` when nothing answers the test, and `failed` when the test found a gap.
+          type: string
+          enum: [complete, closed, unavailable, failed]
+        problem:
+          description: Why the agent takes no order, otherwise empty.
+          type: string
+          enum: ["", queue_full, disk_full]
+        waiting_reports:
+          description: Reports on the disk of the machine that Ark does not have yet.
+          type: integer
+        lost_reports:
+          description: Reports since the enrollment that the machine had no room for, or whose content or number Ark did not take.
+          type: integer
+        policy:
+          $ref: "#/components/schemas/AgentPolicy"
+    AgentPolicy:
+      description: The policy that root has written on the machine. Ark shows it and cannot change it.
+      type: object
+      additionalProperties: false
+      required: [problem, allowed_orders]
+      properties:
+        problem:
+          description: Why the policy cannot be used, otherwise empty. The agent then refuses every order.
+          type: string
+          enum: ["", policy_missing, policy_open, policy_invalid]
+        allowed_orders:
+          type: array
+          items:
+            type: string
+    AgentInventory:
+      description: What a scan found. It has no file of a user and no content.
+      type: object
+      additionalProperties: false
+      required: [file_systems, more_file_systems, databases, container_runtimes]
+      properties:
+        file_systems:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentFileSystem"
+        more_file_systems:
+          description: There are more than fit in a report.
+          type: boolean
+        databases:
+          description: Known database servers that run.
+          type: array
+          items:
+            type: string
+        container_runtimes:
+          description: Container runtimes with a socket on the machine.
+          type: array
+          items:
+            type: string
+    AgentFileSystem:
+      type: object
+      additionalProperties: false
+      required: [path, type, size, used]
+      properties:
+        path:
+          type: string
+        type:
+          type: string
+        size:
+          description: In bytes. Null for a network file system, which the agent does not touch.
+          type: [integer, "null"]
+        used:
+          type: [integer, "null"]
     Job:
       type: object
       additionalProperties: false

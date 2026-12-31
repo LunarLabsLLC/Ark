@@ -187,6 +187,14 @@ DELETE /api/v1/orgs/{org}/projects/{project} 204 204 403 403 404 204 404 404 401
 GET /api/v1/orgs/{org}/projects/{project}/access 200 200 403 403 404 200 404 404 401
 PUT /api/v1/orgs/{org}/projects/{project}/access 200 200 403 403 404 200 404 404 401
 DELETE /api/v1/orgs/{org}/projects/{project}/access/{access} 204 204 403 403 404 204 404 404 401
+GET /api/v1/orgs/{org}/projects/{project}/agents 200 200 200 200 404 200 404 404 401
+POST /api/v1/orgs/{org}/projects/{project}/agents 201 201 201 403 404 201 404 404 401
+GET /api/v1/orgs/{org}/projects/{project}/agents/{agent} 200 200 200 200 404 200 404 404 401
+POST /api/v1/orgs/{org}/projects/{project}/agents/{agent}/enrollments 201 201 201 403 404 201 404 404 401
+POST /api/v1/orgs/{org}/projects/{project}/agents/{agent}/confirmation 200 200 200 403 404 200 404 404 401
+POST /api/v1/orgs/{org}/projects/{project}/agents/{agent}/revocation 200 200 200 403 404 200 404 404 401
+POST /api/v1/orgs/{org}/projects/{project}/agents/{agent}/inventory-scans 202 202 202 403 404 202 404 404 401
+GET /api/v1/orgs/{org}/projects/{project}/agents/{agent}/orders 200 200 200 200 404 200 404 404 401
 GET /api/v1/orgs/{org}/storages 200 200 200 200 403 403 404 404 401
 POST /api/v1/orgs/{org}/storages 201 201 403 403 403 403 404 404 401
 GET /api/v1/orgs/{org}/bucket-check 200 200 403 403 403 403 404 404 401
@@ -280,7 +288,7 @@ func TestA1Rights(t *testing.T) {
 	t.Run("authz-every-route-as-outsider", func(t *testing.T) {
 		t.Parallel()
 		s := populate(t)
-		theirs := s.visitor(router.Route{Path: "/{role}/{member}/{team}/{project}/{service_account}/{storage}/{repository}/{job}", Access: router.Member}, authz.RoleOwner).values
+		theirs := s.visitor(router.Route{Path: "/{role}/{member}/{team}/{project}/{agent}/{service_account}/{storage}/{repository}/{job}", Access: router.Member}, authz.RoleOwner).values
 		theirs["user"] = theirs["member"]
 		for _, route := range s.app.API.Routes() {
 			switch route.Access {
@@ -300,7 +308,7 @@ func TestA1Rights(t *testing.T) {
 	t.Run("authz-every-route-by-role", func(t *testing.T) {
 		t.Parallel()
 		s, table := populate(t), written(t)
-		others := s.visitorIn(s.other, router.Route{Path: "/{role}/{member}/{invitation}/{team}/{project}/{access}/{service_account}/{api_key}/{storage}/{repository}/{job}/{session}", Access: router.Member}, s.person(s.other, authz.RoleOwner))
+		others := s.visitorIn(s.other, router.Route{Path: "/{role}/{member}/{invitation}/{team}/{project}/{agent}/{access}/{service_account}/{api_key}/{storage}/{repository}/{job}/{session}", Access: router.Member}, s.person(s.other, authz.RoleOwner))
 		foreign := marks{"organization": s.other.id, "owner": others.userID}
 		for name, id := range others.values {
 			foreign[name] = id

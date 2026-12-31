@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/LunarLabsLLC/Ark/backend/internal/agents/authority"
 	"github.com/LunarLabsLLC/Ark/backend/internal/app"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/config"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/fault"
@@ -28,6 +29,7 @@ var commands = map[string]func(context.Context) error{
 	"engine-backup": func(ctx context.Context) error { return runner.Serve(ctx, engine.New(engine.Release()), engine.Backup) },
 	"engine-check":  func(ctx context.Context) error { return runner.Serve(ctx, engine.New(engine.Release()), engine.Check) },
 	"engine-create": func(ctx context.Context) error { return runner.Serve(ctx, engine.New(engine.Release()), engine.Create) },
+	"make-agent-ca": makeAgentCA,
 	"serve":         serve,
 	"migrate":       migrate,
 	"healthcheck":   healthcheck,
@@ -103,6 +105,19 @@ func migrate(ctx context.Context) error {
 		return err
 	}
 	return app.Migrate(ctx, cfg, logger())
+}
+
+func makeAgentCA(context.Context) error {
+	path, err := load(config.LoadAuthority)
+	if err != nil {
+		return err
+	}
+	pin, err := authority.Make(path)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("The key is in the file. Copy it to a second place outside this machine.\nFingerprint: %s\n", pin)
+	return nil
 }
 
 func healthcheck(ctx context.Context) error {

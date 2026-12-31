@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -50,10 +51,10 @@ func (b *syncBuffer) String() string {
 }
 
 type server struct {
-	t            *testing.T
-	api, metrics string
-	logs         *syncBuffer
-	stop         func()
+	t                    *testing.T
+	api, metrics, agents string
+	logs                 *syncBuffer
+	stop                 func()
 }
 
 type instance struct {
@@ -90,6 +91,7 @@ func environment(t *testing.T, databaseURL string) map[string]string {
 		"ARK_HTTP_ADDR": "127.0.0.1:0", "ARK_METRICS_ADDR": "127.0.0.1:0", "ARK_TRUSTED_PROXIES": "127.0.0.0/8", "ARK_PUBLIC_URL": publicURL,
 		"ARK_DATABASE_URL_FILE": secretFile(t, databaseURL), "ARK_DATA_DIR": filepath.Join(t.TempDir(), "new", "data"),
 		"ARK_SECRET_KEY_FILE": secretFile(t, sealingKey), "ARK_SETUP_SECRET_FILE": secretFile(t, setupSecret),
+		"ARK_AGENT_ADDR": "127.0.0.1:0", "ARK_AGENT_URL": agentURL, "ARK_AGENT_CA_KEY_FILE": secretFile(t, agentCAKey),
 	}
 }
 
@@ -199,11 +201,11 @@ func serve(t *testing.T, logs *syncBuffer, run func(context.Context) error) serv
 		}
 	})}
 	t.Cleanup(s.stop)
-	s.api, s.metrics = listening(t, logs, stopped)
+	s.api, s.metrics, s.agents = listening(t, logs, stopped)
 	return s
 }
 
-func listening(t *testing.T, logs *syncBuffer, stopped <-chan error) (api, metrics string) {
+func listening(t *testing.T, logs *syncBuffer, stopped <-chan error) (api, metrics, agents string) {
 	t.Helper()
 	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		addresses := map[string]string{}
@@ -216,18 +218,19 @@ func listening(t *testing.T, logs *syncBuffer, stopped <-chan error) (api, metri
 				addresses[entry.Server] = "http://" + entry.Addr
 			}
 		}
-		if len(addresses) == 2 {
-			return addresses["api"], addresses["metrics"]
+		if len(addresses) == 3 {
+			return addresses["api"], addresses["metrics"], strings.Replace(addresses["agents"], "http:", "https:", 1)
 		}
 		if len(stopped) > 0 {
 			break
 		}
 	}
 	t.Fatalf("the server did not start:\n%s", logs)
-	return "", ""
+	return "", "", ""
 }
 
 var client = &http.Client{
+	Transport:     &http.Transport{TLSClientConfig: &tls.Config{RootCAs: agentCA}},
 	Timeout:       10 * time.Second,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
@@ -276,7 +279,7 @@ func (in *instance) everyRoute() []call {
 	for _, listener := range []struct {
 		name, base string
 		routes     []router.Route
-	}{{"api", in.api, in.app.API.Routes()}, {"metrics", in.metrics, in.app.Metrics.Routes()}} {
+	}{{"api", in.api, in.app.API.Routes()}, {"metrics", in.metrics, in.app.Metrics.Routes()}, {"agents", in.agents, in.app.Agents.Routes()}} {
 		for _, route := range listener.routes {
 			calls = append(calls, call{listener.name + " " + route.Pattern(), route.Method, listener.base + anyPath(route), route.Pattern()})
 		}

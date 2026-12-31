@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"log/slog"
 	"maps"
@@ -14,8 +15,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/LunarLabsLLC/Ark/backend/internal/agents/authority"
+	"github.com/LunarLabsLLC/Ark/backend/internal/agents/channel"
+	agentgate "github.com/LunarLabsLLC/Ark/backend/internal/agents/gate"
+	"github.com/LunarLabsLLC/Ark/backend/internal/agents/registry"
 	"github.com/LunarLabsLLC/Ark/backend/internal/authz"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi"
+	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/agentlink"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/instance"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/router"
 	"github.com/LunarLabsLLC/Ark/backend/internal/identity"
@@ -42,17 +48,21 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages/s3"
 	"github.com/LunarLabsLLC/Ark/backend/internal/tenancy"
 	"github.com/LunarLabsLLC/Ark/backend/internal/webapp"
+	"github.com/LunarLabsLLC/Ark/packages/contracts/agentapi"
 	"github.com/LunarLabsLLC/Ark/packages/engine"
 )
 
 const (
 	drainTimeout = 30 * time.Second
 	sweepPause   = time.Minute
+	answerTime   = 25 * time.Second
 )
 
 type App struct {
 	API     *router.Router
 	Metrics *router.Router
+	Agents  *router.Router
+	link    *link
 	cfg     config.Config
 	log     *slog.Logger
 	version string
@@ -121,16 +131,22 @@ func Operate(ctx context.Context, databaseURL secret.Secret, command operator.Co
 	return command.Run(ctx, pool, given)
 }
 
-type restic struct {
-	gate  gate.Gate
-	start func(context.Context, runner.Job, egress.Network, egress.Rules) engine.Result
+type link struct {
+	agents *channel.Service
+	tls    *tls.Config
+}
+
+type approved struct {
+	gate   gate.Gate
+	agents agentgate.Gate
+	start  func(context.Context, runner.Job, egress.Network, egress.Rules) engine.Result
 }
 
 func Build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network egress.Network, log *slog.Logger, version string) (*App, error) {
-	return build(ctx, cfg, pool, network, restic{gate.New(engine.New(engine.Release()), gate.Release()), runner.Run}, log, version)
+	return build(ctx, cfg, pool, network, approved{gate.New(engine.New(engine.Release()), gate.Release()), agentgate.New(agentgate.Release()), runner.Run}, log, version)
 }
 
-func build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network egress.Network, programs restic, log *slog.Logger, version string) (*App, error) {
+func build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network egress.Network, open approved, log *slog.Logger, version string) (*App, error) {
 	if err := database.CheckRights(ctx, pool); err != nil {
 		return nil, err
 	}
@@ -146,7 +162,7 @@ func build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network e
 		return nil, err
 	}
 	rules := egress.Rules{Private: cfg.PrivateTargets, Internal: func() []string {
-		return append(database.Endpoints(pool), cfg.HTTPAddr, cfg.MetricsAddr)
+		return append(database.Endpoints(pool), cfg.HTTPAddr, cfg.MetricsAddr, cfg.AgentAddr)
 	}}
 	outside := egress.NewClient(network, rules)
 	accounts, err := buildAccounts(cfg, pool, vault, openid.New(outside), log)
@@ -155,9 +171,9 @@ func build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network e
 	}
 	bell, client := worker.NewBell(), s3.New(outside)
 	tests := probe.New(pool, vault, client, bell, log)
-	kits := kit.New(pool, vault, programs.gate)
-	backups := repositories.New(pool, vault, client, kits, programs.gate, func(ctx context.Context, job runner.Job) engine.Result {
-		return programs.start(ctx, job, network, rules)
+	kits := kit.New(pool, vault, open.gate)
+	backups := repositories.New(pool, vault, client, kits, open.gate, func(ctx context.Context, job runner.Job) engine.Result {
+		return open.start(ctx, job, network, rules)
 	}, bell, log)
 	jobs := backups.Programs()
 	maps.Copy(jobs, queue.Programs{queue.StorageTest: tests})
@@ -165,6 +181,10 @@ func build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network e
 	reg := telemetry.NewRegistry(pool, version)
 	options := router.Options{
 		Log: log, Durations: telemetry.NewRequestDurations(reg), TrustedProxies: cfg.TrustedProxies, PublicURL: cfg.PublicURL.String(), Pool: pool,
+	}
+	connected, machines, err := buildAgents(cfg, pool, open.agents, log)
+	if err != nil {
+		return nil, err
 	}
 	api, err := router.New(httpapi.Routes(httpapi.Services{
 		Ready: func(ctx context.Context) error {
@@ -175,7 +195,7 @@ func build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network e
 			return err
 		},
 		Web: webapp.Handler(files), Pool: pool, Accounts: accounts, Organizations: tenancy.New(pool), Storages: storages.New(pool, vault, tests),
-		Kits: kits, Repositories: backups,
+		Kits: kits, Repositories: backups, Agents: machines,
 		System: instance.System{Version: version, PublicURL: options.PublicURL, SecretKeySource: config.SecretKeySource},
 	}), options)
 	if err != nil {
@@ -186,9 +206,27 @@ func build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network e
 		return nil, err
 	}
 	sweep := func(ctx context.Context) error {
-		return errors.Join(accounts.EndExpired(ctx), works.Sweep(ctx))
+		return errors.Join(accounts.EndExpired(ctx), works.Sweep(ctx), channel.Sweep(ctx, pool))
 	}
-	return &App{API: api, Metrics: metrics, cfg: cfg, log: log, version: version, drain: drainTimeout, sweep: sweep, pause: sweepPause, worker: works}, nil
+	a := &App{API: api, Metrics: metrics, link: connected, cfg: cfg, log: log, version: version, drain: drainTimeout, sweep: sweep, pause: sweepPause, worker: works}
+	if connected != nil {
+		options.TrustedProxies, options.Agents = nil, connected.agents
+		if a.Agents, err = router.New(agentlink.Routes(connected.agents), options); err != nil {
+			return nil, err
+		}
+	}
+	return a, nil
+}
+
+func buildAgents(cfg config.Config, pool *pgxpool.Pool, open agentgate.Gate, log *slog.Logger) (*link, *registry.Service, error) {
+	if cfg.AgentURL == nil {
+		return nil, registry.New(pool, open, agentapi.Pin{}, ""), nil
+	}
+	signer, err := authority.New(cfg.AgentCAKey, cfg.AgentURL, time.Now)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &link{channel.New(pool, open, signer, log), signer.TLS()}, registry.New(pool, open, signer.Pin(), cfg.AgentURL.String()), nil
 }
 
 func buildAccounts(cfg config.Config, pool *pgxpool.Pool, vault *sealing.Vault, client *openid.Client, log *slog.Logger) (*identity.Service, error) {
@@ -205,17 +243,19 @@ func (a *App) Serve(ctx context.Context) error {
 		return err
 	}
 	group, ctx := errgroup.WithContext(ctx)
-	for _, listen := range []struct {
-		name, addr string
-		handler    http.Handler
-	}{{"api", a.cfg.HTTPAddr, a.API}, {"metrics", a.cfg.MetricsAddr, a.Metrics}} {
+	ports := []port{{"api", a.cfg.HTTPAddr, a.API, nil}, {"metrics", a.cfg.MetricsAddr, a.Metrics, nil}}
+	if a.link != nil {
+		ports = append(ports, port{"agents", a.cfg.AgentAddr, a.Agents, a.link.tls})
+		group.Go(func() error { return a.link.agents.Listen(ctx) })
+	}
+	for _, listen := range ports {
 		group.Go(func() error {
 			listener, err := new(net.ListenConfig).Listen(ctx, "tcp", listen.addr)
 			if err != nil {
 				return fault.Wrap("listen for "+listen.name, err)
 			}
 			a.log.InfoContext(ctx, "listening", "server", listen.name, "addr", listener.Addr().String(), "version", a.version)
-			return a.serve(ctx, listener, listen.handler)
+			return a.serve(ctx, listener, listen)
 		})
 	}
 	group.Go(func() error {
@@ -224,6 +264,12 @@ func (a *App) Serve(ctx context.Context) error {
 	})
 	group.Go(func() error { return a.worker.Work(ctx) })
 	return group.Wait()
+}
+
+type port struct {
+	name, addr string
+	handler    http.Handler
+	tls        *tls.Config
 }
 
 func (a *App) keepSweeping(ctx context.Context) {
@@ -238,15 +284,21 @@ func (a *App) keepSweeping(ctx context.Context) {
 	}
 }
 
-func (a *App) serve(ctx context.Context, listener net.Listener, handler http.Handler) error {
+func (a *App) serve(ctx context.Context, listener net.Listener, listen port) error {
 	server := &http.Server{
-		Handler:                      handler,
+		Handler:                      listen.handler,
 		ReadHeaderTimeout:            10 * time.Second,
 		ReadTimeout:                  30 * time.Second,
 		WriteTimeout:                 time.Minute,
 		IdleTimeout:                  2 * time.Minute,
 		MaxHeaderBytes:               64 << 10,
 		DisableGeneralOptionsHandler: true,
+	}
+	serve := router.Serve
+	if listen.tls != nil {
+		server.TLSConfig, server.Protocols, serve = listen.tls, new(http.Protocols), router.ServeTLS
+		server.Protocols.SetHTTP1(true)
+		server.ReadTimeout, server.WriteTimeout = agentapi.LongestWait+answerTime, agentapi.LongestWait+answerTime
 	}
 	drained := make(chan error, 1)
 	stop := context.AfterFunc(ctx, func() {
@@ -259,7 +311,7 @@ func (a *App) serve(ctx context.Context, listener net.Listener, handler http.Han
 		drained <- fault.Wrap("finish the open requests", err)
 	})
 	defer stop()
-	if err := router.Serve(server, listener, a.log); !errors.Is(err, http.ErrServerClosed) {
+	if err := serve(server, listener, a.log); !errors.Is(err, http.ErrServerClosed) {
 		return fault.Wrap("serve", err)
 	}
 	return <-drained

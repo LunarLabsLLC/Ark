@@ -29,7 +29,7 @@ func (rt *Router) trusts(ip netip.Addr) bool {
 
 func (rt *Router) overHTTPS(r *http.Request) bool {
 	stated := strings.Split(strings.Join(r.Header.Values("X-Forwarded-Proto"), ","), ",")
-	return rt.trusts(peer(r)) && !slices.ContainsFunc(stated, func(proto string) bool { return strings.TrimSpace(proto) != "https" })
+	return r.TLS != nil || rt.trusts(peer(r)) && !slices.ContainsFunc(stated, func(proto string) bool { return strings.TrimSpace(proto) != "https" })
 }
 
 func sendsSecret(r *http.Request) bool {
@@ -44,11 +44,19 @@ func (rt *Router) guard(route Route, w http.ResponseWriter, r *http.Request) err
 	if route.Access != Everyone && !rt.overHTTPS(r) {
 		return httpsRequired()
 	}
+	if route.Access > Member {
+		if err := rt.Agents.Check(); err != nil {
+			return err
+		}
+	}
 	rq := &transport.Request{Request: declaredInput(route, r), W: w, Session: cookie(r, transport.SessionCookie), Attempt: cookie(r, transport.AttemptCookie)}
 	key, sent := strings.CutPrefix(rq.Header.Get("Authorization"), "Bearer ")
 	origin, proof := rq.Header.Get("Origin"), rq.Header.Get("X-Csrf-Token")
 	for _, name := range []string{"Authorization", "Cookie", "Origin", "User-Agent", "X-Csrf-Token"} {
 		rq.Header.Del(name)
+	}
+	if route.Access > Member {
+		return rt.serveAgent(route, rq, key)
 	}
 	if route.Access >= SignedIn {
 		principal, err := rt.authenticate(rq, secret.New(key), sent)
@@ -66,6 +74,18 @@ func (rt *Router) guard(route Route, w http.ResponseWriter, r *http.Request) err
 		err = serve(route, rq)
 	}
 	return rt.recordRefusal(route, rq, err)
+}
+
+func (rt *Router) serveAgent(route Route, rq *transport.Request, shown string) (err error) {
+	if route.Access != EnrollingAgent {
+		if rq.Machine, err = rt.Agents.Authenticate(rq.Context(), rq.TLS, shown, route.Access == FetchingAgent); err != nil {
+			return err
+		}
+		if wait, ok := rt.actors.Allow(rq.Machine.ID, rt.Now()); !ok {
+			return problem.TooMany(wait)
+		}
+	}
+	return serve(route, rq)
 }
 
 func cookie(r *http.Request, name string) secret.Secret {

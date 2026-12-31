@@ -42,6 +42,15 @@ linters:
       - path: backend/cmd/ark-server/main\.go
         linters: [gosec]
         text: G704
+      - path: backend/internal/agents/authority/authority\.go
+        linters: [gosec]
+        text: G304
+      - path: agent/internal/(disk/disk|enrollment/enrollment|inventory/inventory|policy/policy)\.go
+        linters: [gosec]
+        text: G304
+      - path: agent/internal/link/link\.go
+        linters: [gosec]
+        text: G402
 formatters:
   enable:
     - gofmt

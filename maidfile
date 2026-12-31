@@ -1,14 +1,14 @@
 [tasks.build]
-info = "Build ark-server into bin/"
-script = "CGO_ENABLED=0 go build -trimpath -o bin/ ./backend/cmd/..."
+info = "Build ark-server and ark-agent into bin/"
+script = "CGO_ENABLED=0 go build -trimpath -o bin/ ./agent/cmd/... ./backend/cmd/..."
 
 [tasks.format]
 info = "Format Go code"
-script = "gofmt -w backend packages/contracts packages/engine scripts"
+script = "gofmt -w agent backend packages/contracts packages/engine scripts"
 
 [tasks.format-check]
 info = "Fail when Go code is not formatted"
-script = "test -z \"$(gofmt -l backend packages/contracts packages/engine scripts | tee /dev/stderr)\""
+script = "test -z \"$(gofmt -l agent backend packages/contracts packages/engine scripts | tee /dev/stderr)\""
 
 [tasks.tidy-check]
 info = "Fail when go.mod and go.sum do not match the code"
@@ -65,7 +65,7 @@ script = "scripts/ci/make-sbom.sh"
 
 [tasks.ci]
 info = "Run every check of CI except the one of commit messages, on one version of Postgres; start services-up first"
-depends = { stdout = true, tasks = ["format-check", "tidy-check", "lint", "vet", "build", "test-integration", "test-recovery", "test-kit", "test-engine", "scan", "scan-image", "sbom"] }
+depends = { stdout = true, tasks = ["format-check", "tidy-check", "lint", "vet", "build", "test-integration", "test-recovery", "test-kit", "test-engine", "test-agent", "scan", "scan-image", "sbom"] }
 script = "echo all checks passed"
 
 [tasks.web-install]
@@ -100,3 +100,11 @@ script = "bash deploy/systemd/archive.sh"
 [tasks.test-engine]
 info = "Run the systemd isolation drill with restic and MinIO on four distributions"
 script = "bash tests/engine/run.sh"
+
+[tasks.agent-archive]
+info = "Package ark-agent and its systemd units for Linux amd64"
+script = "bash deploy/systemd/agent/archive.sh"
+
+[tasks.test-agent]
+info = "Enroll a machine on each of four distributions, cut its network for ARK_AGENT_CUT seconds, and revoke it"
+script = "docker compose -f deploy/compose/docker-compose.test.yml up --detach --wait postgres && bash tests/agent/run.sh"

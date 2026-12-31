@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/LunarLabsLLC/Ark/backend/internal/access"
+	"github.com/LunarLabsLLC/Ark/backend/internal/agents/registry"
 	"github.com/LunarLabsLLC/Ark/backend/internal/apikeys"
 	"github.com/LunarLabsLLC/Ark/backend/internal/audit"
 	"github.com/LunarLabsLLC/Ark/backend/internal/authz"
@@ -34,12 +35,14 @@ type handlers struct {
 	storages      *storages.Service
 	kits          *kit.Service
 	repositories  *repositories.Service
+	agents        *registry.Service
 	publicURL     string
 }
 
-func Routes(pool *pgxpool.Pool, organizations *tenancy.Service, places *storages.Service, kits *kit.Service, backups *repositories.Service, publicURL string) []router.Route {
+func Routes(pool *pgxpool.Pool, organizations *tenancy.Service, places *storages.Service, kits *kit.Service, backups *repositories.Service, agents *registry.Service,
+	publicURL string) []router.Route {
 	h := handlers{
-		pool: pool, organizations: organizations, access: access.New(pool), keys: apikeys.New(pool), storages: places, kits: kits, repositories: backups, publicURL: publicURL,
+		pool: pool, organizations: organizations, access: access.New(pool), keys: apikeys.New(pool), storages: places, kits: kits, repositories: backups, agents: agents, publicURL: publicURL,
 	}
 	routes := []router.Route{
 		show("", authz.OrgRead, transport.Show(h.show)),
@@ -48,7 +51,7 @@ func Routes(pool *pgxpool.Pool, organizations *tenancy.Service, places *storages
 		sensitive(http.MethodDelete, "/membership", authz.OrgRead, "member.leave", transport.Do(h.leave)),
 		filtered(list("/audit-events", authz.AuditRead, transport.Show(h.events))),
 	}
-	return slices.Concat(routes, h.people(), h.projects(), h.machines(), h.placesToStore(), h.placesForBackups(), h.work())
+	return slices.Concat(routes, h.people(), h.projects(), h.machines(), h.placesToStore(), h.placesForBackups(), h.work(), h.enrolledMachines())
 }
 
 func show(path string, needs authz.Permission, handler transport.Handler) router.Route {

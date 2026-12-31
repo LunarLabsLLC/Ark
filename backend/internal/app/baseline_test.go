@@ -50,7 +50,7 @@ func TestA1(t *testing.T) {
 			t.Fatalf("the real routes do not start: %v", err)
 		}
 		for i, route := range existing {
-			for _, rule := range []router.Access{0, -1, 7, 99} {
+			for _, rule := range []router.Access{0, -1, 10, 99} {
 				routes := slices.Clone(existing)
 				routes[i].Access = rule
 				rt, err := routerWith(routes...)
@@ -361,6 +361,7 @@ func TestA10Limits(t *testing.T) {
 				t.Errorf("%s with 80 KiB of headers = %d", call.name, r.StatusCode)
 			}
 		}
+		s.agentLimits()
 		probes, err := routerWith(
 			router.Route{Method: "POST", Path: "/body", Access: router.AtSignIn, MaxBody: 10, Handler: func(rq *transport.Request) error {
 				body, err := io.ReadAll(rq.Body)

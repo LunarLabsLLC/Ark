@@ -63,16 +63,18 @@ These packages of Parcel are adapted before anything new is written: `authz`, `i
 
 ## Agent
 
+**Enrollment, the channel and one order exist since #29,** the scan of the inventory. The [guide](../operations/agents.md) says how to use them, and [their tables](data-model.md#machines-in-the-migration) have what that needs. [G3](../security/threat-model.md#g3-agents-and-their-access) is closed, so no release enrolls a machine. Everything about repositories, backups, restores, schedules, hooks and updates in this section is the plan.
+
 ### Enrollment
 
-1. Someone with the right "manage agents" creates the machine in a project. Ark makes a token that belongs to **this one machine**. It works once and for one hour *(proposed)*.
+1. Someone with the right "manage agents" creates the machine in a project. Ark makes a token that belongs to **this one machine**. It works once and for one hour.
 2. The administrator runs `ark-agent enroll <address>` and enters the token at the prompt. Scripts pass it as a file or descriptor, `--token-file`. **It is never an argument,** because other users of the machine can read those. The token contains the fingerprint of Ark's own certificate authority, so the agent knows the right server from the first connection.
 3. The agent makes an Ed25519 key on the machine, sends a certificate request with the token, and shows the fingerprint of its key. The key never leaves the machine.
-4. Ark issues a certificate for 30 days *(proposed)* that contains only the ID of the agent. The machine is now "waiting": it may send a heartbeat and gets no order, repository, password or storage credential.
+4. Ark issues a certificate for 30 days that contains only the ID of the agent. The machine is now "waiting": it may send a heartbeat and gets no order, repository, password or storage credential.
 5. **The fingerprint is confirmed outside Ark.** Only then is the machine active, and no organization can skip this step. Either a person reads it on the machine, or over their own access to it, and confirms it in Ark. Or the tool that installs the machine reports the fingerprint it has read there, for this one machine, with an [unattended grant](../security/threat-model.md#16-stolen-accounts-and-keys). Then only a key with exactly this fingerprint is accepted.
 6. After 10 days the agent renews over the existing connection. So at least 20 days are left whenever contact is lost.
 
-Every request looks up the agent in the database, so there is no revocation list to distribute. With each connection the agent gets a new random value that it must show next time. When a value comes that was already replaced and used, two holders exist, and Ark stops the identity until a person decides. Answers can get lost, also several in a row. So the last value that the agent has shown stays valid until it shows a newer one, and until then Ark sends the same new value again. This finds a copied certificate only when both holders connect. An agent whose certificate has ended enrolls again under the same identity with a new token and a new comparison, and keeps its history.
+Every request looks up the agent in the database, so there is no revocation list to distribute. With each request for orders the agent shows two random values: the one of its last step and a new one that it makes itself and stores first. Ark accepts the pair when its first value is the newest that Ark knows, or when it is the same pair again. Every other pair means that two holders exist, and Ark stops the identity until a person decides. Answers can get lost, also several in a row: the agent then sends the same pair again, and Ark has nothing to send that could get lost. Reports and renewals show the pair too and do not change it. This finds a copied certificate only when both holders connect. An agent whose certificate has ended enrolls again under the same identity with a new token and a new comparison, and keeps its history.
 
 **Revoking** takes effect at the next request. A request that is waiting for an order is ended at once and gets none. It ends access through the gateway in the same moment, and does not end a copied credential for direct access. So it has [five steps](../security/threat-model.md#1-compromised-agents), from the connection to a new repository, and Ark shows each one separately.
 
@@ -84,12 +86,12 @@ The agent opens every connection. No port is open on the machine, so it works be
 | --- | --- |
 | `POST /agent/v1/enroll` | Token and certificate request. The only call without a certificate |
 | `POST /agent/v1/renew` | New certificate |
-| `GET /agent/v1/orders?after=<number>` | Waits up to 50 seconds *(proposed)* for orders after this number |
+| `GET /agent/v1/orders?after=<number>` | Waits up to 50 seconds for orders after this number |
 | `POST /agent/v1/reports` | Heartbeat, results, progress, codes with fields, inventory, refusals. No text that a program printed. In batches with a running number |
 
 Orders form a numbered list for each agent. The agent stores an order on disk, then confirms its number with the next request. After a break it continues at its last number. A report with a number that was already received is ignored, so sending again is always safe.
 
-The agent endpoint has its own port, `8443` *(proposed)*, where `ark-server` itself ends TLS. A reverse proxy must pass this port through unopened, because it cannot show the agent's certificate to Ark in a way that others could not forge.
+The agent endpoint has its own port, `8443`, where `ark-server` itself ends TLS. A reverse proxy must pass this port through unopened, because it cannot show the agent's certificate to Ark in a way that others could not forge.
 
 ### Why this protocol
 

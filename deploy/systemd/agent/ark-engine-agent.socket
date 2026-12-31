@@ -1,0 +1,10 @@
+[Socket]
+ListenStream=/run/ark-engine-agent.sock
+SocketMode=0660
+SocketGroup=ark-agent
+Accept=yes
+MaxConnections=2
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

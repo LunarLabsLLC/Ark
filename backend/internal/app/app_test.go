@@ -166,7 +166,7 @@ func TestShutdownEndsARequestThatDoesNotFinish(t *testing.T) {
 	defer stop()
 	stopped := make(chan error, 1)
 	go func() { stopped <- a.Serve(ctx) }()
-	api, _ := listening(t, logs, stopped)
+	api, _, _ := listening(t, logs, stopped)
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, api, nil)
 	if err != nil {
 		t.Fatal(err)

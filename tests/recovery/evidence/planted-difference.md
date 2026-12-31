@@ -1,6 +1,6 @@
 # recovery-runner-finds-difference
 
-Run 2026-12-30T23:41:31Z. Each line is one run of `tests/recovery/run.sh debian` against VersityGW. `PLANT` changes the restored `web` in its directory `files`, so `..` is the top directory of the repository. `RESTORE` adds the option to the restore of `web`. The runner has to end with 1, for this one difference and no other. A hard link between the two restores is a difference of both, so it counts twice
+Run 2026-12-31T00:06:16Z. Each line is one run of `tests/recovery/run.sh debian` against VersityGW. `PLANT` changes the restored `web` in its directory `files`, so `..` is the top directory of the repository. `RESTORE` adds the option to the restore of `web`. The runner has to end with 1, for this one difference and no other. A hard link between the two restores is a difference of both, so it counts twice
 
 | Changed | Has to be named | Named | Differences | Exit code | |
 | --- | --- | --- | --- | --- | --- |

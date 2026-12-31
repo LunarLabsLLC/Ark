@@ -36,9 +36,13 @@ place() { docker volume inspect -f '{{.Mountpoint}}' "$1-$id"; }
 compare() { sudo python3 -I "$bed/compare.py" "$(place source)/$1" "$(place restored)/$2/srv/$1"; }
 lost() {
   [ "$(wc -l < "$1")" = 16 ] || echo "the comparison did not finish"
-  sed -E '/ \| ([1-9][0-9]*) of \1 \|$/d; /^\| (every other attribute|links from outside the folder) \| none \|$/d; s/^\| (.*) \| .*$/\1/' "$1"
+  sed -E '/^\| links from outside the folder \|/!{/ \| ([1-9][0-9]*) of \1 \|$/d}; /^\| (every other attribute|links from outside the folder) \| none \|$/d; s/^\| (.*) \| .*$/\1/' "$1"
 }
 tried() { s3 "$1" "${server/ark:ark-at-test/$login}/$bucket/$2" "" -o /dev/null -w '%{http_code}' 2>/dev/null; }
+read_id() {
+  local answer repository_id
+  answer="$(on "$1" "$2")" && repository_id="$(jq -er .id <<< "$answer" 2>/dev/null)" && [[ "$repository_id" =~ ^[0-9a-f]{64}$ ]] && echo "$repository_id" || echo "the read failed"
+}
 joined() { paste -sd'|' | sed 's/|/, /g; s/^$/none/'; }
 missing() {
   printf '\n**Without %s.** %s\n' "$1" "${5:-Nothing else is changed}"
@@ -103,9 +107,10 @@ KIT
     for key in $(s3 GET "$server/$bucket?list-type=2&prefix=$name/keys/" | grep -oP '(?<=<Key>)[^<]+'); do s3 GET "$server/$bucket/$key" "" -o "$work/kit/$key"; done
     open="restic -q -r s3:$inside/$bucket/$name --password-file /dev/stdin"
     short="$(on source "$open key list --json" < "$work/kit/recovery-password" | jq -r '.[] | select(.current).id')"
+    repository="$(read_id source "$open cat config" < "$work/kit/recovery-password")"
     cat <<KIT
 ${name}_address=s3:$inside/$bucket/$name
-${name}_id=$(on source "$open cat config" < "$work/kit/recovery-password" | jq -r .id)
+${name}_id=$repository
 ${name}_recovery_key_file=$(cd "$work/kit/$name/keys" && echo "$short"*)
 ${name}_recovery_generation=1
 KIT
@@ -159,7 +164,7 @@ row "old credential before the restore: message and exit code" "$says" "$refusal
 for name in web db; do
   row "$name: exit code of the restore" 0 "${restored[$name]}"
   row "$name: ID in the inventory is a repository ID" yes "$([[ "$(sed -n "s/^${name}_id=//p" "$work/kit/inventory")" =~ ^[0-9a-f]{64}$ ]] && echo yes || echo no)"
-  row "$name: ID of the repository is the one in the inventory" "$(sed -n "s/^${name}_id=//p" "$work/kit/inventory")" "$(on empty ". /root/kit/inventory && restic -q -r \$${name}_address --no-lock --password-file /root/kit/recovery-password cat config" | jq -r .id)"
+  row "$name: ID of the repository is the one in the inventory" "$(sed -n "s/^${name}_id=//p" "$work/kit/inventory")" "$(read_id empty ". /root/kit/inventory && restic -q -r \$${name}_address --no-lock --password-file /root/kit/recovery-password cat config")"
   row "$name: checks that found a difference to the source" none "$(lost "$work/kept-$name" | joined)"
 done
 row "answers to the new credential when it writes an object and deletes \`config\`" "403 403" "$(tried PUT web/data/new) $(tried DELETE web/config)"

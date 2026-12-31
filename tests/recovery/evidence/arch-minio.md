@@ -1,6 +1,6 @@
 # Cold restore of two repositories: arch, minio
 
-- Run 2026-12-30T23:40:17Z
+- Run 2026-12-31T00:04:40Z
 - Machines: Arch Linux, systemd 263 (263-1-arch), image from `archlinux:base@sha256:2ae190ae22928877ca9c8c3b6f4843db3462597fea2c376958402e05715f731c`
 - Kernel: Linux 7.0.0-44-generic x86_64. **Containers share the kernel of their host.** The host runs Ubuntu 24.04.4 LTS with Linux 7.0.0-44-generic and these security modules: lockdown,capability,landlock,yama,apparmor,bpf,ima,evm. The machines run privileged, so SELinux and AppArmor are untested
 - Storage: minio version RELEASE.2026-12-21T00-09-29Z (commit-id=5202b624ab7ae8aea72f1eb8ec60040f5a176ab4), image `cgr.dev/chainguard/minio@sha256:a983f12acfd924339915814eac52147034055aaf58d3f1374f1f51dd4a1bc8e9`
@@ -26,34 +26,34 @@ secret > /root/custodian-key; truncate -s 4M /srv/db/files/vault.luks
 cryptsetup luksFormat --batch-mode --type luks1 --pbkdf-force-iterations 1000 /srv/db/files/vault.luks /root/custodian-key
 ls -lAb /srv/db/files
 total 3164
--rw-r--r--+ 1 root root       4 Dec 30 23:40 acl
-lrwxrwxrwx  1 root root       7 Dec 30 23:40 broken -> nowhere
--rw-r--r--  1 root root       2 Dec 30 23:40 byte\377
--rw-r--r--  1 root root   43320 Dec 30 23:40 capability
-crw-r--r--  1 root root    1, 3 Dec 30 23:40 device
-prw-r--r--  1 root root       0 Dec 30 23:40 fifo
-drwxr-x---+ 2 root root    4096 Dec 30 23:40 folder
--rw-r--r--  2 root root       5 Dec 30 23:40 hard
--rw-r--r--  2 root root       5 Dec 30 23:40 hard2
--rw-r--r--  1 root root       2 Dec 30 23:40 line\nbreak
-lrwxrwxrwx  1 root root       5 Dec 30 23:40 link -> owner
--rw-r--r--  1 root root 1048576 Dec 30 23:40 origin
--rw-------  1 1234 2345       6 Dec 30 23:40 owner
--rwsr-xr-x  1 root root       7 Dec 30 23:40 setuid
--rw-r--r--  1 root root 8388608 Dec 30 23:40 sparse
+-rw-r--r--+ 1 root root       4 Dec 31 00:04 acl
+lrwxrwxrwx  1 root root       7 Dec 31 00:04 broken -> nowhere
+-rw-r--r--  1 root root       2 Dec 31 00:04 byte\377
+-rw-r--r--  1 root root   43320 Dec 31 00:04 capability
+crw-r--r--  1 root root    1, 3 Dec 31 00:04 device
+prw-r--r--  1 root root       0 Dec 31 00:04 fifo
+drwxr-x---+ 2 root root    4096 Dec 31 00:04 folder
+-rw-r--r--  2 root root       5 Dec 31 00:04 hard
+-rw-r--r--  2 root root       5 Dec 31 00:04 hard2
+-rw-r--r--  1 root root       2 Dec 31 00:04 line\nbreak
+lrwxrwxrwx  1 root root       5 Dec 31 00:04 link -> owner
+-rw-r--r--  1 root root 1048576 Dec 31 00:04 origin
+-rw-------  1 1234 2345       6 Dec 31 00:04 owner
+-rwsr-xr-x  1 root root       7 Dec 31 00:04 setuid
+-rw-r--r--  1 root root 8388608 Dec 31 00:04 sparse
 -rw-r--r--  1 root root       5 Feb  3  2024 time
--rw-r--r--  1 root root       8 Dec 30 23:40 trusted
--rw-r--r--  1 root root       5 Dec 30 23:40 user
--rw-r--r--  1 root root 4194304 Dec 30 23:40 vault.luks
-source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://minio:9000/ark-jmcayr-arch-minio/web --password-file /root/daily-web init
-created restic repository 017cacb6a8 at s3:http://minio:9000/ark-jmcayr-arch-minio/web
+-rw-r--r--  1 root root       8 Dec 31 00:04 trusted
+-rw-r--r--  1 root root       5 Dec 31 00:04 user
+-rw-r--r--  1 root root 4194304 Dec 31 00:04 vault.luks
+source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://minio:9000/ark-s2chs8-arch-minio/web --password-file /root/daily-web init
+created restic repository b58ccfad04 at s3:http://minio:9000/ark-s2chs8-arch-minio/web
 
 Please note that knowledge of your password is required to access
 the repository. Losing your password means that your data is
 irrecoverably lost.
-source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://minio:9000/ark-jmcayr-arch-minio/web --password-file /root/daily-web key add --new-password-file /dev/stdin
-saved new key with ID 5555b4a7b6d4730a12ebef4e5d7c2b4af0c5c6dc54c645de4f0acbe5887926af
-source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://minio:9000/ark-jmcayr-arch-minio/web --password-file /root/daily-web backup /srv/web
+source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://minio:9000/ark-s2chs8-arch-minio/web --password-file /root/daily-web key add --new-password-file /dev/stdin
+saved new key with ID 61a2daf81e976aff003e9f3d02571e85f2558448fd3bc590690db50929fcb10b
+source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://minio:9000/ark-s2chs8-arch-minio/web --password-file /root/daily-web backup /srv/web
 no parent snapshot found, will read all files
 
 Files:          13 new,     0 changed,     0 unmodified
@@ -61,16 +61,16 @@ Dirs:            4 new,     0 changed,     0 unmodified
 Added to the repository: 2.050 MiB (1.021 MiB stored)
 
 processed 13 files, 9.041 MiB in 0:01
-snapshot a58a330d saved
-source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://minio:9000/ark-jmcayr-arch-minio/db --password-file /root/daily-db init
-created restic repository 9e3099467d at s3:http://minio:9000/ark-jmcayr-arch-minio/db
+snapshot 39a45a9f saved
+source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://minio:9000/ark-s2chs8-arch-minio/db --password-file /root/daily-db init
+created restic repository 11ea9461a0 at s3:http://minio:9000/ark-s2chs8-arch-minio/db
 
 Please note that knowledge of your password is required to access
 the repository. Losing your password means that your data is
 irrecoverably lost.
-source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://minio:9000/ark-jmcayr-arch-minio/db --password-file /root/daily-db key add --new-password-file /dev/stdin
-saved new key with ID e7dd573dc84a70874716c1f221e450f9c1021b4f209c665fe42ffa368fd8af4c
-source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://minio:9000/ark-jmcayr-arch-minio/db --password-file /root/daily-db backup /srv/db
+source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://minio:9000/ark-s2chs8-arch-minio/db --password-file /root/daily-db key add --new-password-file /dev/stdin
+saved new key with ID 7717e2666e11293b5d8352cd76d7a7fe117a402c76ebad58d70a58c291965c19
+source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://minio:9000/ark-s2chs8-arch-minio/db --password-file /root/daily-db backup /srv/db
 no parent snapshot found, will read all files
 
 Files:          14 new,     0 changed,     0 unmodified
@@ -78,20 +78,20 @@ Dirs:            4 new,     0 changed,     0 unmodified
 Added to the repository: 4.050 MiB (2.989 MiB stored)
 
 processed 14 files, 13.041 MiB in 0:00
-snapshot b91f92ef saved
+snapshot f9e75583 saved
 ```
 
-**The old credential is disabled,** done at 23:40:51Z. restic repeats the refusal until `timeout` ends it, so the cause is in the repeated lines and not in the last one. Then the machine is gone. Its files stay in a volume that only the comparison reads
+**The old credential is disabled,** done at 00:05:25Z. restic repeats the refusal until `timeout` ends it, so the cause is in the repeated lines and not in the last one. Then the machine is gone. Its files stay in a volume that only the comparison reads
 
 ```console
-source$ timeout 10 restic -r s3:http://minio:9000/ark-jmcayr-arch-minio/web --password-file /root/daily-web snapshots
-Stat(<config/>) returned error, retrying after 1.409655716s: Stat: Your account is disabled; please contact your administrator.
-Stat(<config/>) returned error, retrying after 1.378204339s: Stat: Your account is disabled; please contact your administrator.
-Stat(<config/>) returned error, retrying after 4.61410064s: Stat: Your account is disabled; please contact your administrator.
-Stat(<config/>) returned error, retrying after 4.874144157s: Stat: Your account is disabled; please contact your administrator.
+source$ timeout 10 restic -r s3:http://minio:9000/ark-s2chs8-arch-minio/web --password-file /root/daily-web snapshots
+Stat(<config/>) returned error, retrying after 1.369291343s: Stat: Your account is disabled; please contact your administrator.
+Stat(<config/>) returned error, retrying after 1.413827423s: Stat: Your account is disabled; please contact your administrator.
+Stat(<config/>) returned error, retrying after 3.833826247s: Stat: Your account is disabled; please contact your administrator.
+Stat(<config/>) returned error, retrying after 9.912370966s: Stat: Your account is disabled; please contact your administrator.
 signal terminated received, cleaning up 
 Fatal: unable to open config file: context canceled
-s3:http://minio:9000/ark-jmcayr-arch-minio/web
+s3:http://minio:9000/ark-s2chs8-arch-minio/web
 [exit code 124]
 ```
 
@@ -103,29 +103,29 @@ restic_sha256=0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
 storage='minio version RELEASE.2026-12-21T00-09-29Z (commit-id=5202b624ab7ae8aea72f1eb8ec60040f5a176ab4)'
 storage_account='user ark of the server, its password is with the operator'
 provider_key='none, the provider does not encrypt this bucket'
-web_address=s3:http://minio:9000/ark-jmcayr-arch-minio/web
-web_id=017cacb6a88464d2c556e67243a7c5031ef48f701608be18b88a58be3285d4d4
-web_recovery_key_file=5555b4a7b6d4730a12ebef4e5d7c2b4af0c5c6dc54c645de4f0acbe5887926af
+web_address=s3:http://minio:9000/ark-s2chs8-arch-minio/web
+web_id=b58ccfad04464caeb0f2b1150cc9ca9aa6e90c357aad735e33d9af37f5bab208
+web_recovery_key_file=61a2daf81e976aff003e9f3d02571e85f2558448fd3bc590690db50929fcb10b
 web_recovery_generation=1
-db_address=s3:http://minio:9000/ark-jmcayr-arch-minio/db
-db_id=9e3099467d7542b43638dc76c5d90c103b5d52d5b0839ee4807379fb7e916073
-db_recovery_key_file=e7dd573dc84a70874716c1f221e450f9c1021b4f209c665fe42ffa368fd8af4c
+db_address=s3:http://minio:9000/ark-s2chs8-arch-minio/db
+db_id=11ea9461a0501110a1c56650f9e533238348076fb99c1ff3b095ba1703cb36c3
+db_recovery_key_file=7717e2666e11293b5d8352cd76d7a7fe117a402c76ebad58d70a58c291965c19
 db_recovery_generation=1
 web_source_keys=none
 db_source_keys='LUKS key of vault.luks, with the custodian operations'
 ```
 
-**The empty machine,** started at 23:41:06Z, with a new credential that can only read
+**The empty machine,** started at 00:05:44Z, with a new credential that can only read
 
 ```console
 empty$ cd /root && . kit/inventory && echo "$restic_sha256  $restic_archive" | sha256sum -c - && bunzip2 < $restic_archive > /usr/local/bin/restic && chmod 755 /usr/local/bin/restic && restic version
 restic_0.20.0_linux_amd64.bz2: OK
 restic 0.20.0 compiled with go1.27.4 on linux/amd64
 empty$ . /root/kit/inventory && restic -r $web_address --no-lock --password-file /root/kit/recovery-password restore latest --target /restored/web
-restoring snapshot a58a330d of [/srv/web] at 2026-12-30 23:40:30.444903913 +0000 UTC by root@source to /restored/web
+restoring snapshot 39a45a9f of [/srv/web] at 2026-12-31 00:05:03.379157573 +0000 UTC by root@source to /restored/web
 Summary: Restored 21 files/dirs (9.041 MiB) in 0:00
 empty$ . /root/kit/inventory && restic -r $db_address --no-lock --password-file /root/kit/recovery-password restore latest --target /restored/db
-restoring snapshot b91f92ef of [/srv/db] at 2026-12-30 23:40:38.407989793 +0000 UTC by root@source to /restored/db
+restoring snapshot f9e75583 of [/srv/db] at 2026-12-31 00:05:09.715015301 +0000 UTC by root@source to /restored/db
 Summary: Restored 22 files/dirs (13.041 MiB) in 0:00
 ```
 
@@ -181,11 +181,11 @@ Not compared: access, change and birth times, inode flags such as `nodump`, the 
 | old credential before the restore: message and exit code | account is disabled 124 | account is disabled 124 | same |
 | web: exit code of the restore | 0 | 0 | same |
 | web: ID in the inventory is a repository ID | yes | yes | same |
-| web: ID of the repository is the one in the inventory | 017cacb6a88464d2c556e67243a7c5031ef48f701608be18b88a58be3285d4d4 | 017cacb6a88464d2c556e67243a7c5031ef48f701608be18b88a58be3285d4d4 | same |
+| web: ID of the repository is the one in the inventory | b58ccfad04464caeb0f2b1150cc9ca9aa6e90c357aad735e33d9af37f5bab208 | b58ccfad04464caeb0f2b1150cc9ca9aa6e90c357aad735e33d9af37f5bab208 | same |
 | web: checks that found a difference to the source | none | none | same |
 | db: exit code of the restore | 0 | 0 | same |
 | db: ID in the inventory is a repository ID | yes | yes | same |
-| db: ID of the repository is the one in the inventory | 9e3099467d7542b43638dc76c5d90c103b5d52d5b0839ee4807379fb7e916073 | 9e3099467d7542b43638dc76c5d90c103b5d52d5b0839ee4807379fb7e916073 | same |
+| db: ID of the repository is the one in the inventory | 11ea9461a0501110a1c56650f9e533238348076fb99c1ff3b095ba1703cb36c3 | 11ea9461a0501110a1c56650f9e533238348076fb99c1ff3b095ba1703cb36c3 | same |
 | db: checks that found a difference to the source | none | none | same |
 | answers to the new credential when it writes an object and deletes `config` | 403 403 | 403 403 | same |
 | the two sources are not equal to each other | yes | yes | same |
@@ -208,7 +208,7 @@ Fatal: Resolving password failed: Fatal: /root/none does not exist
 empty$ . /root/kit/inventory && timeout 30 restic -r $web_address --no-lock --no-cache --password-file /root/kit/recovery-password snapshots
 Fatal: repository does not exist: unable to open config file: Stat: The specified key does not exist.
 Is there a repository at the following location?
-s3:http://minio:9000/ark-jmcayr-arch-minio/web
+s3:http://minio:9000/ark-s2chs8-arch-minio/web
 [exit code 10]
 ```
 
@@ -224,18 +224,18 @@ Fatal: wrong password or no key found
 
 ```console
 empty$ . /root/kit/inventory && timeout 30 restic -r $web_address --no-lock --no-cache --password-file /root/kit/recovery-password snapshots
-Fatal: unable to open repository at s3:http://minio:9000/ark-jmcayr-arch-minio/web: s3.getCredentials: no credentials found. Use `-o s3.unsafe-anonymous-auth=true` for anonymous authentication
+Fatal: unable to open repository at s3:http://minio:9000/ark-s2chs8-arch-minio/web: s3.getCredentials: no credentials found. Use `-o s3.unsafe-anonymous-auth=true` for anonymous authentication
 [exit code 1]
 ```
 
 **Without the provider's own encryption key.** restic repeats the answer of the storage until `timeout` ends it. The cause is in the repeated lines, the last one names something else
 
 ```console
-empty$ timeout 10 restic -r s3:http://provider-jmcayr-arch-minio:9000/sealed/web --no-lock --password-file /root/kit/recovery-password snapshots
-Load(<key/d37f719a2c>, 0, 0) returned error, retrying after 645.809117ms: Server side encryption specified but KMS is not configured (KMS not configured for a server side encrypted objects)
-Load(<key/d37f719a2c>, 0, 0) returned error, retrying after 1.425067912s: Server side encryption specified but KMS is not configured (KMS not configured for a server side encrypted objects)
-Load(<key/d37f719a2c>, 0, 0) returned error, retrying after 2.592935498s: Server side encryption specified but KMS is not configured (KMS not configured for a server side encrypted objects)
-Load(<key/d37f719a2c>, 0, 0) returned error, retrying after 10.835830117s: Server side encryption specified but KMS is not configured (KMS not configured for a server side encrypted objects)
+empty$ timeout 10 restic -r s3:http://provider-s2chs8-arch-minio:9000/sealed/web --no-lock --password-file /root/kit/recovery-password snapshots
+Load(<key/08af879b11>, 0, 0) returned error, retrying after 691.289043ms: Server side encryption specified but KMS is not configured (KMS not configured for a server side encrypted objects)
+Load(<key/08af879b11>, 0, 0) returned error, retrying after 2.773955384s: Server side encryption specified but KMS is not configured (KMS not configured for a server side encrypted objects)
+Load(<key/08af879b11>, 0, 0) returned error, retrying after 2.827393263s: Server side encryption specified but KMS is not configured (KMS not configured for a server side encrypted objects)
+Load(<key/08af879b11>, 0, 0) returned error, retrying after 11.684295041s: Server side encryption specified but KMS is not configured (KMS not configured for a server side encrypted objects)
 signal terminated received, cleaning up 
 Fatal: wrong password or no key found
 [exit code 124]

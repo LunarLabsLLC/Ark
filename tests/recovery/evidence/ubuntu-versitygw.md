@@ -1,6 +1,6 @@
 # Cold restore of two repositories: ubuntu, versitygw
 
-- Run 2026-12-30T23:40:16Z
+- Run 2026-12-31T00:04:38Z
 - Machines: Ubuntu 26.04.1 LTS, systemd 259 (259.9-0ubuntu0.1), image from `ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd`
 - Kernel: Linux 7.0.0-44-generic x86_64. **Containers share the kernel of their host.** The host runs Ubuntu 24.04.4 LTS with Linux 7.0.0-44-generic and these security modules: lockdown,capability,landlock,yama,apparmor,bpf,ima,evm. The machines run privileged, so SELinux and AppArmor are untested
 - Storage: VersityGW v1.12.0, image `versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158`
@@ -26,72 +26,72 @@ secret > /root/custodian-key; truncate -s 4M /srv/db/files/vault.luks
 cryptsetup luksFormat --batch-mode --type luks1 --pbkdf-force-iterations 1000 /srv/db/files/vault.luks /root/custodian-key
 ls -lAb /srv/db/files
 total 3156
--rw-r--r--+ 1 root root       4 Dec 30 23:40 acl
-lrwxrwxrwx  1 root root       7 Dec 30 23:40 broken -> nowhere
--rw-r--r--  1 root root       2 Dec 30 23:40 byte\377
--rw-r--r--+ 1 root root   35288 Dec 30 23:40 capability
-crw-r--r--  1 root root    1, 3 Dec 30 23:40 device
-prw-r--r--  1 root root       0 Dec 30 23:40 fifo
-drwxr-x---+ 2 root root    4096 Dec 30 23:40 folder
--rw-r--r--  2 root root       5 Dec 30 23:40 hard
--rw-r--r--  2 root root       5 Dec 30 23:40 hard2
--rw-r--r--  1 root root       2 Dec 30 23:40 line\nbreak
-lrwxrwxrwx  1 root root       5 Dec 30 23:40 link -> owner
--rw-r--r--  1 root root 1048576 Dec 30 23:40 origin
--rw-------  1 1234 2345       6 Dec 30 23:40 owner
--rwsr-xr-x  1 root root       7 Dec 30 23:40 setuid
--rw-r--r--  1 root root 8388608 Dec 30 23:40 sparse
+-rw-r--r--+ 1 root root       4 Dec 31 00:04 acl
+lrwxrwxrwx  1 root root       7 Dec 31 00:04 broken -> nowhere
+-rw-r--r--  1 root root       2 Dec 31 00:04 byte\377
+-rw-r--r--+ 1 root root   35288 Dec 31 00:04 capability
+crw-r--r--  1 root root    1, 3 Dec 31 00:04 device
+prw-r--r--  1 root root       0 Dec 31 00:04 fifo
+drwxr-x---+ 2 root root    4096 Dec 31 00:04 folder
+-rw-r--r--  2 root root       5 Dec 31 00:04 hard
+-rw-r--r--  2 root root       5 Dec 31 00:04 hard2
+-rw-r--r--  1 root root       2 Dec 31 00:04 line\nbreak
+lrwxrwxrwx  1 root root       5 Dec 31 00:04 link -> owner
+-rw-r--r--  1 root root 1048576 Dec 31 00:04 origin
+-rw-------  1 1234 2345       6 Dec 31 00:04 owner
+-rwsr-xr-x  1 root root       7 Dec 31 00:04 setuid
+-rw-r--r--  1 root root 8388608 Dec 31 00:04 sparse
 -rw-r--r--  1 root root       5 Feb  3  2024 time
--rw-r--r--+ 1 root root       8 Dec 30 23:40 trusted
--rw-r--r--+ 1 root root       5 Dec 30 23:40 user
--rw-r--r--  1 root root 4194304 Dec 30 23:40 vault.luks
-source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://versitygw:7070/ark-pxis6e-ubuntu-versitygw/web --password-file /root/daily-web init
-created restic repository 14469ee97a at s3:http://versitygw:7070/ark-pxis6e-ubuntu-versitygw/web
+-rw-r--r--+ 1 root root       8 Dec 31 00:04 trusted
+-rw-r--r--+ 1 root root       5 Dec 31 00:04 user
+-rw-r--r--  1 root root 4194304 Dec 31 00:04 vault.luks
+source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://versitygw:7070/ark-2doksc-ubuntu-versitygw/web --password-file /root/daily-web init
+created restic repository 6ce70a9a71 at s3:http://versitygw:7070/ark-2doksc-ubuntu-versitygw/web
 
 Please note that knowledge of your password is required to access
 the repository. Losing your password means that your data is
 irrecoverably lost.
-source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://versitygw:7070/ark-pxis6e-ubuntu-versitygw/web --password-file /root/daily-web key add --new-password-file /dev/stdin
-saved new key with ID 63000e1eb94437afc8508c76db01865c3a7f97fb3316f20f461b22e4f5fec52b
-source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://versitygw:7070/ark-pxis6e-ubuntu-versitygw/web --password-file /root/daily-web backup /srv/web
+source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://versitygw:7070/ark-2doksc-ubuntu-versitygw/web --password-file /root/daily-web key add --new-password-file /dev/stdin
+saved new key with ID 3c95de1103205d380ac5be4398340170d5aa975087f5c1dbefcd97c42d42e704
+source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://versitygw:7070/ark-2doksc-ubuntu-versitygw/web --password-file /root/daily-web backup /srv/web
 no parent snapshot found, will read all files
 
 Files:          13 new,     0 changed,     0 unmodified
 Dirs:            4 new,     0 changed,     0 unmodified
 Added to the repository: 2.042 MiB (1.015 MiB stored)
 
-processed 13 files, 9.034 MiB in 0:00
-snapshot 76144daa saved
-source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://versitygw:7070/ark-pxis6e-ubuntu-versitygw/db --password-file /root/daily-db init
-created restic repository 2b47bf1d7c at s3:http://versitygw:7070/ark-pxis6e-ubuntu-versitygw/db
+processed 13 files, 9.034 MiB in 0:01
+snapshot de6fcddb saved
+source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://versitygw:7070/ark-2doksc-ubuntu-versitygw/db --password-file /root/daily-db init
+created restic repository f61a9fa875 at s3:http://versitygw:7070/ark-2doksc-ubuntu-versitygw/db
 
 Please note that knowledge of your password is required to access
 the repository. Losing your password means that your data is
 irrecoverably lost.
-source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://versitygw:7070/ark-pxis6e-ubuntu-versitygw/db --password-file /root/daily-db key add --new-password-file /dev/stdin
-saved new key with ID 773ac851933325765a0e6f26e46c3c88e72ed7b90bf9e888fad73129dae15719
-source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://versitygw:7070/ark-pxis6e-ubuntu-versitygw/db --password-file /root/daily-db backup /srv/db
+source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://versitygw:7070/ark-2doksc-ubuntu-versitygw/db --password-file /root/daily-db key add --new-password-file /dev/stdin
+saved new key with ID 29c29f7aa0c393b9bc9408c83728709b1250f255eea4475c3fd55f95e0c8d58c
+source$ systemd-run --quiet --wait --pipe --collect -p NoNewPrivileges=yes -p 'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_ADMIN' -E HOME=/root -E AWS_ACCESS_KEY_ID -E AWS_SECRET_ACCESS_KEY restic -r s3:http://versitygw:7070/ark-2doksc-ubuntu-versitygw/db --password-file /root/daily-db backup /srv/db
 no parent snapshot found, will read all files
 
 Files:          14 new,     0 changed,     0 unmodified
 Dirs:            4 new,     0 changed,     0 unmodified
-Added to the repository: 4.543 MiB (2.983 MiB stored)
+Added to the repository: 4.043 MiB (2.983 MiB stored)
 
 processed 14 files, 13.034 MiB in 0:01
-snapshot f1ae162e saved
+snapshot de77a21e saved
 ```
 
-**The old credential is deleted,** done at 23:40:41Z. restic repeats the refusal until `timeout` ends it, so the cause is in the repeated lines and not in the last one. Then the machine is gone. Its files stay in a volume that only the comparison reads
+**The old credential is deleted,** done at 00:05:06Z. restic repeats the refusal until `timeout` ends it, so the cause is in the repeated lines and not in the last one. Then the machine is gone. Its files stay in a volume that only the comparison reads
 
 ```console
-source$ timeout 10 restic -r s3:http://versitygw:7070/ark-pxis6e-ubuntu-versitygw/web --password-file /root/daily-web snapshots
-Stat(<config/>) returned error, retrying after 860.236288ms: Stat: The AWS Access Key Id you provided does not exist in our records.
-Stat(<config/>) returned error, retrying after 1.487562128s: Stat: The AWS Access Key Id you provided does not exist in our records.
-Stat(<config/>) returned error, retrying after 4.803059265s: Stat: The AWS Access Key Id you provided does not exist in our records.
-Stat(<config/>) returned error, retrying after 9.029065326s: Stat: The AWS Access Key Id you provided does not exist in our records.
+source$ timeout 10 restic -r s3:http://versitygw:7070/ark-2doksc-ubuntu-versitygw/web --password-file /root/daily-web snapshots
+Stat(<config/>) returned error, retrying after 1.434068649s: Stat: The AWS Access Key Id you provided does not exist in our records.
+Stat(<config/>) returned error, retrying after 1.519325603s: Stat: The AWS Access Key Id you provided does not exist in our records.
+Stat(<config/>) returned error, retrying after 5.873407724s: Stat: The AWS Access Key Id you provided does not exist in our records.
+Stat(<config/>) returned error, retrying after 9.17656876s: Stat: The AWS Access Key Id you provided does not exist in our records.
 signal terminated received, cleaning up 
 Fatal: unable to open config file: context canceled
-s3:http://versitygw:7070/ark-pxis6e-ubuntu-versitygw/web
+s3:http://versitygw:7070/ark-2doksc-ubuntu-versitygw/web
 [exit code 124]
 ```
 
@@ -103,29 +103,29 @@ restic_sha256=0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
 storage='VersityGW v1.12.0'
 storage_account='user ark of the server, its password is with the operator'
 provider_key='none, the provider does not encrypt this bucket'
-web_address=s3:http://versitygw:7070/ark-pxis6e-ubuntu-versitygw/web
-web_id=14469ee97a801e458dc49f0c111947f6d1682c2d05590ce1fe48261d722ba7f3
-web_recovery_key_file=63000e1eb94437afc8508c76db01865c3a7f97fb3316f20f461b22e4f5fec52b
+web_address=s3:http://versitygw:7070/ark-2doksc-ubuntu-versitygw/web
+web_id=6ce70a9a712c9c0f8d7b798bc93558688b513146c21f32dea87c5d421706db46
+web_recovery_key_file=3c95de1103205d380ac5be4398340170d5aa975087f5c1dbefcd97c42d42e704
 web_recovery_generation=1
-db_address=s3:http://versitygw:7070/ark-pxis6e-ubuntu-versitygw/db
-db_id=2b47bf1d7c019e1703aeaebf475de8f6220ef5cefcdfed3540e5592307406303
-db_recovery_key_file=773ac851933325765a0e6f26e46c3c88e72ed7b90bf9e888fad73129dae15719
+db_address=s3:http://versitygw:7070/ark-2doksc-ubuntu-versitygw/db
+db_id=f61a9fa8756f26bfe76c860dca53e13224e08b818c3595ad4ac1122a3a243ce3
+db_recovery_key_file=29c29f7aa0c393b9bc9408c83728709b1250f255eea4475c3fd55f95e0c8d58c
 db_recovery_generation=1
 web_source_keys=none
 db_source_keys='LUKS key of vault.luks, with the custodian operations'
 ```
 
-**The empty machine,** started at 23:40:52Z, with a new credential that can only read
+**The empty machine,** started at 00:05:19Z, with a new credential that can only read
 
 ```console
 empty$ cd /root && . kit/inventory && echo "$restic_sha256  $restic_archive" | sha256sum -c - && bunzip2 < $restic_archive > /usr/local/bin/restic && chmod 755 /usr/local/bin/restic && restic version
 restic_0.20.0_linux_amd64.bz2: OK
 restic 0.20.0 compiled with go1.27.4 on linux/amd64
 empty$ . /root/kit/inventory && restic -r $web_address --no-lock --password-file /root/kit/recovery-password restore latest --target /restored/web
-restoring snapshot 76144daa of [/srv/web] at 2026-12-30 23:40:25.687209574 +0000 UTC by root@source to /restored/web
+restoring snapshot de6fcddb of [/srv/web] at 2026-12-31 00:04:53.009460696 +0000 UTC by root@source to /restored/web
 Summary: Restored 21 files/dirs (9.034 MiB) in 0:00
 empty$ . /root/kit/inventory && restic -r $db_address --no-lock --password-file /root/kit/recovery-password restore latest --target /restored/db
-restoring snapshot f1ae162e of [/srv/db] at 2026-12-30 23:40:35.197877704 +0000 UTC by root@source to /restored/db
+restoring snapshot de77a21e of [/srv/db] at 2026-12-31 00:04:59.9586476 +0000 UTC by root@source to /restored/db
 Summary: Restored 22 files/dirs (13.034 MiB) in 0:00
 ```
 
@@ -181,11 +181,11 @@ Not compared: access, change and birth times, inode flags such as `nodump`, the 
 | old credential before the restore: message and exit code | does not exist in our records 124 | does not exist in our records 124 | same |
 | web: exit code of the restore | 0 | 0 | same |
 | web: ID in the inventory is a repository ID | yes | yes | same |
-| web: ID of the repository is the one in the inventory | 14469ee97a801e458dc49f0c111947f6d1682c2d05590ce1fe48261d722ba7f3 | 14469ee97a801e458dc49f0c111947f6d1682c2d05590ce1fe48261d722ba7f3 | same |
+| web: ID of the repository is the one in the inventory | 6ce70a9a712c9c0f8d7b798bc93558688b513146c21f32dea87c5d421706db46 | 6ce70a9a712c9c0f8d7b798bc93558688b513146c21f32dea87c5d421706db46 | same |
 | web: checks that found a difference to the source | none | none | same |
 | db: exit code of the restore | 0 | 0 | same |
 | db: ID in the inventory is a repository ID | yes | yes | same |
-| db: ID of the repository is the one in the inventory | 2b47bf1d7c019e1703aeaebf475de8f6220ef5cefcdfed3540e5592307406303 | 2b47bf1d7c019e1703aeaebf475de8f6220ef5cefcdfed3540e5592307406303 | same |
+| db: ID of the repository is the one in the inventory | f61a9fa8756f26bfe76c860dca53e13224e08b818c3595ad4ac1122a3a243ce3 | f61a9fa8756f26bfe76c860dca53e13224e08b818c3595ad4ac1122a3a243ce3 | same |
 | db: checks that found a difference to the source | none | none | same |
 | answers to the new credential when it writes an object and deletes `config` | 403 403 | 403 403 | same |
 | the two sources are not equal to each other | yes | yes | same |
@@ -208,7 +208,7 @@ Fatal: Resolving password failed: Fatal: /root/none does not exist
 empty$ . /root/kit/inventory && timeout 30 restic -r $web_address --no-lock --no-cache --password-file /root/kit/recovery-password snapshots
 Fatal: repository does not exist: unable to open config file: Stat: The specified key does not exist.
 Is there a repository at the following location?
-s3:http://versitygw:7070/ark-pxis6e-ubuntu-versitygw/web
+s3:http://versitygw:7070/ark-2doksc-ubuntu-versitygw/web
 [exit code 10]
 ```
 
@@ -224,7 +224,7 @@ Fatal: wrong password or no key found
 
 ```console
 empty$ . /root/kit/inventory && timeout 30 restic -r $web_address --no-lock --no-cache --password-file /root/kit/recovery-password snapshots
-Fatal: unable to open repository at s3:http://versitygw:7070/ark-pxis6e-ubuntu-versitygw/web: s3.getCredentials: no credentials found. Use `-o s3.unsafe-anonymous-auth=true` for anonymous authentication
+Fatal: unable to open repository at s3:http://versitygw:7070/ark-2doksc-ubuntu-versitygw/web: s3.getCredentials: no credentials found. Use `-o s3.unsafe-anonymous-auth=true` for anonymous authentication
 [exit code 1]
 ```
 

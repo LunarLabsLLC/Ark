@@ -127,3 +127,29 @@ On Debian I used `ARK_RECOVERY_PLANT` in the unchanged runner. In `/restored/web
 **N4.** [The exclusions](/home/luna/Ark/tests/recovery/drill.sh:151) are accurate but incomplete. I changed the access time to 1999 and set `nodump`. The change time moved, the modification time stayed and the comparison passed. **Birth time** also differs on ext4 and is omitted. The mode check skips symlinks. The hard-link limit is above. I measured `sparse` going from 8 to 16,384 blocks and `vault.luks` from 4,096 to 8,192. The reported KiB include two parent directories on restore and one at source. Counting just the two trees on Debian gave 22,712 versus 4,288 KiB.
 
 **N5 and N6.** [Readiness](/home/luna/Ark/docs/readiness.md:17) still says CI has not run on the fixes. I checked [run 52802840318](https://github.com/LunarLabsLLC/Ark/actions/runs/52802840318) on `19f99fa`. Both recovery steps passed. Both restic archives are now [pinned](/home/luna/Ark/tests/recovery/restic.sha256). Changing one digit of the 0.20.0 pin in the sandbox stopped the runner with exit 1 even with the archive cached.
+
+## Re-check of 1e663fa (Astra)
+
+**G1’s cold-restore precondition is still blocked · 2026-12-30.** All four reproductions from my last review now stop the runner. Two narrower cases still pass. Both were planted in sandbox copies. I found neither in the committed evidence.
+
+### B3 · A failed ID read still passes if it printed the ID
+
+[drill.sh:161–162](/home/luna/Ark/tests/recovery/drill.sh:161) checks the shape of the inventory ID and compares the two strings. It ignores the exit status of the read and of `jq`. [The inventory read](/home/luna/Ark/tests/recovery/drill.sh:108) also uses the output without checking the status.
+
+On Debian with VersityGW I let the real `db` read on the empty machine print its answer, then made the call return 1. In a second run it also printed an error after the JSON. Even with `jq: parse error: Invalid numeric literal`, both ID rows said `same`, the drill said `Differences: 0` and the runner exited 0. Require both pipelines to succeed before using either ID. Keep the length and equality checks.
+
+### B1 · Matching outside link counts can hide different links
+
+[compare.py:64–65](/home/luna/Ark/tests/recovery/compare.py:64) records the number of names outside each root. [Line 78](/home/luna/Ark/tests/recovery/compare.py:78) compares the two numbers, so one outside link on each side counts as a match.
+
+This needs a changed source fixture. Before backup I linked `/srv/web/files/time` to `/srv/also-web`. After restore I linked the restored file to `/restored/different-name`. Both had two links and just one name under the root. Debian with VersityGW said `links from outside the folder | 1 of 1`, `Differences: 0`, exit 0.
+
+In a second variant each source `time` file had its own outside link. I joined the two restored `time` files to each other. Both cold-restore comparisons passed. The later checks on copies of `db` caught that variant. For these self-contained fixtures, require **no** outside links on either side. [drill.sh:39](/home/luna/Ark/tests/recovery/drill.sh:39) should accept only `none` for this row.
+
+### What the fixes catch
+
+- **B1.** I joined the two restored `time` files again on Debian and put the directory time back. MinIO and VersityGW each named both trees, counted exactly two differences and exited 1. A third link to the `hard` pair and an outside link to the dangling symlink were also detected.
+- **B3.** Two empty `db` reads failed the new inventory row. On Arch the skipped `setfacl` call gave `the copy or the change failed`. On Debian the missing `chattr` stopped the optional plant immediately. Each run exited 1. Matching 63-digit IDs also failed the format check.
+- **N4 and N5.** [The evidence](/home/luna/Ark/tests/recovery/evidence/debian-minio.md:174) now names birth time and symlink mode. The two trees alone measure 22,712 and 4,288 KiB on Debian. [Readiness](/home/luna/Ark/docs/readiness.md:17) records the previous CI run and review.
+
+**Run record.** Both attempts at `maid test-recovery` encountered paused Docker containers and exited 1, with four and five of the eight drills passing. I ran the two unchanged scripts separately. `finds-difference.sh` found all eight cases and `run.sh` passed all eight combinations, 16 restores. Both exited 0. The version lines, exclusions and tables matched the committed evidence after normalizing IDs. All 16 trees said `none` for outside links. I also checked the [CI recovery job](https://github.com/LunarLabsLLC/Ark/actions/runs/52864195385) on `1e663fa`. Both steps passed. All my runs and changed copies stayed in `ark-astra-25-1e663fa`, now deleted. Only this review changed in the checkout.

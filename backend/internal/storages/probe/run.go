@@ -128,15 +128,15 @@ func (r *run) ask(ctx context.Context, identity string, request s3.Request) (ans
 	request.Object = r.test.Object
 	var sent error
 	err = database.Once(ctx, r.pool, func(tx pgx.Tx) error {
-		if err := r.Held(ctx, tx); err != nil {
-			return err
-		}
 		key, opened, err := credential.Open(ctx, tx, r.vault, r.OrgID, r.keys[identity])
 		if err != nil {
 			return err
 		}
 		if !opened {
 			return errClosed
+		}
+		if err := r.Held(ctx, tx); err != nil {
+			return err
 		}
 		short, cancel := context.WithTimeout(ctx, longestRequest)
 		defer cancel()

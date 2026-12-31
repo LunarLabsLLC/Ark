@@ -196,7 +196,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 | `audit-change-as-application` | `UPDATE`, `DELETE` and `TRUNCATE` with the real database user: permission denied |
 | `audit-crash-after-intent` | After its lease the storage test of a server that is gone is "unknown", and nothing repeats it by itself. The start of another server does not end a test that still runs |
 | `job-intent-and-result` | Without its event no job is stored. A server is killed between intent and result: the intent stays the only event and the job is in the list of open jobs, before and after its lease. A job with a result has exactly one of each and is not in the list |
-| `job-lost-is-unknown` | A lease is renewed with each step. When it ends, the job is "unknown", its server sends nothing more, and there is never a second attempt |
+| `job-lost-is-unknown` | A lease is renewed with each step. When it ends, the job is "unknown", its server sends nothing more, also when it waited for the credential at that moment, and there is never a second attempt |
 | `job-late-result` | A result for an attempt that is closed, or whose lease has ended, a good one and a bad one: it is kept and cannot be changed. The job, the storage, its credentials and the log are the same as before |
 | `job-result-without-answer` | The commit of a result does not arrive, and the next one arrives but its answer is lost: the server reports until it has an answer. The result is stored once, and it is late only when the lease had ended |
 

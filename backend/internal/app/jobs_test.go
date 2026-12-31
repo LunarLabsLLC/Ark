@@ -146,6 +146,18 @@ func TestA10Jobs(t *testing.T) {
 		if tries := s.value(`SELECT count(*)::text FROM job_attempts WHERE job_id = $1`, lost.ID); tries != "1" || p.job().State != "unknown" {
 			t.Errorf("the job is %s after %s attempts, so something repeats it", p.job().State, tries)
 		}
+		late := s.register(s.home)
+		tx := s.locks(`SELECT 1 FROM bucket_owners WHERE bucket = $1 FOR UPDATE`, late.bucket)
+		late.sends()
+		s.waitsFor(tx)
+		other.endLeases()
+		if err := tx.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		s.waits("the late result", `SELECT count(*) = 2 FROM late_results`)
+		if seen := late.seen(); len(seen) != 0 {
+			t.Errorf("a job that lost its lease before its credential was open sent %d requests", len(seen))
+		}
 		refusedBy(t, s.pool, historyStays, `UPDATE jobs SET state = 'queued'`)
 		refusedBy(t, s.pool, historyStays, `UPDATE job_attempts SET outcome = NULL, finished_at = NULL`)
 	})

@@ -173,6 +173,19 @@ func (s *Server) Hold(t *testing.T, number int) (reached <-chan struct{}, releas
 	return arrived, release
 }
 
+func (s *Server) HoldAll(t *testing.T) (reached <-chan string, release func()) {
+	t.Helper()
+	arrived, free := make(chan string, 1000), make(chan struct{})
+	release = sync.OnceFunc(func() { close(free) })
+	t.Cleanup(release)
+	s.Before(func(asked Request) http.HandlerFunc {
+		arrived <- asked.Key
+		<-free
+		return nil
+	})
+	return arrived, release
+}
+
 func Fail(status int, code, message string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/xml")

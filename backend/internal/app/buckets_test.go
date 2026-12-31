@@ -203,7 +203,7 @@ func TestA6(t *testing.T) {
 		p.unattended = true
 		p.order()
 		p.unattended = false
-		<-reached
+		await(t, reached)
 		stopped := make(chan error, 1)
 		go func() {
 			_, err := s.command("record-pbs-bucket", s3test.Provider, p.bucket)

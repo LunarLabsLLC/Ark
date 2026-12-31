@@ -33,15 +33,10 @@ func TestA10Jobs(t *testing.T) {
 		for range 2 * worker.AtOnce {
 			places = append(places, s.register(s.organization()))
 		}
-		reached, free := make(chan struct{}, 100*wholeTest), make(chan struct{})
-		s.store.Before(func(s3test.Request) http.HandlerFunc {
-			reached <- struct{}{}
-			<-free
-			return nil
-		})
+		reached, release := s.store.HoldAll(t)
 		for _, p := range places {
 			p.sends()
-			<-reached
+			await(t, reached)
 		}
 		waiting := s.register(s.organization())
 		waiting.sends()
@@ -55,7 +50,7 @@ func TestA10Jobs(t *testing.T) {
 		}
 		toldJob(t, "without a place", waiting.job(), "queued", "none", false)
 		places = append(places, waiting)
-		close(free)
+		release()
 		s.tested()
 
 		s.store.Before(nil)
@@ -99,8 +94,12 @@ func TestA10Jobs(t *testing.T) {
 		leases := make(chan time.Time, 100)
 		s.store.Before(func(s3test.Request) http.HandlerFunc {
 			var until time.Time
-			if err := s.pool.QueryRow(t.Context(), `SELECT lease_until FROM job_attempts WHERE outcome IS NULL`).Scan(&until); err != nil {
+			var left time.Duration
+			if err := s.pool.QueryRow(t.Context(), `SELECT lease_until, lease_until - clock_timestamp() FROM job_attempts WHERE outcome IS NULL`).Scan(&until, &left); err != nil {
 				t.Error(err)
+			}
+			if left > 2*time.Minute || left < time.Minute {
+				t.Errorf("at a request the lease ends in %s, want 2 minutes", left)
 			}
 			leases <- until
 			return nil
@@ -121,7 +120,7 @@ func TestA10Jobs(t *testing.T) {
 		p := s.register(s.home)
 		reached, release := s.store.Hold(t, halfway)
 		p.sends()
-		<-reached
+		await(t, reached)
 		other := s.another()
 		other.sweeps()
 		toldJob(t, "with a lease", p.job(), "running", "open", true)
@@ -157,7 +156,7 @@ func TestA10Jobs(t *testing.T) {
 		kill := s.processOn(dataDir)
 		reached, release := s.store.Hold(t, halfway)
 		p.sends()
-		<-reached
+		await(t, reached)
 		beside := s.anotherOn(dataDir)
 		beside.sweeps()
 		if gone := s.value(`SELECT count(*)::text FROM workers WHERE gone_at IS NOT NULL`); gone != "0" {
@@ -213,7 +212,7 @@ func TestA10Jobs(t *testing.T) {
 				p := s.register(s.home)
 				reached, release := s.store.Hold(t, number)
 				p.sends()
-				<-reached
+				await(t, reached)
 				if swept {
 					s.endLeases()
 				} else if _, err := s.owner.Exec(t.Context(), `UPDATE job_attempts SET lease_until = clock_timestamp()`); err != nil {
@@ -267,13 +266,7 @@ func TestA1Jobs(t *testing.T) {
 				toldJob(t, name, p.job(), "queued", "none", false)
 				var taker *scene
 				if during {
-					tx, err := s.owner.Begin(t.Context())
-					if err != nil {
-						t.Fatal(err)
-					}
-					if _, err := tx.Exec(t.Context(), `SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE`, p.org.id); err != nil {
-						t.Fatal(err)
-					}
+					tx := s.locks(`SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE`, p.org.id)
 					taker = s.another()
 					s.waitsFor(tx)
 					if _, err := tx.Exec(t.Context(), c.revoke, p.owner.userID); err != nil {
@@ -330,6 +323,9 @@ func TestA4Jobs(t *testing.T) {
 		refusedBy(t, s.pool, permissionDenied, `UPDATE jobs SET intent_id = gen_random_uuid()`)
 		queued := p.job()
 		toldJob(t, "before anything runs", queued, "queued", "none", false)
+		if longest := queued.NotAfter.Sub(queued.CreatedAt); longest != 30*time.Minute {
+			t.Errorf("a job waits for %s, want 30 minutes", longest)
+		}
 		intent := []string{"storage.test intent"}
 		if events := p.outcomes(queued.TestID); !slices.Equal(events, intent) || !p.isOpen(queued.ID) || queued.OrderedBy != p.owner.name {
 			t.Errorf("before anything runs the events are %q, the job of %s is open: %v", events, queued.OrderedBy, p.isOpen(queued.ID))
@@ -338,7 +334,7 @@ func TestA4Jobs(t *testing.T) {
 		dataDir := t.TempDir()
 		reached, release := s.store.Hold(t, halfway)
 		kill := s.processOn(dataDir)
-		<-reached
+		await(t, reached)
 		kill()
 		release()
 		s.store.Before(nil)
@@ -372,15 +368,10 @@ func TestJobs(t *testing.T) {
 	t.Run("a place kept for restores", func(t *testing.T) {
 		t.Parallel()
 		s := populate(t)
-		reached, free := make(chan string, 100), make(chan struct{})
-		s.store.Before(func(request s3test.Request) http.HandlerFunc {
-			reached <- request.Key
-			<-free
-			return nil
-		})
+		reached, release := s.store.HoldAll(t)
 		for range worker.AtOnce {
 			s.register(s.organization()).sends()
-			<-reached
+			await(t, reached)
 		}
 		older, newer := s.register(s.organization()), s.register(s.organization())
 		older.sends()
@@ -388,12 +379,12 @@ func TestJobs(t *testing.T) {
 		if _, err := s.owner.Exec(t.Context(), `UPDATE jobs SET priority = $2 WHERE id = $1`, newer.job().ID, queue.ForRestores); err != nil {
 			t.Fatal(err)
 		}
-		if key := <-reached; key != newer.maintenance.ID {
+		if key := await(t, reached); key != newer.maintenance.ID {
 			t.Errorf("the kept place went to %s", key)
 		}
 		toldJob(t, "a restore", newer.job(), "running", "open", true)
 		toldJob(t, "a check", older.job(), "queued", "none", false)
-		close(free)
+		release()
 		s.tested()
 	})
 
@@ -413,13 +404,7 @@ func TestJobs(t *testing.T) {
 			most <- running
 			return nil
 		})
-		tx, err := s.owner.Begin(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tx.Exec(t.Context(), `SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE`, s.home.id); err != nil {
-			t.Fatal(err)
-		}
+		tx := s.locks(`SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE`, s.home.id)
 		s.another()
 		s.another()
 		s.waits("both servers to choose their jobs", `SELECT count(DISTINCT pid) = $1 FROM pg_locks WHERE NOT granted AND locktype IN ('tuple', 'transactionid') AND pid IN (

@@ -24,6 +24,7 @@ import (
 
 	"github.com/LunarLabsLLC/Ark/backend/internal/app"
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/router"
+	"github.com/LunarLabsLLC/Ark/backend/internal/jobs/queue"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/config"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database/databasetest"
@@ -166,7 +167,13 @@ func serve(t *testing.T, logs *syncBuffer, run func(context.Context) error) serv
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	stopped := make(chan error, 1)
-	go func() { stopped <- run(ctx) }()
+	go func() {
+		err := run(ctx)
+		if errors.Is(err, queue.ErrGone) {
+			panic(t.Name() + ": " + err.Error())
+		}
+		stopped <- err
+	}()
 	s := server{t: t, logs: logs, stop: sync.OnceFunc(func() {
 		cancel()
 		select {

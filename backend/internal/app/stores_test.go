@@ -104,9 +104,11 @@ func (in *instance) tested() {
 	in.waits("the storage tests to end", `SELECT NOT EXISTS (SELECT 1 FROM storage_tests WHERE state = 'running')`)
 }
 
+const longestWait = 45 * time.Second
+
 func (in *instance) waits(what, condition string, args ...any) {
 	in.t.Helper()
-	for deadline := time.Now().Add(45 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(longestWait); ; time.Sleep(5 * time.Millisecond) {
 		var so bool
 		if err := in.owner.QueryRow(in.t.Context(), condition, args...).Scan(&so); err != nil {
 			in.t.Fatal(err)
@@ -118,6 +120,29 @@ func (in *instance) waits(what, condition string, args ...any) {
 			in.t.Fatalf("waited too long for %s", what)
 		}
 	}
+}
+
+func await[T any](t *testing.T, from <-chan T) (got T) {
+	t.Helper()
+	select {
+	case got = <-from:
+	case <-time.After(longestWait):
+		t.Fatal("waited too long for the server to get here")
+	}
+	return got
+}
+
+func (in *instance) locks(statement string, args ...any) pgx.Tx {
+	in.t.Helper()
+	tx, err := in.owner.Begin(in.t.Context())
+	if err != nil {
+		in.t.Fatal(err)
+	}
+	in.t.Cleanup(func() { _ = tx.Rollback(background()) })
+	if _, err := tx.Exec(in.t.Context(), statement, args...); err != nil {
+		in.t.Fatal(err)
+	}
+	return tx
 }
 
 func (in *instance) waitsFor(tx pgx.Tx) {
@@ -163,7 +188,7 @@ func (p place) pausedAfter(number int, meanwhile func(tx pgx.Tx)) {
 	if r := p.order(); r.StatusCode != http.StatusAccepted {
 		p.t.Fatalf("order a test = %d %s", r.StatusCode, r.body)
 	}
-	if err := <-reached; err != nil {
+	if err := await(p.t, reached); err != nil {
 		p.t.Fatal(err)
 	}
 	p.waitsFor(tx)

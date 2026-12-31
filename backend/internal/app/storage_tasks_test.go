@@ -52,22 +52,14 @@ func TestA1Storages(t *testing.T) {
 				held = append(held, s.register(s.organization()))
 			}
 			waiting := s.register(s.home)
-			free := make(chan struct{})
-			reached := make(chan struct{}, wholeTest*len(held))
-			s.store.Before(func(request s3test.Request) http.HandlerFunc {
-				if slices.ContainsFunc(held, func(p place) bool { return p.maintenance.ID == request.Key }) {
-					reached <- struct{}{}
-					<-free
-				}
-				return nil
-			})
+			reached, release := s.store.HoldAll(t)
 			for _, p := range held {
 				p.sends()
-				<-reached
+				await(t, reached)
 			}
 			waiting.sends()
 			c.revoke(waiting)
-			close(free)
+			release()
 			s.tested()
 			s.store.Before(nil)
 			s.run(`UPDATE organizations SET two_step_required = false`)
@@ -105,7 +97,7 @@ func TestA4Storages(t *testing.T) {
 		const during = 6
 		reached, release := s.store.Hold(t, during)
 		p.sends()
-		<-reached
+		await(t, reached)
 		if now := p.now(); now.State != "testing" || now.LastTest.State != "running" {
 			t.Errorf("during a test the storage is %s and the test %s", now.State, now.LastTest.State)
 		}
@@ -168,7 +160,7 @@ func TestA4Storages(t *testing.T) {
 		const during = 6
 		reached, release := s.store.Hold(t, during)
 		p.sends()
-		<-reached
+		await(t, reached)
 		if err := s.app.Sweep(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -523,7 +515,7 @@ func TestStorages(t *testing.T) {
 		}
 		reached, release := s.store.Hold(t, 2)
 		p.sends()
-		<-reached
+		await(t, reached)
 		for name, r := range map[string]answer{
 			"another address":  p.owner.call(http.MethodPatch, p.at, object{"address": s3test.Address}),
 			"another name":     p.owner.call(http.MethodPatch, p.at, object{"name": "Renamed"}),
@@ -615,7 +607,7 @@ func TestStorages(t *testing.T) {
 		if got := s.together(orders...); !slices.Equal(got, []int{http.StatusAccepted, http.StatusConflict, http.StatusConflict}) {
 			t.Errorf("three tests of one storage at once: %v", got)
 		}
-		<-reached
+		await(t, reached)
 		release()
 		s.tested()
 		s.store.Before(nil)

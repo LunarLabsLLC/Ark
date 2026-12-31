@@ -75,6 +75,16 @@ func actorOf(p authz.Principal) Actor {
 }
 
 func Record(ctx context.Context, db database.Querier, e Entry) error {
+	_, err := write(ctx, db, e)
+	return err
+}
+
+func Intend(ctx context.Context, db database.Querier, e Entry) (id string, err error) {
+	e.Outcome = Intent
+	return write(ctx, db, e)
+}
+
+func write(ctx context.Context, db database.Querier, e Entry) (id string, err error) {
 	p, _ := authz.PrincipalFrom(ctx)
 	actor, keyID := actorOf(p), ""
 	if e.Actor != nil {
@@ -91,15 +101,16 @@ func Record(ctx context.Context, db database.Querier, e Entry) error {
 		result = "refused"
 	}
 	info := reqctx.From(ctx)
-	_, err := db.Exec(ctx, `
+	err = db.QueryRow(ctx, `
 		INSERT INTO public.audit_events (
 			organization_id, project_id, action, result, reason, actor_type, actor_id, actor_name, session_id, api_key_id,
 			target_type, target_id, target_name, details, ip, request_id
 		) VALUES (nullif($1, '')::uuid, nullif($2, '')::uuid, $3, $4, nullif($5, ''),
-			$6, $7, $8, nullif($9, '')::uuid, nullif($10, '')::uuid, $11, $12, $13, $14, $15, $16)`,
+			$6, $7, $8, nullif($9, '')::uuid, nullif($10, '')::uuid, $11, $12, $13, $14, $15, $16)
+		RETURNING id::text`,
 		e.OrgID, e.ProjectID, e.Action, result, e.Refused, actor.Type, actor.ID, actor.Name, p.SessionID, keyID,
-		e.Target.Type, e.Target.ID, e.Target.Name, e.Details, info.IP(), info.RequestID)
-	return fault.Wrap("record the audit event "+e.Action, err)
+		e.Target.Type, e.Target.ID, e.Target.Name, e.Details, info.IP(), info.RequestID).Scan(&id)
+	return id, fault.Wrap("record the audit event "+e.Action, err)
 }
 
 type Filter struct {

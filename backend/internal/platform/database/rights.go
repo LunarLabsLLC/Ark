@@ -34,6 +34,9 @@ var Rights = map[string]string{
 	"identity_providers":    changing,
 	"instance":              "SELECT, UPDATE",
 	"invitations":           changing,
+	"job_attempts":          "SELECT, INSERT, UPDATE (lease_until, outcome, finished_at)",
+	"jobs":                  "SELECT, INSERT, UPDATE (state, finished_at)",
+	"late_results":          appending,
 	"memberships":           changing,
 	"organizations":         keeping,
 	"passkeys":              changing,
@@ -43,6 +46,7 @@ var Rights = map[string]string{
 	"projects":              changing,
 	"provider_addresses":    readOnly,
 	"recovery_codes":        changing,
+	"reservations":          "SELECT, INSERT, UPDATE (stopped_how, reconciled_at, real_state, released_at)",
 	"roles":                 changing,
 	"schema_migrations":     readOnly,
 	"service_accounts":      changing,
@@ -58,6 +62,7 @@ var Rights = map[string]string{
 	"teams":           changing,
 	"user_identities": changing,
 	"users":           keeping,
+	"workers":         "SELECT, INSERT, UPDATE (gone_at)",
 }
 
 func UserOf(url secret.Secret) (string, error) {

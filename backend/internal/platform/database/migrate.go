@@ -18,7 +18,10 @@ import (
 //go:embed migrations/*.sql
 var embedded embed.FS
 
-const migrationLock = 7230418851
+const (
+	migrationLock      = 7230418851
+	extensionMigration = "0005_btree_gist.sql"
+)
 
 func Migrate(ctx context.Context, pool *pgxpool.Pool, finish func(tx pgx.Tx) error) ([]string, error) {
 	migrations, err := fs.Sub(embedded, "migrations")
@@ -73,6 +76,9 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS, finish f
 				continue
 			}
 			if _, err := tx.Exec(ctx, string(body)); err != nil {
+				if _, refused := violated(err, "42501", "0A000", "58P01"); refused && name == extensionMigration {
+					return fault.New("the database has no extension btree_gist, which keeps two jobs out of one place, and its owner cannot create it; run as an administrator of PostgreSQL in this database: CREATE EXTENSION btree_gist WITH SCHEMA public")
+				}
 				return fault.Wrap("apply migration "+name, err)
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (name, checksum) VALUES ($1, $2)`, name, sum[:]); err != nil {

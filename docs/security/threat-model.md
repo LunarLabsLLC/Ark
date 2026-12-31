@@ -2,7 +2,7 @@
 
 This page lists what can go wrong in Ark, what has to stop it, who owns the work and which test proves it. It follows STRIDE: spoofing (S), tampering (T), repudiation (R), information disclosure (I), denial of service (D) and elevation of privilege (E).
 
-- Last updated: 2026-12-29, revision 5
+- Last updated: 2026-12-31, revision 5 with the additions of #26 to #29
 - **Only the skeleton of #7 is implemented.** Every other control below is a requirement, not a description of code.
 - **Reviewed five times by GPT-6.3 Astra.** The first three results were no-go. [Review 4](../design/reviews/astra-threat-model-review-4.md) said go with conditions for the Phase 1 baseline. [Review 5](../design/reviews/astra-threat-model-review-5.md) found all of them in the text and asked for five more fixes, which are in it now. That those five are met is the word of the author. Sign-in (#8) and registering a storage (#9) are held to the tests as they stand here now.
 - **This page has three parts that count differently:**
@@ -89,7 +89,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 
 | # | Flow | Sensitive data | Protection |
 | --- | --- | --- | --- |
-| F1 | Enrollment: token for one machine, certificate request, comparison of the fingerprint | Token | Typed at a prompt, or read from a file or descriptor, never an argument. TLS, single use, short life. The private key never leaves the machine. No secret before the fingerprint is confirmed |
+| F1 | Enrollment: token for one machine, certificate request, comparison of the fingerprint | Token | Shown once in Ark. Typed at a prompt, or read from a file or descriptor, never an argument. TLS, single use, short life. The private key never leaves the machine. No secret before the fingerprint is confirmed |
 | F2 | Job or schedule: control plane to agent | Paths, repository, password, the machine's own storage access | Mutual TLS, sent only to the agent concerned, readable there only by the agent and root. Orders that contain secrets are never logged. A copy cannot be called back, so [the gateway or the storage ends the access](#1-compromised-agents) |
 | F3 | Backup: agent to repository | File contents | Encrypted by restic before it leaves the machine, then TLS, only to a destination pinned in the local policy |
 | F4 | Browse and download: repository to worker to browser | Plain text on the worker | Separate permission, one isolated process for each job, never cached in a CDN |
@@ -177,7 +177,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 - A change and its event are one transaction. Without the event there is no change.
 - Refused attempts at sensitive routes are events too.
 - The database user of the application may add events and read them. It has no right to change or delete them.
-- Work outside the database writes its **intent** before and its **result** after. In Phase 1 that is only the [storage test](#a7-registering-a-storage). A test that did not pass has the result `failed`, or `refused` when somebody lost the right to it. An intent without a result is shown as "unknown", never as done.
+- Work outside the database writes its **intent** before and its **result** after. In Phase 1 that is only the [storage test](#a7-registering-a-storage). A test that did not pass has the result `failed`, or `refused` when somebody lost the right to it. An intent without a result is shown as "unknown", never as done. An order to an agent is an intent too. Its result is what the agent reports, or `refused` with `cancelled` or `expired` when Ark ended it first.
 - **The queue does not work without an intent.** The job, its intent and what it is for are stored in one transaction. The intent says who ordered the job, from which session and for what, and a job without one can neither be stored nor taken. A job whose end nobody knows stays in the list of open jobs.
 - **A server holds a job with a lease,** which it renews with each step. A lease that ends without a result makes the job "unknown", and nothing ever takes it again. What the server reports afterwards is kept beside it, and changes neither the job, nor what the job is for, nor the log. A result that the database has already is not stored a second time, so a server that missed the answer can report again.
 - Events have names and IDs, never secrets.
@@ -300,13 +300,15 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 | --- | --- |
 | `web-hostile-names` | Names with scripts, line breaks and direction characters on every page: shown, never run |
 | `web-foreign-origin` | A changing request from another origin, with a valid cookie: refused |
-| `web-headers-every-route` | The policy and cache headers are on every answer, also when the request is refused before any route sees it, such as `400`, `417`, `431`, `501` and `505` |
+| `web-headers-every-route` | The policy and cache headers are on every answer, also when the request is refused before any route sees it, such as `400`, `417`, `431`, `501` and `505`. On the port for agents they are on every answer of a route and of the router. No browser trusts the certificate of that port, and what the Go server refuses there before the router has no such headers |
 | `web-no-claims` | The five words are not in the pages of a new organization with one tested storage |
 
 ### A10. Nothing else exists, and everything has a limit
 
 - **Phase 1 has no feature behind a [gate](#later-phase-gates).** In Phase 2 the only new entry points for #26 are `ark-server engine-backup` and `ark-server engine-check`. Each serves one accepted local connection from its own systemd socket. Both refuse while G4 is closed. There is no new route, task kind, table, setting or switch.
 - **#28 brings the recovery kit and the first repositories,** behind [G1](#g1-first-repository-and-recovery-kit) and G4. Its entry points are the command `engine-create` with a systemd socket of its own, the routes below `recovery-kit`, `recovery-inventory` and `repositories`, the tables `recovery_kits`, `repositories` and `repository_keys`, and two kinds of jobs. While a gate is closed, making and accepting a recovery password, ordering a repository and starting that job are refused with `gate_closed`. There is no setting or switch for it.
+- **#29 brings the agent,** behind [G3](#g3-agents-and-their-access). `ark-server` gets a third listener, for agents only, with its own port, its own contract file and four routes. It exists only where the operator has set the key of the certificate authority and an address for agents. New are also the command `make-agent-ca`, three settings, the routes below `projects/{project}/agents`, and the tables `agents`, `agent_enrollments` and `agent_orders`. While the gate is closed, making a machine or a token, confirming and ordering are refused with `gate_closed`, and so is **every request to a route of the port for agents, before Ark reads its body or looks for the machine**. There is no setting or switch for it.
+- **The agent knows one kind of order,** `inventory.scan`. The kinds are written down four times: in the database, in the [contract for agents](../../packages/contracts/agents.yaml), in the agent, and in the reviewed list under [threat 17](#17-hooks-as-a-remote-shell). `agent-order-list` compares them. An order has a number and a kind and no other field, so there is no place for a command, a path or an address.
 - **Phase 1 has no event stream.** The web app asks again. The first stream comes in Phase 2, and only after this page has its test: after the end of a membership or a session, a stream that is already open delivers nothing more of the organization.
 - Limits for each account, organization and address: requests, body size, storages, keys, members, running tests. Lists are paged.
 - **Jobs have three kinds:** the [storage test](#a7-registering-a-storage), `create_repository` and `check_key_files`. Several servers can serve one database. Each takes jobs from the same queue, and the database gives a job to one of them, once. There is no separate worker and no shared pool. Only `create_repository` leads to a program: it asks the local systemd socket for the fixed unit of [G4](#g4-programs-that-ark-starts), and the server itself starts nothing.
@@ -326,7 +328,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 | `limits-every-list-and-body` | Too large, too many and too fast: a clear refusal, and other organizations are still served |
 | `ci-finding-stops-build` | A planted test secret and a package with a known hole stop the pipeline |
 
-**The surface.** `phase-1-surface` reads this list from this page and compares it with the running server, its database and its contract. #7 wrote the first entries, and each later issue adds its own here. There is no `task`. The kinds of [jobs](#a10-nothing-else-exists-and-everything-has-a-limit) are the `value` of `jobs` with `storage_test`, `create_repository` and `check_key_files`. Two things run in the background. Once a minute the server ends expired sessions and sign-ins, jobs that lost their lease or waited too long, and gives back the places of servers that are gone, and nobody can order that. And it runs the jobs that a person ordered, two at a time. A third slot is kept free for restores, which do not exist yet. A `query` is a parameter that a route declares, and a `value` is a check of the database or a field of the contract that has only certain values.
+**The surface.** `phase-1-surface` reads this list from this page and compares it with the running server, its database and its contract. #7 wrote the first entries, and each later issue adds its own here. There is no `task`. The kinds of [jobs](#a10-nothing-else-exists-and-everything-has-a-limit) are the `value` of `jobs` with `storage_test`, `create_repository` and `check_key_files`. A `route agents` is on the port for agents, and a `value agents` is a field of their contract. Three things run in the background. Once a minute the server ends expired sessions and sign-ins, jobs that lost their lease or waited too long, and orders that no agent fetched in time, and gives back the places of servers that are gone, and nobody can order that. With a port for agents it also listens on one connection to the database, which tells it that a waiting agent has an order or was revoked. And it runs the jobs that a person ordered, two at a time. A third slot is kept free for restores, which do not exist yet. A `query` is a parameter that a route declares, and a `value` is a check of the database or a field of the contract that has only certain values.
 
 - **What is not declared has no effect.** The server refuses a setting outside its list. A handler gets the headers below and the query parameters that its route declares, and nothing else of them, not even the `Host`.
 - The test looks at every schema of the database, and calls each route with its own method.
@@ -341,6 +343,7 @@ command engine-create
 command forget-address
 command forget-bucket
 command healthcheck
+command make-agent-ca
 command migrate
 command record-address
 command record-bucket
@@ -369,6 +372,7 @@ header Origin
 header Range
 header User-Agent
 header X-Csrf-Token
+query GET /agent/v1/orders after
 query GET /api/v1/admin/audit-events action
 query GET /api/v1/admin/audit-events actor
 query GET /api/v1/admin/audit-events cursor
@@ -414,6 +418,10 @@ query GET /api/v1/orgs/{org}/projects cursor
 query GET /api/v1/orgs/{org}/projects limit
 query GET /api/v1/orgs/{org}/projects/{project}/access cursor
 query GET /api/v1/orgs/{org}/projects/{project}/access limit
+query GET /api/v1/orgs/{org}/projects/{project}/agents cursor
+query GET /api/v1/orgs/{org}/projects/{project}/agents limit
+query GET /api/v1/orgs/{org}/projects/{project}/agents/{agent}/orders cursor
+query GET /api/v1/orgs/{org}/projects/{project}/agents/{agent}/orders limit
 query GET /api/v1/orgs/{org}/repositories cursor
 query GET /api/v1/orgs/{org}/repositories limit
 query GET /api/v1/orgs/{org}/service-accounts cursor
@@ -429,6 +437,10 @@ query GET /api/v1/orgs/{org}/teams cursor
 query GET /api/v1/orgs/{org}/teams limit
 query GET /api/v1/orgs/{org}/teams/{team}/members cursor
 query GET /api/v1/orgs/{org}/teams/{team}/members limit
+route agents GET /agent/v1/orders
+route agents POST /agent/v1/enroll
+route agents POST /agent/v1/renew
+route agents POST /agent/v1/reports
 route api DELETE /api/v1/admin/sign-in-providers/{provider}
 route api DELETE /api/v1/auth/attempt
 route api DELETE /api/v1/me/authenticator-app
@@ -472,6 +484,9 @@ route api GET /api/v1/orgs/{org}/members
 route api GET /api/v1/orgs/{org}/projects
 route api GET /api/v1/orgs/{org}/projects/{project}
 route api GET /api/v1/orgs/{org}/projects/{project}/access
+route api GET /api/v1/orgs/{org}/projects/{project}/agents
+route api GET /api/v1/orgs/{org}/projects/{project}/agents/{agent}
+route api GET /api/v1/orgs/{org}/projects/{project}/agents/{agent}/orders
 route api GET /api/v1/orgs/{org}/recovery-inventory
 route api GET /api/v1/orgs/{org}/recovery-kit
 route api GET /api/v1/orgs/{org}/repositories
@@ -518,6 +533,11 @@ route api POST /api/v1/me/recovery-codes
 route api POST /api/v1/orgs/{org}/api-keys
 route api POST /api/v1/orgs/{org}/invitations
 route api POST /api/v1/orgs/{org}/projects
+route api POST /api/v1/orgs/{org}/projects/{project}/agents
+route api POST /api/v1/orgs/{org}/projects/{project}/agents/{agent}/confirmation
+route api POST /api/v1/orgs/{org}/projects/{project}/agents/{agent}/enrollments
+route api POST /api/v1/orgs/{org}/projects/{project}/agents/{agent}/inventory-scans
+route api POST /api/v1/orgs/{org}/projects/{project}/agents/{agent}/revocation
 route api POST /api/v1/orgs/{org}/recovery-kit
 route api POST /api/v1/orgs/{org}/recovery-kit/acceptance
 route api POST /api/v1/orgs/{org}/repositories
@@ -537,6 +557,9 @@ route api PUT /api/v1/orgs/{org}/roles/{role}
 route api PUT /api/v1/orgs/{org}/service-accounts/{service_account}
 route api PUT /api/v1/orgs/{org}/two-step
 route metrics GET /metrics
+setting ARK_AGENT_ADDR
+setting ARK_AGENT_CA_KEY_FILE
+setting ARK_AGENT_URL
 setting ARK_CONFIG_FILE
 setting ARK_DATABASE_URL_FILE
 setting ARK_DATA_DIR
@@ -548,6 +571,9 @@ setting ARK_PUBLIC_URL
 setting ARK_SECRET_KEY_FILE
 setting ARK_SETUP_SECRET_FILE
 setting ARK_TRUSTED_PROXIES
+table agent_enrollments
+table agent_orders
+table agents
 table api_keys
 table audit_events
 table authenticator_apps
@@ -586,13 +612,32 @@ table teams
 table user_identities
 table users
 table workers
+value agent_enrollments CHECK ((expires_at <= (created_at + '01:00:00'::interval)))
+value agent_enrollments CHECK ((num_nonnulls(used_at, ended_at) < 2))
+value agent_enrollments CHECK ((octet_length(token_hash) = 32))
+value agent_orders CHECK (((outcome IS NULL) = (ended_at IS NULL)))
+value agent_orders CHECK (((reason IS NULL) OR (outcome = ANY (ARRAY['refused'::text, 'failed'::text]))))
+value agent_orders CHECK ((kind = 'inventory.scan'::text))
+value agent_orders CHECK ((number > 0))
+value agent_orders CHECK ((outcome = ANY (ARRAY['done'::text, 'refused'::text, 'failed'::text, 'cancelled'::text, 'expired'::text])))
+value agents CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
+value agents CHECK (((inventory IS NULL) = (inventory_at IS NULL)))
+value agents CHECK (((num_nonnulls(confirmed_by, confirmed_at) <> 1) AND (((confirmed_by IS NULL) AND (state <> 'active'::text)) OR ((confirmed_by IS NOT NULL) AND (state <> ALL (ARRAY['created'::text, 'waiting'::text]))))))
+value agents CHECK (((state = ANY (ARRAY['created'::text, 'revoked'::text])) OR (num_nonnulls(key_sha256, certificate_expires_at, connection_sha256) = 3)))
+value agents CHECK ((state = ANY (ARRAY['created'::text, 'waiting'::text, 'active'::text, 'stopped'::text, 'revoked'::text])))
+value agents/components/schemas/Heartbeat/properties/isolation [complete closed unavailable failed]
+value agents/components/schemas/Heartbeat/properties/problem [ queue_full disk_full]
+value agents/components/schemas/Inventory/properties/more_file_systems boolean
+value agents/components/schemas/Order/properties/kind [inventory.scan]
+value agents/components/schemas/Policy/properties/problem [ policy_missing policy_open policy_invalid]
+value agents/components/schemas/Report/properties/kind [agent.started order.done order.refused order.failed]
 value api_keys CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
 value api_keys CHECK ((cardinality(scopes) > 0))
 value api_keys CHECK ((num_nonnulls(user_id, service_account_id) = 1))
 value api_keys CHECK ((octet_length(secret_hash) = 32))
 value audit_events CHECK (((actor_type = ANY (ARRAY['operator'::text, 'unknown'::text])) = (actor_id IS NULL)))
 value audit_events CHECK (((result = 'refused'::text) = (reason IS NOT NULL)))
-value audit_events CHECK ((actor_type = ANY (ARRAY['user'::text, 'service_account'::text, 'operator'::text, 'unknown'::text])))
+value audit_events CHECK ((actor_type = ANY (ARRAY['user'::text, 'service_account'::text, 'operator'::text, 'agent'::text, 'unknown'::text])))
 value audit_events CHECK ((result = ANY (ARRAY['done'::text, 'refused'::text, 'failed'::text, 'intent'::text, 'unknown'::text])))
 value bucket_owners CHECK ((num_nonnulls(organization_id, reserved_for) = 1))
 value bucket_owners CHECK ((reserved_for = 'pbs'::text))
@@ -600,8 +645,16 @@ value contract/components/parameters/open/schema [true false]
 value contract/components/parameters/removed/schema [true false]
 value contract/components/schemas/Account/properties/instance_admin boolean
 value contract/components/schemas/Account/properties/two_step boolean
+value contract/components/schemas/Agent/properties/state [created waiting active stopped revoked]
+value contract/components/schemas/AgentDetail/properties/state [created waiting active stopped revoked]
+value contract/components/schemas/AgentHeartbeat/properties/isolation [complete closed unavailable failed]
+value contract/components/schemas/AgentHeartbeat/properties/problem [ queue_full disk_full]
+value contract/components/schemas/AgentInventory/properties/more_file_systems boolean
+value contract/components/schemas/AgentOrder/properties/kind [inventory.scan]
+value contract/components/schemas/AgentOrder/properties/outcome [done refused failed cancelled expired <nil>]
+value contract/components/schemas/AgentPolicy/properties/problem [ policy_missing policy_open policy_invalid]
 value contract/components/schemas/Arrival/properties/step [signed_in second_step]
-value contract/components/schemas/AuditActor/properties/type [user service_account operator unknown]
+value contract/components/schemas/AuditActor/properties/type [user service_account operator agent unknown]
 value contract/components/schemas/AuditResult [done refused failed intent unknown]
 value contract/components/schemas/BucketAddressing [path virtual_host]
 value contract/components/schemas/BucketCheck/properties/usable boolean
@@ -748,6 +801,8 @@ Each test has one owner, the issue that builds the first thing it can check. #8 
 | | A10: `job-taken-once`, `job-reservation-stays`, `job-take-without-answer` |
 | **#28** Recovery kit | G1: `kit-two-first-deliveries`, `kit-second-delivery`, `kit-accepted-by-custodian`, `kit-shown-once`, `kit-cold-restore`, `repository-needs-accepted-kit` |
 | | Threat 4: `repository-unknown-key-file` · Threat 14: `repository-interrupted-creation` |
+| **#29** Agent | G3: `agent-token-once`, `agent-token-hidden`, `agent-unconfirmed-gets-nothing`, `agent-lost-answers`, `agent-copied-certificate`, `agent-revoked-while-waiting`, `agent-only-itself`, `agent-gate-closed` |
+| | Threat 1, 15: `agent-outside-policy`, `agent-reports-after-disconnect`, `agent-on-four-distributions` · Threat 2: `agent-ca-key-hidden` · Threat 17: `agent-order-list` |
 
 **Coverage of the job queue.** #27 opens no gate. It brings rules that [G1](#g1-first-repository-and-recovery-kit), [G5](#g5-verification-and-restore-tests) and [G6](#g6-restores-and-downloads) need, and its tests show them with storage tests only. The rows of these gates have to pass again with the jobs of their own. This is what the threats behind A1, A4, A10 and the three gates name under "Tests that must exist":
 
@@ -900,13 +955,47 @@ The sketch of a [later schema](../architecture/data-model-later.md) gave the saf
 | The same credential **after the cutoff at the provider** | Each refusal of the storage is recorded, and the list of versions, by ID, is unchanged. Counting objects is not enough |
 | Two machines in one bucket, one is ended | The other goes on, the foreign data is unchanged |
 | Bucket given away with one access whose end nobody has seen | Refused |
-| Revoked agent with a waiting request, token used twice, wrong fingerprint | Refused |
-| Two lost answers in a row, then a real copy | Goes on, then stops |
+| `agent-token-once` | A token used a second time, after its hour, after a newer one was made, with the ID of another machine of the organization or of another organization, and for a revoked machine: refused, no certificate, the other machine is as before |
+| `agent-token-hidden` | The token is in no argument, environment, output, error, log, journal or plain column, also when the enrollment fails at the server, at the network or because of the wrong authority. A token given as an argument is refused, and the message does not repeat it |
+| `agent-unconfirmed-gets-nothing` | An agent whose fingerprint nobody has confirmed asks for orders, sends reports and asks for a new certificate: refused, only its heartbeat counts. A wrong fingerprint does not confirm. No answer of Ark, to a person or to the agent, has the value that Ark holds. A new enrollment ends the confirmation, also for the database user of the application |
+| `agent-lost-answers` | Two and more answers in a row are lost, with a restart of the agent between them: it goes on, and nothing stops |
+| `agent-copied-certificate` | A copy that asks after the real machine, before it, in turn with it and at the same time, and one that only reports: the identity is stopped at the second holder, both get nothing more, and a person sees why. A copy of the certificate without the state of the agent is stopped too |
+| `agent-revoked-while-waiting` | The request that waits ends at once, on another server of the same database too, with a refusal and without an order. No later request, report or renewal is accepted, open orders are cancelled, and nothing brings the machine back |
+| `agent-only-itself` | An agent with a valid certificate names another machine in every place where a request has room for it, and reports about the order of another: nothing of the other machine is read or changed. The certificate of an agent does not pass as a server, and one of another authority does not pass at all |
+| `agent-gate-closed` | With the gate of a release every route for agents, and every route of a person that makes, confirms or orders, is refused, and no row changes |
 | Backup with the default selection, of `/`, and through a link and a bind mount. The result is searched for the [files that never go into a backup](#1-compromised-agents): identity, state and policy of the agent, `/etc/ark`, the secrets of the server, the data of a running PostgreSQL | None of them is in it, and each path left out is named |
 | Drill after a revocation: the recovery points are brought into a new repository | Contents and metadata are equal. ID of the old one, source and time of receipt are kept with the new one |
 | The same drill, and something is missing in the copy | The copy is "partial", and the original stays |
 
 **Evidence:** for each provider and for the gateway on its own, against the real service.
+
+**What #29 leaves closed.** The gate is closed in every release. The list in [`gate.go`](../../backend/internal/agents/gate/gate.go) is empty and is read when a person orders something and again at every request of an agent. [The drill](../../tests/agent/run.sh) and the tests open it with an approval that exists only in test executables. #29 has the identity and the channel. **It has no gateway, no access to a storage and no order about a repository,** so every row above about access, buckets and backups is still open, and the gate stays closed until #30 and #31 have them and somebody else has reviewed all of it.
+
+**Coverage of the tests under each threat**
+
+| Threat | "Tests that must exist" | Row, or the reason why there is none yet |
+| --- | --- | --- |
+| 1 | A token used twice, too late, for another machine and in another organization | `agent-token-once` |
+| 1 | An agent without confirmed fingerprint that asks for a repository | `agent-unconfirmed-gets-nothing`. It gets no order of any kind. Orders with a repository come with #31 and have to pass the row again |
+| 1 | A revoked agent with an open connection, and a waiting request at the moment of the revocation | `agent-revoked-while-waiting` |
+| 1 | A revoked agent without connection that writes to the storage, credentials that delete, overwrite or reach another prefix, two machines in one bucket, a direct credential without its tests | No agent has access to a storage. #30 |
+| 1 | An agent that asks for or reports about another machine | `agent-only-itself` |
+| 1 | A token in the process list and in the output of a failed enrollment | `agent-token-hidden` |
+| 1 | An installer that reports another key | There are no installers. Only a person confirms, because grants wait for [G2](#g2-approvals-contacts-and-grants) |
+| 1 | Two lost answers in a row with a new connection value | `agent-lost-answers` |
+| 1 | A copied certificate at the same time and one after the other | `agent-copied-certificate` |
+| 1 | A job outside the local policy | `agent-outside-policy` |
+| 1 | A repository or address exchanged for another | The agent knows no repository. #31, with the lines of the policy that pin them |
+| 1 | A restore that targets a hook, the policy or the state of the agent | There is no restore. [G6](#g6-restores-and-downloads) |
+| 1 | A backup with the default selection and one of `/` | There is no backup. #31 |
+| 2 | A database dump alone opens nothing, a secret moved to another row | `secret-from-dump` and `secret-moved-to-other-row` of [A5](#a5-secrets). The new tables hold only hashes of tokens, keys and connection values. The key of the certificate authority is not in the database: `agent-ca-key-hidden` |
+| 2 | A worker of another organization, zone or pool, a result after the job went elsewhere | An agent is no worker and takes no job. Its orders belong to its own row, and nothing gives them to another: `agent-only-itself`. A result that comes after the end of the order changes nothing: `agent-revoked-while-waiting` |
+| 2 | A job that reads another job, credentials that can delete | The agent starts no program and holds no credential of a storage. Its [isolation test](#g4-programs-that-ark-starts) only says whether this machine could isolate a job. With the empty list of G4 it says `closed` |
+| 15 | A full disk on the agent | `agent-reports-after-disconnect`. The disks of the server and worker get nothing from an agent, the repository waits for #31 |
+| 15 | Ten thousand agents that reconnect | A load test needs machines and time that CI does not have, so it is in #16. What #29 has against it: a random wait before every new try, one waiting request for each agent, limits for each address and agent, and one connection to the database for all waiting requests of a server |
+| 15 | A directory with millions of entries, a flood of snapshots, a very large answer | The agent lists no directory and no snapshot. Its reports have a size limit, and the inventory stops at a fixed number of entries and says that it did |
+| 17 | A free command, a path instead of a name, a file that others can write, shell characters, an endless hook, a restore that writes one | There are no hooks. [G12](#g12-hooks). An order cannot carry any of them: `agent-order-list` |
+| 17 | A list of all message types of the agent that fails when a new one is not reviewed | `agent-order-list` |
 
 ### G4. Programs that Ark starts
 
@@ -1164,9 +1253,11 @@ Malware or a person takes over a protected machine and uses the agent's identity
 
 - Each agent has its own certificate, valid for 30 days and renewed after 10 *(proposed)* over the existing connection. Every request checks in the database whether the identity is revoked. Revoking stops renewal and takes effect at the next request, and a request that is waiting for work is ended or answered with a refusal, never with work.
 - The identity comes from the certificate, never from the message. An agent reads its own jobs and reports about itself. It cannot list machines, repositories, users or recovery points of others.
-- **Copied certificates.** Two connections at the same time raise an alert. With each connection Ark also gives the agent a new random value that it has to show next time.
-  - Answers can be lost, also several in a row. So Ark gives **the same new value again** until the agent has shown it once. Until then the last value that the agent has shown stays valid.
-  - Only an older value than that means that two holders exist. Ark then stops the identity until a person has decided.
+- **Copied certificates.** Every request of an agent shows two random values: the last one that Ark has accepted, and the next one. The agent makes the next one itself and writes it to its disk before it sends it. A request for orders moves on: Ark keeps the hash of the next value, and it is the last one from then on.
+  - Answers can be lost, also several in a row. The agent then sends **the same two values again,** and Ark sees that it knows this step.
+  - Every other pair means that two holders exist, one that went on and one that did not. Ark then stops the identity until a person has decided. A person can revoke the machine, or let it enroll again with a new token, a new key and a new comparison.
+  - **Until #29 this page let Ark make the value and repeat it until the agent had shown it.** That does not find a copy that asks in turn with the real machine: each of the two gets every new value, and neither ever shows an old one. With values of the agent the two part at their first own step.
+  - The agent drops what it has not sent yet when it gives up on a connection, and Ark does not work on a request that is older than ten seconds. So a request that was held up on its way is not taken for a copy.
   - **This finds a copy only when both holders connect.** A copy that is used while the real machine never comes back looks like the machine.
 - What an agent sends is untrusted: sizes, names, logs and results are limited, checked and escaped.
 
@@ -1195,6 +1286,13 @@ Malware or a person takes over a protected machine and uses the agent's identity
 - **repositories and destinations:** the ID of the restic repository, and host, port, bucket and prefix. Before each backup the agent compares the ID in the repository with the pinned one. A new repository or address from the control plane is refused until root has added it on the machine
 
 The agent enforces the policy and reports refusals. The control plane can show it and cannot change it.
+
+**What of it exists since #29.** The policy has one setting, `allowed_orders`, because there is one kind of order. The agent reads the file again for each order. It refuses **every** order when the file is missing, is not owned by root, can be changed by others, or has a line that it does not understand. A setting that would have no effect yet is such a line, so nobody relies on a protection that is not there.
+
+| Test | Safe result |
+| --- | --- |
+| `agent-outside-policy` | An order that the policy does not allow, and any order while the policy cannot be used: not carried out, reported with its reason, and shown in Ark with an audit event. The same order runs after root has allowed it |
+| `agent-only-itself` | See [G3](#g3-agents-and-their-access) |
 
 **Files that no restore may touch:** the agent's program, restic, the service unit, the agent's key and state, the local policy, hook files and the directories above them where they could be exchanged. The check runs on the real path, after links and mounts, and applies also when overwriting is allowed. A restore of a complete system runs from a rescue system onto a disk that is not in use, and the machine enrolls again afterwards.
 
@@ -1231,6 +1329,12 @@ Someone controls the control plane, a worker, the database, or an attached PBS.
 - **A worker proves who it is for every job.** It belongs to one organization or to the shared pool, and an organization has to allow the shared pool. In the transaction that gives out a job, Ark checks the certificate, the organization or pool, the zone, the ability, for an agent the named machine, and the rights of that moment. Only then are the instructions sent. Attempts and results are bound to the same runner by the database, and a result that comes after the job went to someone else raises no state.
 - Secrets in the database are encrypted with AES-256-GCM and a key from `ARK_SECRET_KEY`, and bound to their row. A stolen database copy or dump does not open repositories.
 - `ARK_SECRET_KEY` and the key of the agent certificate authority come from files or a secret store, not from the database, and never appear in the process list, logs or API.
+- **The key of the certificate authority** is made by `ark-server make-agent-ca`, which writes it to the file of the setting, refuses to replace one that is there, and prints only the fingerprint. The server refuses a file that others can read. Whoever has this key can make a certificate for a server or an agent, but a certificate alone is not enough for an agent: Ark also compares the key with the one that a person has confirmed. Without the key every machine has to enroll again.
+
+| Test | Safe result |
+| --- | --- |
+| `agent-ca-key-hidden` | The key is in no table, log, answer, argument or environment, and not in the output of the command that made it. A second `make-agent-ca` leaves the file as it is. A file that others can read, and one that is no such key, stop the start of the server |
+
 - Workers get the credentials for one job, for its duration. Each job is its own [isolated process](#12-unsafe-archive-extraction) with its own directory and an unprivileged user, and without the database password. A worker that backs up, browses, **verifies or tests a restore** never gets credentials that can delete.
 - The local policy of each machine limits orders to agents, also those of a real control plane. That includes the destination of its backups.
 - Agent updates need a release signature that the control plane cannot make ([threat 10](#10-supply-chain-attacks)).
@@ -1689,6 +1793,13 @@ Large, endless or parallel work stops Ark, the protected machine, the storage or
 - Listing is paged. A tree with millions of files or a PBS with very many snapshots does not go into memory at once. Where an API has no pages, such as the snapshot list of PBS, Ark asks for one namespace and group at a time and stops at a [limit](#8-sensitive-data-exposure).
 - Storage quotas and cost alerts. Locked objects cannot be deleted before their time, so malware could fill a bucket at the owner's cost. [Kopia's documentation][kopia-ransom] warns of this and recommends quotas.
 - Reconnecting agents wait a random time.
+- **The queue of an agent on its disk** has a limit in number and in size. When it is full, or the disk is, the agent takes no new order and carries none out, counts the reports it could not keep, and says so on the machine and in its next heartbeat. It never drops a report that it has kept.
+
+| Test | Safe result |
+| --- | --- |
+| `agent-reports-after-disconnect` | The network is cut for an hour, and the agent is killed and started again meanwhile: afterwards each report arrives once and in order, also when the answer to a report was lost. A full queue and a full disk stop new orders, keep every stored report, and are shown on the machine and in Ark |
+| `agent-on-four-distributions` | On Debian, Ubuntu, Arch and Fedora with systemd: the packaged agent enrolls, is confirmed, reports its version, health and isolation, and carries out a scan. No socket on the machine listens, and the idle agent stays below 40 MiB |
+
 
 **Tests that must exist:** a full disk on the server, worker, agent and repository; ten thousand agents that reconnect; a directory with millions of entries; a snapshot flood during a restore; a very large answer without pages.
 
@@ -1734,6 +1845,19 @@ Commands before and after a backup give whoever configures them the rights of th
 - Hooks run with a time limit, as the user named in the local policy, without repository secrets in their environment.
 - Hooks in containers and Kubernetes run in the named container only and need the matching right of the cluster.
 - The agent has no terminal, no file browser outside restores, and no call that runs free text.
+
+**The reviewed list.** A kind of order that is not here fails `agent-order-list`:
+
+```orders
+inventory.scan
+```
+
+`inventory.scan` reads the mounted file systems with their size, the names of known database servers that run, and which container runtimes are there. It takes no input, starts no program, opens no file of a user and changes nothing.
+
+| Test | Safe result |
+| --- | --- |
+| `agent-order-list` | The list above, the check of the database, the contract and the code of the agent have the same kinds, and an order has no field except its number and kind. The agent refuses and reports a kind that it does not know. The code of the agent starts no program and opens no connection except the one to Ark |
+
 
 **Tests that must exist:** a job with a free command, a path instead of a name, a file that others can write, shell characters in parameters, an endless hook, a restore that writes a hook and a backup that then calls it. A test that lists all message types of the agent and fails when a new one is not reviewed.
 
@@ -1912,7 +2036,14 @@ No built-in role below owner has both "delete backups" and "change retention", a
 | Limit | Value | Condition |
 | --- | --- | --- |
 | Enrollment token | 1 hour, once, one machine | With the comparison of the fingerprint, by a person or by the installer's report |
-| Agent certificate | 30 days, renewed after 10 | Ends at once with revocation |
+| Agent certificate | 30 days, renewed after 10 | Ends at once with revocation. The key stays the same, so the comparison stays valid |
+| Certificate of the port for agents | 2 days, renewed after 1 *(proposed)* | Its key is only in the memory of the server |
+| Waiting for an order | 50 seconds *(proposed)*, one request for each agent | A newer request of the same agent ends the older one |
+| Order that no agent fetched | 1 day *(proposed)*, then it is "expired" | |
+| Machines | 1000 for each organization *(proposed)* | |
+| Reports on the disk of an agent | 1000, together 16 MiB *(proposed)* | Then the agent takes no new order |
+| One request of an agent | 256 KiB *(proposed)* | |
+| New try after a lost connection | Random, up to 1 second at first and up to 2 minutes later *(proposed)* | |
 | Backups without contact | At most 14 days | A choice of availability for each machine. Never longer than its access lives, for example 12 hours with AWS roles |
 | Approval | 24 hours, once | From the decision of the second person, or from the end of the wait. Both people are checked again at the start |
 | New, reset or recovered approver | Waits 72 hours | Also for old members |
@@ -1972,7 +2103,7 @@ Events name the actor, the key or session, the address, the organization, the ta
 
 For the release that has the feature. Phase 1 needs points 1 to 3, 5 and 6 (point 2 without an issuer). Each point needs a page in the installation guide.
 
-1. Keep `ARK_SECRET_KEY`, the certificate authority and all recovery kits outside the machine that runs Ark, in two places.
+1. Keep `ARK_SECRET_KEY`, the key of the [certificate authority](../operations/agents.md#the-certificate-authority) and all recovery kits outside the machine that runs Ark, in two places.
 2. Give Ark a reader, an issuer and a maintenance identity for each storage, with an explicit deny for deleting versions and for bypassing governance. The bucket keeps versions. In Phase 1 it has no default retention. Never put one of them on a protected machine. Agents get their own access from Ark.
 3. Give Ark its own buckets. Enter every bucket that a PBS uses as reserved, before you add the first storage, and again for each shared PBS.
 4. Keep one copy in a storage account that no Ark administrator controls, with Object Lock in compliance mode, or offline. Keep the checkpoint there too.

@@ -11,6 +11,7 @@ finish() {
   rm -rf "$work"
 }
 trap finish EXIT
+. tests/agent/orders.sh
 different=0
 row() {
   local same=yes
@@ -42,6 +43,7 @@ fingerprint() { grep -oE '[0-9a-f]{4}( [0-9a-f]{4}){15}' "$1" || true; }
 confirm() { person POST "/$id/confirmation" "$(jq -cn --arg typed "$1" '{fingerprint: $typed}')" | jq -r '.state // .code'; }
 scan() { person POST "/$id/inventory-scans" | jq -r '.number // .code'; }
 order() { person GET "/$id/orders" | jq -r --argjson number "$1" '.data[] | select(.number == $number) | [.outcome, .reason] | map(select(. != null)) | join(" ")'; }
+progress() { person GET "/$id/orders" | progress_of "$1"; }
 unit() { on "systemctl show -p $1 --value ark-agent"; }
 listeners() { on "cat /proc/net/tcp /proc/net/tcp6 | awk '\$4 == \"0A\" { print \$2 }' | sort"; }
 sockets() { on 'user="$(id -u ark-agent)"; cat /proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6 | awk -v user="$user" '"'"'$8 == user && ($4 == "0A" || $4 == "07")'"'"' | wc -l'; }
@@ -152,10 +154,10 @@ head -c 2M /dev/zero > /var/lib/ark-agent/filler 2>/dev/null; systemctl start ar
 row "what Ark sees" disk_full "$(until_is 90 disk_full about .heartbeat.problem)"
 number="$(scan)"
 sleep 15
-row "an order is not taken" "" "$(order "$number")"
+row "an order is not taken" "$untaken" "$(progress "$number")"
 on 'rm /var/lib/ark-agent/filler'
-row "the order when there is room again" done "$(until_is 90 done order "$number")"
-row "what Ark sees" "" "$(until_is 90 "" about .heartbeat.problem)"
+row "the order when there is room again" "$carried_out" "$(until_is 90 "$carried_out" progress "$number")"
+row "what Ark sees" '""' "$(until_is 90 '""' about '.heartbeat.problem | tojson')"
 
 heading "Memory"
 on 'systemctl restart ark-agent'

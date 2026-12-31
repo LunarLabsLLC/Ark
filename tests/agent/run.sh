@@ -1,5 +1,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+bash tests/agent/finds-wrong-orders.sh
 bash deploy/systemd/agent/archive.sh
 CGO_ENABLED=0 go test -trimpath -c -o dist/agent-ark ./backend/internal/app
 CGO_ENABLED=0 go test -trimpath -c -o dist/agent-approved ./agent/cmd/ark-agent

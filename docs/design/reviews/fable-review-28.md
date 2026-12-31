@@ -55,3 +55,45 @@ Sandbox with 4 vCPU and 8 GB, Go 1.26.12, PostgreSQL 18.7 and 16.16.
 - Read only: migration 0007 and the rights, the three unit files, the threat model, the guide, and 11 of the 12 evidence files. Taken from CI on this head, all passing: Ceph, VersityGW, `kit`, `recovery`, `scan`, `web`, both test jobs. Not run: the other three distributions of the drill.
 
 Checked without a finding: sealing is bound to table, column and row, and the application's database user cannot change the organization of a row. The unit `ark-engine-create` has the isolation of the check unit. No code comments in the added lines. Six Conventional Commits by `ohemilyy`, no AI names.
+
+## Re-check of head d5159ba
+
+Reviewer: Claude Fable 5.2. Date: 2026-12-31. Range: `8588f19..d5159ba`, seven commits.
+
+**Verdict: merge.** The three must-fix findings are fixed and each fix has a test that fails without it. G1 and G4 stay closed. One new low finding and three nits can follow before G1 opens.
+
+### Earlier findings
+
+| Finding | Result | Basis |
+| --- | --- | --- |
+| 1. A full `keys/` folder hides a foreign key file | Fixed | Ran my own test again: 1200 names of 900 characters after the foreign file give the foreign name and `other`, before it `other`. An answer larger than 1 MiB, an answer that is no list, a refused list and no answer all give `other` and a new check time. Faults "1000 names again" and "keep the old result" were caught |
+| 2. The refusal of virtual-host addressing has no test | Fixed | With the refusal switched off, `TestG1` fails at `repositories_test.go:270` |
+| 3. The CI job `kit` is not a required step | Fixed | With the step replaced by `echo skipped`, `scripts/ci` fails at `workflow_test.go:101` |
+| G1's own list is not pinned shut | Fixed | With an approval in `Release()`, the gate test fails at `gate_test.go:14` |
+| A unit that never started uses up the name | Fixed for a failed connection | A failed dial ends as `cancelled` and the name is free. A unit that is lost after the connection still ends as `failed`. Four faults were caught. A unit cannot send the new code: `Valid` refuses it |
+| The reader policy leaves out the Deny statement | Fixed | Read: the guide equals `bucket/operator.go:47-51` |
+
+Unchanged: no page shows the password yet.
+
+### New findings, can follow before G1 opens
+
+- **Low: a check without a complete list replaces the named result.** `backend/internal/repositories/keyfiles.go:37`, `:98`, `:107`, `packages/contracts/openapi.yaml:4131`
+  - Ran: a repository with a foreign key file and without its recovery key file named both. After one check without an answer, the repository and the inventory said `other` and no missing file. The next check with an answer named both again.
+  - Scenario: the alarm stays and the audit event keeps the names. But "missing: none" is stored although nothing was compared, and the contract says "when they were compared last".
+  - Fix: without a complete list, keep `missing_key_files` and the earlier names and only add `other`. Or say in the contract that `missing_key_files` is empty whenever the list was not complete.
+- Nit: on MinIO one object below `keys/` with a control character in its name gave an answer with status 200 that Ark could not read. On the stand-in such an answer ends as `other`, so this is safe, but the foreign file is never named. `backend/internal/storages/s3/s3.go:179`. The S3 option `encoding-type=url` exists for such names; not tried here.
+- Nit: the stand-in does not escape names in XML, MinIO and VersityGW do. `backend/internal/storages/s3/s3test/s3test.go:297`. Both ways end as `other`.
+- Nit: the table of limits has no row for 100 names in one answer. `docs/security/threat-model.md:1925`.
+
+### What ran
+
+Sandbox with 4 vCPU and 8 GB, with Postgres, MinIO and VersityGW from the compose file.
+
+- With the race detector, the packages `runner`, `engine`, `repositories`, `gate`, `s3`, `egress` and `scripts/ci` passed, and so did `TestG1` and `TestRepositories`.
+- Of 13 planted faults, 13 were caught: the three survivors of the first review, and ten in the new code.
+- Own test with 13 steps on the stand-in. No step with a foreign key file left the repository clean. Each check sent one request.
+- Ark's client against MinIO and VersityGW: 150 names of 1000 bytes gave 100 names, marked as truncated, in 120 KB and 128 KB. 101 names of 1000 quote characters gave 512 KB and 524 KB, half of the limit of 1 MiB. Exactly 100 names gave a complete list.
+- Taken from CI on this head, all passing: both test jobs, `kit`, `recovery`, `scan`, `verify`, `web` and the commit check. The step "Test" took 587 s on PostgreSQL 18 and 604 s on 16, of 900 s.
+- Not run: the whole suite in the sandbox, Ceph, a dial that a server stop cuts off (read only), and names with `&` on the real servers, because Ark's signer was refused for them.
+
+Checked without a finding: Ark asks for one page and never follows a continuation token, so nothing can loop. No code comments in the added lines. Seven Conventional Commits by `ohemilyy`, no AI names.

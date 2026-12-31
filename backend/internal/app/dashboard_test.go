@@ -72,6 +72,24 @@ func TestDeletingAProject(t *testing.T) {
 		}
 		v.must(http.MethodPost, "/api/v1/orgs/"+s.home.slug+"/projects", object{"slug": slug, "name": "Again", "description": ""})
 
+		v, id, at = made()
+		machineAt := at + "/agents/" + read[struct{ ID string }](t, v.must(http.MethodPost, at+"/agents", object{"name": "Machine"})).ID
+		stays := func(state string) {
+			t.Helper()
+			name := "deleting a project with a machine that is " + state
+			if got := read[struct{ State string }](t, v.must(http.MethodGet, machineAt, nil)).State; got != state {
+				t.Fatalf("%s: it is %s", name, got)
+			}
+			s.unchanged(name, func() {
+				r := v.call(http.MethodDelete, at, nil)
+				refused(t, name, r, http.StatusConflict, "project_has_machines")
+				s.writes(name, r, event(v, id, "project_has_machines"))
+			})
+		}
+		stays("created")
+		v.must(http.MethodPost, machineAt+"/revocation", nil)
+		stays("revoked")
+
 		for range 5 {
 			v, id, at := made()
 			tab := v.alsoSignedIn()

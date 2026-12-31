@@ -1385,7 +1385,8 @@ paths:
       summary: Delete a project
       description: >-
         Needs `project:delete`. The sign-in must be from the last hour. It ends every access to the project and every API key that is
-        limited to it, and needs each right that these accesses give. In this release nothing else belongs to a project.
+        limited to it, and needs each right that these accesses give. Ark keeps the history of every machine, so a project
+        that has or had one, also a revoked one, stays: the answer is `409` `project_has_machines`.
       tags: [Projects]
       security:
         - session: []

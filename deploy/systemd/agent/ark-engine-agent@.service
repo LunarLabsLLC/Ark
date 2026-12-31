@@ -1,0 +1,7 @@
+[Service]
+User=arka-%i
+ExecStart=/usr/bin/ark-agent isolation
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+TemporaryFileSystem=/source:ro
+RootDirectory=/var/lib/ark/engine-agent

@@ -1,0 +1,50 @@
+[Unit]
+Description=Ark agent
+Documentation=file:///usr/share/doc/ark-agent/README.md
+After=network.target ark-engine-agent.socket
+Wants=ark-engine-agent.socket
+ConditionPathExists=/var/lib/ark-agent/identity.json
+
+[Service]
+User=ark-agent
+ExecStart=/usr/bin/ark-agent run
+Restart=always
+RestartSec=10s
+RestartPreventExitStatus=78
+StateDirectory=ark-agent
+StateDirectoryMode=0700
+RuntimeDirectory=ark-agent
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+UMask=0077
+MemoryHigh=64M
+MemoryMax=128M
+TasksMax=64
+CPUWeight=20
+IOWeight=20
+LimitCORE=0
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SocketBindDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

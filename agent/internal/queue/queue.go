@@ -24,6 +24,8 @@ const (
 	reportSuffix = ".json"
 	digits       = 20
 	batchBytes   = agentapi.LargestBody - 16<<10
+
+	unacceptable = "report_refused"
 )
 
 type state struct {
@@ -45,6 +47,7 @@ type Queue struct {
 	state  state
 	kept   []kept
 	bytes  int
+	alone  int64
 	fresh  chan struct{}
 }
 
@@ -236,7 +239,7 @@ func (q *Queue) Next() ([]agentapi.Report, error) {
 	defer q.mu.Unlock()
 	batch, size := []agentapi.Report{}, 0
 	for _, k := range q.kept {
-		if size += k.size; len(batch) == agentapi.MostReports || len(batch) > 0 && size > batchBytes {
+		if size += k.size; len(batch) == agentapi.MostReports || len(batch) > 0 && (size > batchBytes || k.number <= q.alone) {
 			break
 		}
 		var report agentapi.Report
@@ -261,6 +264,37 @@ func (q *Queue) Received(last int64) error {
 		q.state = next
 	}
 	return q.forget(last)
+}
+
+func (q *Queue) Refused(batch []agentapi.Report) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(batch) > 1 {
+		q.alone = batch[len(batch)-1].Number
+		return nil
+	}
+	if len(batch) == 0 || len(q.kept) == 0 || q.kept[0].number != batch[0].Number {
+		return nil
+	}
+	report := batch[0]
+	if report.Reason == unacceptable {
+		return q.forget(report.Number)
+	}
+	if report.Order > 0 {
+		raw, err := json.Marshal(agentapi.Report{Number: report.Number, Kind: agentapi.Failed, At: report.At, Order: report.Order, Reason: unacceptable})
+		if err != nil {
+			return err
+		}
+		if err := disk.WriteRaw(q.path(report.Number), raw); err != nil {
+			return err
+		}
+		q.bytes += len(raw) - q.kept[0].size
+		q.kept[0].size = len(raw)
+	} else if err := q.forget(report.Number); err != nil {
+		return err
+	}
+	q.state.Lost++
+	return q.save(q.state)
 }
 
 func (q *Queue) forget(last int64) error {

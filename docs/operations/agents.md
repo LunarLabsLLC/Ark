@@ -109,7 +109,7 @@ There is one kind of order so far. No order can carry a command. The agent allow
 
 With the last four the service ends with exit code 78, and systemd does not start it again.
 
-**Without contact** the agent keeps up to 1,000 reports or 16 MiB. Each one arrives once and in order when the contact is back. When the limit is reached or the disk is full, the agent takes no order and Ark shows `queue_full` or `disk_full`. A certificate lasts 30 days and is renewed after 10, so a machine can be away for at least 20 days.
+**Without contact** the agent keeps up to 1,000 reports or 16 MiB. Each one arrives once and in order when the contact is back. When the limit is reached or the disk is full, the agent takes no order and Ark shows `queue_full` or `disk_full`. When Ark refuses the content of a report, the order ends as failed with `report_refused`, the others go on, and `lost_reports` in the heartbeat counts it. A certificate lasts 30 days and is renewed after 10, so a machine can be away for at least 20 days.
 
 ## Two holders
 

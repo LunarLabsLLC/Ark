@@ -50,6 +50,7 @@ type ark struct {
 	copies    int
 	renewed   int
 	refused   int
+	unfit     func(agentapi.Batch) int
 }
 
 func newArk(t *testing.T) *ark {
@@ -201,11 +202,17 @@ func (a *ark) decide(r *http.Request, raw []byte) (status int, body any) {
 		a.lasts = 30 * 24 * time.Hour
 		return http.StatusOK, agentapi.Renewed{Certificate: a.certify(in.CertificateRequest)}
 	}
+	batch := a.beat(raw)
+	if a.unfit != nil {
+		if status := a.unfit(batch); status != 0 {
+			return status, map[string]string{"code": "unfit"}
+		}
+	}
 	number := int64(2)
 	if len(a.reports) > 0 {
 		number = a.reports[len(a.reports)-1].Number
 	}
-	for _, report := range a.beat(raw).Reports {
+	for _, report := range batch.Reports {
 		if report.Number > number {
 			a.reports, number = append(a.reports, report), report.Number
 		}

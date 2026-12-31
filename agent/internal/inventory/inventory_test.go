@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -63,22 +64,28 @@ func TestScan(t *testing.T) {
 }
 
 func TestScanHasALimit(t *testing.T) {
-	var short, long strings.Builder
+	var short, long, escaped strings.Builder
 	for i := range 2 * agentapi.MostSystems {
 		fmt.Fprintf(&short, "1 1 8:1 / /m%d rw - ext4 /dev/sda1 rw\n", i)
 		fmt.Fprintf(&long, "1 1 8:1 / /%s%d rw - ext4 /dev/sda1 rw\n", strings.Repeat("ä", 900), i)
+		fmt.Fprintf(&escaped, "1 1 0:45 / /%s%d rw - fuse.%s me rw\n", strings.Repeat("&", 980), i, strings.Repeat("<", 155))
 	}
-	for _, mounts := range []string{short.String(), long.String()} {
+	for _, mounts := range []string{short.String(), long.String(), escaped.String()} {
 		found, err := Scan(processes(t, mounts))
 		if err != nil {
 			t.Fatal(err)
 		}
-		size := 0
-		for _, system := range found.FileSystems {
-			size += len(system.Path)
+		raw, err := json.Marshal(found)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if n := len(found.FileSystems); n == 0 || n > agentapi.MostSystems || !found.MoreFileSystems || size > agentapi.LargestBody/2 {
-			t.Errorf("%d file systems with %d bytes, more=%v", n, size, found.MoreFileSystems)
+		if n := len(found.FileSystems); n == 0 || n > agentapi.MostSystems || !found.MoreFileSystems || len(raw) > longestReport+1<<10 {
+			t.Errorf("%d file systems with %d bytes, more=%v", n, len(raw), found.MoreFileSystems)
+		}
+		for _, system := range found.FileSystems {
+			if len(system.Type) > agentapi.LongestType {
+				t.Errorf("a type has %d characters", len(system.Type))
+			}
 		}
 	}
 	if _, err := Scan(processes(t, "nonsense\n")); err == nil {

@@ -291,23 +291,37 @@ func (d *daemon) send(ctx context.Context, isolation string) (more bool, err err
 	if err != nil {
 		return false, err
 	}
+	received, err := d.report(ctx, isolation, reports)
+	switch {
+	case err == nil:
+		err = d.queue.Received(received.LastReport)
+	case link.Unacceptable(err) && len(reports) > 0:
+		if _, alone := d.report(ctx, isolation, []agentapi.Report{}); alone != nil {
+			return false, alone
+		}
+		d.Log.WarnContext(ctx, "Ark has refused reports", "first", reports[0].Number, "count", len(reports), "cause", err.Error())
+		err = d.queue.Refused(reports)
+	default:
+		return false, err
+	}
+	if err != nil {
+		d.Log.ErrorContext(ctx, "the answer of Ark cannot be stored", "cause", err.Error())
+		return false, nil
+	}
+	left, _ := d.queue.Count()
+	return len(reports) > 0 && left > 0, nil
+}
+
+func (d *daemon) report(ctx context.Context, isolation string, reports []agentapi.Report) (received agentapi.Received, err error) {
 	waiting, lost := d.queue.Count()
 	batch := agentapi.Batch{Reports: reports, Heartbeat: agentapi.Heartbeat{
 		Version: d.Version, Platform: platform(), Isolation: isolation, Problem: d.queue.Problem(), WaitingReports: waiting, LostReports: lost, Policy: policy.Read(d.Policy, d.Root),
 	}}
-	var received agentapi.Received
 	err = d.connection.Use(func(shown identity.Pair) (err error) {
 		received, err = d.client.Report(ctx, shown.String(), batch)
 		return err
 	})
-	if err != nil {
-		return false, err
-	}
-	if err := d.queue.Received(received.LastReport); err != nil {
-		return false, err
-	}
-	left, _ := d.queue.Count()
-	return len(reports) > 0 && left > 0, nil
+	return received, err
 }
 
 func (d *daemon) renew(ctx context.Context) {

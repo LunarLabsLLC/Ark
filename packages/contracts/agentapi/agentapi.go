@@ -13,6 +13,7 @@ const (
 	MostReports = 50
 	MostSystems = 200
 	LongestPath = 1000
+	LongestType = 100
 )
 
 const InventoryScan = "inventory.scan"

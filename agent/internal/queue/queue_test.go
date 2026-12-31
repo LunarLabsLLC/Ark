@@ -127,3 +127,46 @@ func TestABatchHasALimit(t *testing.T) {
 		t.Errorf("one request has %d reports", len(got))
 	}
 }
+
+func TestARefusedReport(t *testing.T) {
+	folder := t.TempDir()
+	q := open(t, folder)
+	must(t, q.Store([]agentapi.Order{{Number: 7, Kind: agentapi.InventoryScan}}))
+	must(t, q.Add(started()))
+	must(t, q.Add(agentapi.Report{Kind: agentapi.Done, Order: 7, At: time.Now().UTC(), Inventory: &agentapi.Inventory{Databases: []string{"unfit"}}}))
+	must(t, q.Add(started()))
+	must(t, q.Add(started()))
+	refuse := func(want ...int64) {
+		t.Helper()
+		batch, err := q.Next()
+		must(t, err)
+		if got := numbers(t, q); !slices.Equal(got, want) {
+			t.Fatalf("one request has the reports %v, want %v", got, want)
+		}
+		must(t, q.Refused(batch))
+	}
+	refuse(1, 2, 3, 4)
+	if got := numbers(t, q); !slices.Equal(got, []int64{1}) {
+		t.Fatalf("reports %v are sent after a refusal, want 1 alone", got)
+	}
+	must(t, q.Received(1))
+	refuse(2)
+	q = open(t, folder)
+	batch, err := q.Next()
+	must(t, err)
+	if len(batch) != 3 || batch[0].Number != 2 || batch[0].Kind != agentapi.Failed || batch[0].Reason != unacceptable || batch[0].Order != 7 || batch[0].Inventory != nil {
+		t.Errorf("instead of the refused report there is %+v", batch)
+	}
+	if waiting, lost := q.Count(); waiting != 3 || lost != 1 || len(q.Orders()) != 0 {
+		t.Errorf("%d wait, %d are lost, orders %v", waiting, lost, q.Orders())
+	}
+	refuse(2, 3, 4)
+	refuse(2)
+	refuse(3)
+	if waiting, lost := q.Count(); waiting != 1 || lost != 2 {
+		t.Errorf("%d wait and %d are lost", waiting, lost)
+	}
+	if got := numbers(t, q); !slices.Equal(got, []int64{4}) {
+		t.Errorf("reports %v wait, want 4", got)
+	}
+}

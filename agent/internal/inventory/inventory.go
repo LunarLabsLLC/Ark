@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
@@ -67,6 +68,9 @@ func fileSystems(proc string) (found []agentapi.FileSystem, more bool, err error
 			continue
 		}
 		entry := agentapi.FileSystem{Path: path, Type: kind[0]}
+		if long := []rune(kind[0]); len(long) > agentapi.LongestType {
+			entry.Type = string(long[:agentapi.LongestType])
+		}
 		if !remote {
 			if info, err := os.Lstat(path); err == nil && !info.IsDir() {
 				continue
@@ -74,7 +78,11 @@ func fileSystems(proc string) (found []agentapi.FileSystem, more bool, err error
 			entry.Size, entry.Used = room(path)
 		}
 		seen[path] = true
-		if size += 200 + 2*len(path); len(found) == agentapi.MostSystems || size > longestReport {
+		raw, err := json.Marshal(entry)
+		if err != nil {
+			return nil, false, err
+		}
+		if size += len(raw) + 1; len(found) == agentapi.MostSystems || size > longestReport {
 			return found, true, nil
 		}
 		found = append(found, entry)

@@ -557,12 +557,14 @@ func testReports(t *testing.T) {
 		"unknown kind":         {{Number: 9, Kind: "shell.done", Order: 1, At: time.Now()}},
 		"free text as reason":  {{Number: 9, Kind: agentapi.Failed, Order: 1, Reason: "<b>No</b>", At: time.Now()}},
 		"a result of no order": {{Number: 9, Kind: agentapi.Done, At: time.Now()}},
+		"a long type":          {{Number: 9, Kind: agentapi.Done, Order: 1, At: time.Now(), Inventory: listing(strings.Repeat("x", agentapi.LongestType+1))}},
 		"too many":             slices.Repeat([]agentapi.Report{{Number: 9, Kind: agentapi.Started, At: time.Now()}}, agentapi.MostReports+1),
 	} {
 		if _, got := a.report(report...); got.status != http.StatusUnprocessableEntity {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
+	refusedAs(t, "a large report", second(a.report(agentapi.Report{Number: 9, Kind: agentapi.Done, Order: 1, At: time.Now(), Inventory: listing(strings.Repeat("x", agentapi.LargestBody))})), "body_too_large")
 	b := s.confirmed("fetches nothing")
 	s.scan(b.id)
 	if _, err := s.owner.Exec(t.Context(), `ALTER TABLE agent_orders DISABLE TRIGGER agent_orders_stay`); err != nil {
@@ -590,6 +592,10 @@ func testReports(t *testing.T) {
 	if after := s.scan(b.id).Number; after != next+41 {
 		t.Errorf("after a machine that is ahead the next order is %d, want %d", after, next+41)
 	}
+}
+
+func listing(kind string) *agentapi.Inventory {
+	return &agentapi.Inventory{FileSystems: []agentapi.FileSystem{{Path: "/", Type: kind}}, Databases: []string{}, ContainerRuntimes: []string{}}
 }
 
 func TestRenewal(t *testing.T) {

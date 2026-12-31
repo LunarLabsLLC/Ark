@@ -41,6 +41,11 @@ func Refused(err error, codes ...string) bool {
 	return known && slices.Contains(codes, refusal.Code)
 }
 
+func Unacceptable(err error) bool {
+	refusal, known := errors.AsType[*Refusal](err)
+	return known && (refusal.Status == http.StatusRequestEntityTooLarge || refusal.Status == http.StatusUnprocessableEntity)
+}
+
 type Client struct {
 	address     string
 	http        *http.Client

@@ -65,7 +65,7 @@ func checkInventory(fields *validate.Fields, name string, found *agentapi.Invent
 	}
 	for i := range found.FileSystems {
 		text(fields, name+".file_systems.path", &found.FileSystems[i].Path, agentapi.LongestPath)
-		text(fields, name+".file_systems.type", &found.FileSystems[i].Type, 100)
+		text(fields, name+".file_systems.type", &found.FileSystems[i].Type, agentapi.LongestType)
 	}
 	names(fields, name+".databases", found.Databases)
 	names(fields, name+".container_runtimes", found.ContainerRuntimes)

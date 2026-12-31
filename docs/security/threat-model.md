@@ -1793,7 +1793,8 @@ Large, endless or parallel work stops Ark, the protected machine, the storage or
 - Listing is paged. A tree with millions of files or a PBS with very many snapshots does not go into memory at once. Where an API has no pages, such as the snapshot list of PBS, Ark asks for one namespace and group at a time and stops at a [limit](#8-sensitive-data-exposure).
 - Storage quotas and cost alerts. Locked objects cannot be deleted before their time, so malware could fill a bucket at the owner's cost. [Kopia's documentation][kopia-ransom] warns of this and recommends quotas.
 - Reconnecting agents wait a random time.
-- **The queue of an agent on its disk** has a limit in number and in size. When it is full, or the disk is, the agent takes no new order and carries none out, counts the reports it could not keep, and says so on the machine and in its next heartbeat. It never drops a report that it has kept.
+- **The queue of an agent on its disk** has a limit in number and in size. When it is full, or the disk is, the agent takes no new order and carries none out, counts the reports it could not keep, and says so on the machine and in its next heartbeat. It drops a report that it has kept in one case only, and counts it as lost:
+  - Ark refuses the content. One such report must not hold up all others, and a user of the machine can choose names that end up in it. Ark gets `order.failed` with the reason `report_refused` instead, so the order ends.
 
 | Test | Safe result |
 | --- | --- |

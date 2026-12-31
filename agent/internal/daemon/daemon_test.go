@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -272,6 +274,56 @@ func TestAnExpiredCertificateEndsTheAgent(t *testing.T) {
 			ends(t, options, ended, daemon.Expired)
 		})
 	}
+}
+
+func TestARefusedReportHoldsUpNoOther(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+			a := newArk(t)
+			options, _ := settings(t, scanning)
+			a.enroll(options)
+			a.unfit = func(batch agentapi.Batch) int {
+				if slices.ContainsFunc(batch.Reports, func(report agentapi.Report) bool { return report.Inventory != nil }) {
+					return status
+				}
+				return 0
+			}
+			a.order(5, agentapi.InventoryScan)
+			stop, _ := start(t, options)
+			want := agentapi.Started + "; " + agentapi.Failed + " report_refused; "
+			a.until(want, func() bool { return a.told() == want })
+			a.change(func() { a.unfit = nil })
+			a.order(6, agentapi.InventoryScan)
+			want += agentapi.Done + "; "
+			a.until(want, func() bool { return a.told() == want })
+			a.change(func() {
+				if lost := a.beats[len(a.beats)-1].LostReports; lost != 1 {
+					t.Errorf("%d reports are lost, want 1", lost)
+				}
+			})
+			if err := stop(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	t.Run("a heartbeat that Ark refuses", func(t *testing.T) {
+		t.Parallel()
+		a := newArk(t)
+		options, _ := settings(t, scanning)
+		a.enroll(options)
+		a.unfit = func(agentapi.Batch) int { return http.StatusUnprocessableEntity }
+		a.order(5, agentapi.InventoryScan)
+		stop, _ := start(t, options)
+		a.until("some heartbeats are refused", func() bool { return len(a.beats) > 4 })
+		a.change(func() { a.unfit = nil })
+		want := agentapi.Started + "; " + agentapi.Done + "; "
+		a.until(want, func() bool { return a.told() == want })
+		if err := stop(); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestRenewal(t *testing.T) {

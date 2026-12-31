@@ -6,6 +6,12 @@ restore() {
   sudo rmdir "$core_dir"
 }
 trap restore EXIT
+for prefix in @ @@; do
+  printf '%s%s/socket\n' "$prefix" "$core_dir" | sudo tee /proc/sys/kernel/core_pattern >/dev/null
+  test "$(cat /proc/sys/kernel/core_pattern)" = "$prefix$core_dir/socket"
+  override core_pattern
+  echo "Arch backup and check refused the $prefix socket pattern"
+done
 init="$(docker inspect -f '{{.State.Pid}}' "$machine")"
 sudo tee "$core_dir/forward" >/dev/null <<'FORWARD'
 set -eu

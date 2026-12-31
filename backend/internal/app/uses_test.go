@@ -119,6 +119,7 @@ var hiddenWork = search{
 		"code packages/engine/profile.go Ready os.Geteuid",
 		"code packages/engine/profile.go Ready os.Getpid",
 		"code packages/engine/profile.go Ready os.ReadFile",
+		"code packages/engine/profile.go Ready os.ReadFile",
 		"code packages/engine/profile.go Ready os.Readlink",
 		"code packages/engine/profile.go privateMounts golang.org/x/sys/unix.ST_NODEV",
 		"code packages/engine/profile.go privateMounts golang.org/x/sys/unix.ST_NODEV",

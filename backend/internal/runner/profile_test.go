@@ -158,6 +158,7 @@ func TestProfiles(t *testing.T) {
 			"PrivateDevices": engine.NoDevices, "PrivateIPC": engine.NoIPC, "RestrictNamespaces": engine.NoNamespaces,
 			"User": engine.NoProfile, "CapabilityBoundingSet": engine.NoProfile,
 			"LimitCORE": engine.NoCore, "setrlimit": engine.NoCore, "prlimit64": engine.NoCore,
+			"InaccessiblePaths": engine.NoCore, "core_pattern": engine.NoCore,
 			"open_by_handle_at": engine.NoFilter, "DynamicUser": engine.NoProfile, "netlink": engine.NoFamilies,
 		}[suite]
 		if want == "" {

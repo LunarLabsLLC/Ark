@@ -61,6 +61,10 @@ func (e Engine) Ready(profile Profile) Code {
 	if _, _, errno := unix.Syscall(unix.SYS_SETRLIMIT, unix.RLIMIT_CORE, 0, 0); errno != unix.EPERM {
 		return NoCore
 	}
+	pattern, err := os.ReadFile("/proc/sys/kernel/core_pattern")
+	if err != nil || len(pattern) == 0 || pattern[0] == '@' {
+		return NoCore
+	}
 	if !errors.Is(unix.Setns(-1, 0), unix.EPERM) {
 		return NoNamespaces
 	}

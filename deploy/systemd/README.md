@@ -15,6 +15,7 @@ The [drill](../../tests/engine/machine.sh) installs into disposable systemd mach
 | `/etc/ark/engine-ca.pem` | Root-controlled public CA certificates used to verify storage TLS |
 | `/srv/ark/source` | One locally approved source tree. Only the backup unit sees it, read-only at `/source`, without nested mounts. Do not put Ark configuration or live databases there |
 | `/run/ark-engine-{backup,check}.sock` | Only root and the trusted local service group `ark`. Membership grants the ability to request a backup of the approved source once enabled. Never grant it to tenant accounts |
+| `/proc/sys/kernel/core_pattern` | Both profiles must be able to read this setting. Use a file or pipe pattern for the entire job. Ark refuses socket patterns (`@` or `@@`) because they bypass the locked one-byte core limit. Drain running jobs before changing the setting |
 
 The local service connects to a socket. Systemd starts one fixed command per accepted connection. The service needs no permission to manage units. Before accepting credentials, the command checks the compiled approvals and the effective isolation. Its private loopback listener travels back over the accepted socket. The caller serves only CONNECT to the selected authority and must supply the operator's private destinations and live internal addresses. Restic checks TLS. The caller never sends a host path, flags or an executable.
 

@@ -22,6 +22,7 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/identity/passkeys"
 	"github.com/LunarLabsLLC/Ark/backend/internal/identity/providers"
 	"github.com/LunarLabsLLC/Ark/backend/internal/identity/twostep"
+	"github.com/LunarLabsLLC/Ark/backend/internal/jobs/worker"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/config"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/egress"
@@ -51,7 +52,7 @@ type App struct {
 	drain   time.Duration
 	sweep   func(context.Context) error
 	pause   time.Duration
-	tests   *probe.Service
+	worker  *worker.Worker
 }
 
 func Run(ctx context.Context, cfg config.Config, log *slog.Logger, version string) error {
@@ -135,7 +136,9 @@ func Build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network e
 	if err != nil {
 		return nil, err
 	}
-	tests := probe.New(pool, vault, s3.New(outside), log)
+	bell := worker.NewBell()
+	tests := probe.New(pool, vault, s3.New(outside), bell, log)
+	works := worker.New(pool, tests, bell, cfg.DataDir, log)
 	reg := telemetry.NewRegistry(pool, version)
 	options := router.Options{
 		Log: log, Durations: telemetry.NewRequestDurations(reg), TrustedProxies: cfg.TrustedProxies, PublicURL: cfg.PublicURL.String(), Pool: pool,
@@ -159,9 +162,9 @@ func Build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network e
 		return nil, err
 	}
 	sweep := func(ctx context.Context) error {
-		return errors.Join(accounts.EndExpired(ctx), tests.EndLost(ctx, probe.LostAfter))
+		return errors.Join(accounts.EndExpired(ctx), works.Sweep(ctx))
 	}
-	return &App{API: api, Metrics: metrics, cfg: cfg, log: log, version: version, drain: drainTimeout, sweep: sweep, pause: sweepPause, tests: tests}, nil
+	return &App{API: api, Metrics: metrics, cfg: cfg, log: log, version: version, drain: drainTimeout, sweep: sweep, pause: sweepPause, worker: works}, nil
 }
 
 func buildAccounts(cfg config.Config, pool *pgxpool.Pool, vault *sealing.Vault, client *openid.Client, log *slog.Logger) (*identity.Service, error) {
@@ -174,7 +177,7 @@ func buildAccounts(cfg config.Config, pool *pgxpool.Pool, vault *sealing.Vault, 
 }
 
 func (a *App) Serve(ctx context.Context) error {
-	if err := a.tests.EndLost(ctx, 0); err != nil {
+	if err := a.worker.Register(ctx); err != nil {
 		return err
 	}
 	group, ctx := errgroup.WithContext(ctx)
@@ -195,12 +198,7 @@ func (a *App) Serve(ctx context.Context) error {
 		a.keepSweeping(ctx)
 		return nil
 	})
-	for range probe.AtOnce {
-		group.Go(func() error {
-			a.tests.Work(ctx)
-			return nil
-		})
-	}
+	group.Go(func() error { return a.worker.Work(ctx) })
 	return group.Wait()
 }
 

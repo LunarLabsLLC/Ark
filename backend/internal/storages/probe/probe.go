@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"net/netip"
 	"strings"
 	"time"
 
@@ -15,6 +14,8 @@ import (
 
 	"github.com/LunarLabsLLC/Ark/backend/internal/audit"
 	"github.com/LunarLabsLLC/Ark/backend/internal/authz"
+	"github.com/LunarLabsLLC/Ark/backend/internal/jobs/queue"
+	"github.com/LunarLabsLLC/Ark/backend/internal/jobs/worker"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/fault"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/paging"
@@ -28,18 +29,17 @@ import (
 )
 
 const (
-	AtOnce    = 2
-	LostAfter = 30 * time.Minute
-
 	mostRunning    = 20
 	mostInAnHour   = 10
 	longestTest    = 2 * time.Minute
 	longestRequest = 10 * time.Second
 	longestEnding  = 10 * time.Second
+	betweenReports = 5 * time.Second
 
 	passed  = "passed"
 	failed  = "failed"
 	stopped = "stopped"
+	unknown = "unknown"
 
 	ordered = "storage.test"
 	ended   = "storage.test_result"
@@ -83,25 +83,20 @@ type Service struct {
 	pool   *pgxpool.Pool
 	vault  *sealing.Vault
 	client *s3.Client
+	bell   worker.Bell
 	log    *slog.Logger
-	orders chan order
 }
 
-func New(pool *pgxpool.Pool, vault *sealing.Vault, client *s3.Client, log *slog.Logger) *Service {
-	return &Service{pool: pool, vault: vault, client: client, log: log, orders: make(chan order, 2*mostRunning)}
+func New(pool *pgxpool.Pool, vault *sealing.Vault, client *s3.Client, bell worker.Bell, log *slog.Logger) *Service {
+	return &Service{pool: pool, vault: vault, client: client, bell: bell, log: log}
 }
 
 type order struct {
-	id        string
-	storageID string
-	name      string
-	provider  string
-	place     s3.Place
-	object    string
-	keys      map[string]string
-	grant     authz.Grant
-	principal authz.Principal
-	info      reqctx.Info
+	name    string
+	place   string
+	address string
+	object  string
+	keys    map[string]string
 }
 
 func List(ctx context.Context, db database.Querier, storageID string, page paging.Page) (paging.List[Test], error) {
@@ -137,11 +132,9 @@ func (s *Service) Order(ctx context.Context, grant authz.Grant, storageID string
 	if !validate.UUID(storageID) {
 		return Test{}, problem.NotFound("storage")
 	}
-	placed := order{storageID: storageID, info: reqctx.From(ctx)}
-	placed.principal, _ = authz.PrincipalFrom(ctx)
 	err = tenancy.Administer(ctx, s.pool, grant, authz.RepositoryManage, func(tx pgx.Tx, grant authz.Grant) error {
-		placed.grant = grant
-		if err := placed.find(ctx, tx); err != nil {
+		wanted, err := find(ctx, tx, grant.OrgID, storageID)
+		if err != nil {
 			return err
 		}
 		if err := Idle(ctx, tx, storageID); err != nil {
@@ -150,55 +143,55 @@ func (s *Service) Order(ctx context.Context, grant authz.Grant, storageID string
 		if err := requireRoom(ctx, tx, grant.OrgID); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `
-			INSERT INTO storage_tests (organization_id, storage_id, reader_id, maintenance_id, address, object, started_by, request_id, ip)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id::text`, grant.OrgID, storageID, placed.keys[credential.Reader], placed.keys[credential.Maintenance],
-			placed.place.Address, placed.object, grant.UserID, placed.info.RequestID, placed.info.IP()).Scan(&placed.id); err != nil {
-			return fault.Wrap("order the test", err)
-		}
-		rows, err := tx.Query(ctx, `SELECT `+AsJSON+` FROM storage_tests t WHERE t.id = $1`, placed.id)
+		info := reqctx.From(ctx)
+		rows, err := tx.Query(ctx, `
+			INSERT INTO storage_tests AS t (organization_id, storage_id, reader_id, maintenance_id, address, object, started_by, request_id, ip)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+AsJSON, grant.OrgID, storageID, wanted.keys[credential.Reader], wanted.keys[credential.Maintenance],
+			wanted.address, wanted.object, grant.UserID, info.RequestID, info.IP())
 		if test, err = database.One(rows, err, pgx.RowTo[Test], "test"); err != nil {
 			return err
 		}
-		return audit.Record(ctx, tx, audit.Entry{
-			Action: ordered, Outcome: audit.Intent, OrgID: grant.OrgID, Target: audit.Target{Type: "storage", ID: &storageID, Name: placed.name},
-			Details: map[string]any{"test": placed.id, "object": placed.object},
+		intent, err := audit.Intend(ctx, tx, audit.Entry{
+			Action: ordered, OrgID: grant.OrgID, Target: audit.Target{Type: "storage", ID: &storageID, Name: wanted.name},
+			Details: map[string]any{"test": test.ID, "object": test.Object},
+		})
+		if err != nil {
+			return err
+		}
+		return queue.Add(ctx, tx, queue.Order{
+			Kind: queue.StorageTest, Priority: queue.ForChecks, OrgID: grant.OrgID, Place: wanted.place, TestID: test.ID, IntentID: intent,
 		})
 	})
 	if err != nil {
 		return Test{}, err
 	}
-	select {
-	case s.orders <- placed:
-	default:
-		s.log.ErrorContext(ctx, "a storage test found no place to wait and will end as unknown", "test", placed.id)
-	}
+	s.bell.Ring()
 	return test, nil
 }
 
-func (o *order) find(ctx context.Context, tx pgx.Tx) error {
+func find(ctx context.Context, tx pgx.Tx, orgID, storageID string) (o order, err error) {
 	var prefix string
 	var removed, conflict bool
-	err := tx.QueryRow(ctx, `
-		SELECT s.name, s.provider, s.address, b.bucket, s.prefix, s.settings ->> 'region', s.settings ->> 'addressing', s.removed_at IS NOT NULL, b.conflict_since IS NOT NULL
-		FROM storages s JOIN bucket_owners b ON b.id = s.bucket_owner_id WHERE s.id = $1 AND s.organization_id = $2`, o.storageID, o.grant.OrgID).
-		Scan(&o.name, &o.provider, &o.place.Address, &o.place.Bucket, &prefix, &o.place.Region, &o.place.Addressing, &removed, &conflict)
+	err = tx.QueryRow(ctx, `
+		SELECT s.name, s.address, b.id::text, s.prefix, s.removed_at IS NOT NULL, b.conflict_since IS NOT NULL
+		FROM storages s JOIN bucket_owners b ON b.id = s.bucket_owner_id WHERE s.id = $1 AND s.organization_id = $2`, storageID, orgID).
+		Scan(&o.name, &o.address, &o.place, &prefix, &removed, &conflict)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		return problem.NotFound("storage")
+		return o, problem.NotFound("storage")
 	case err != nil:
-		return fault.Wrap("read the storage", err)
+		return o, fault.Wrap("read the storage", err)
 	case removed:
-		return Removed()
+		return o, Removed()
 	case conflict:
-		return Stopped()
+		return o, Stopped()
 	}
 	o.object = prefix + "ark-test-" + strings.ToLower(rand.Text()) + "/object"
 	rows, err := tx.Query(ctx, `
 		SELECT DISTINCT ON (identity) identity, id::text, coalesce(expires_at <= clock_timestamp(), false) FROM storage_credentials
-		WHERE storage_id = $1 AND state IN ('untested', 'current') ORDER BY identity, state DESC`, o.storageID)
+		WHERE storage_id = $1 AND state IN ('untested', 'current') ORDER BY identity, state DESC`, storageID)
 	if err != nil {
-		return fault.Wrap("choose the credentials to test", err)
+		return o, fault.Wrap("choose the credentials to test", err)
 	}
 	o.keys = map[string]string{}
 	var identity, id string
@@ -207,15 +200,15 @@ func (o *order) find(ctx context.Context, tx pgx.Tx) error {
 		o.keys[identity], anyOver = id, anyOver || over
 		return nil
 	}); err != nil {
-		return fault.Wrap("choose the credentials to test", err)
+		return o, fault.Wrap("choose the credentials to test", err)
 	}
 	if len(o.keys) < 2 {
-		return problem.Conflict("credential_missing", "The last test refused a credential of this storage. Enter a new one first.")
+		return o, problem.Conflict("credential_missing", "The last test refused a credential of this storage. Enter a new one first.")
 	}
 	if anyOver {
-		return problem.Conflict("credential_ended", "A credential of this storage has ended. Enter a new one first.")
+		return o, problem.Conflict("credential_ended", "A credential of this storage has ended. Enter a new one first.")
 	}
-	return nil
+	return o, nil
 }
 
 func Removed() error {
@@ -241,60 +234,4 @@ func requireRoom(ctx context.Context, tx pgx.Tx, orgID string) error {
 		return nil
 	}
 	return &problem.Error{Status: http.StatusTooManyRequests, Code: "too_many_storage_tests", Detail: "Too many storage tests. Retry-After says when the next one can run.", Wait: free}
-}
-
-func (s *Service) Work(ctx context.Context) {
-	for {
-		select {
-		case next := <-s.orders:
-			s.run(ctx, next)
-			continue
-		default:
-		}
-		select {
-		case next := <-s.orders:
-			s.run(ctx, next)
-		case <-ctx.Done():
-			return
-		}
-	}
-}
-
-func (s *Service) EndLost(ctx context.Context, after time.Duration) error {
-	return database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `
-			UPDATE storage_tests t SET state = 'unknown', ended_at = clock_timestamp() FROM storages s
-			WHERE s.id = t.storage_id AND t.state = 'running' AND t.started_at <= clock_timestamp() - $1::interval
-			RETURNING t.organization_id::text, s.id::text, s.name, t.request_id, t.ip, `+AsJSON, after)
-		if err != nil {
-			return fault.Wrap("end the lost storage tests", err)
-		}
-		type lost struct {
-			orgID, storageID, name, requestID string
-			ip                                *netip.Addr
-			test                              Test
-		}
-		found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (l lost, err error) {
-			return l, row.Scan(&l.orgID, &l.storageID, &l.name, &l.requestID, &l.ip, &l.test)
-		})
-		if err != nil {
-			return fault.Wrap("read the lost storage tests", err)
-		}
-		for _, l := range found {
-			began := reqctx.Info{RequestID: l.requestID}
-			if l.ip != nil {
-				began.ClientIP = *l.ip
-			}
-			if err := audit.Record(authz.WithPrincipal(reqctx.With(ctx, began), authz.Principal{}), tx, audit.Entry{
-				Action: ended, Outcome: audit.Unknown, OrgID: l.orgID, Target: audit.Target{Type: "storage", ID: &l.storageID, Name: l.name}, Details: l.test.details(),
-			}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-func (t Test) details() map[string]any {
-	return map[string]any{"test": t.ID, "state": t.State, "problem": t.Problem, "object": t.Object, "left": t.Left}
 }

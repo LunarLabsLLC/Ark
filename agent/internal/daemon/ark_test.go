@@ -287,6 +287,14 @@ func start(t *testing.T, options daemon.Options) (stop func() error, ended <-cha
 	}, done
 }
 
+func (a *ark) shows(options daemon.Options, state string) {
+	a.t.Helper()
+	a.until("the status is "+state, func() bool {
+		var out strings.Builder
+		return daemon.Show(options, &out) == nil && strings.Contains(out.String(), state)
+	})
+}
+
 func (a *ark) until(what string, reached func() bool) {
 	a.t.Helper()
 	for range 1500 {

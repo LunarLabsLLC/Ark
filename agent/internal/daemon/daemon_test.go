@@ -239,7 +239,8 @@ func TestAnIdentityThatEnds(t *testing.T) {
 			a.enroll(options)
 			a.change(func() { a.refusal = "not_confirmed" })
 			_, ended := start(t, options)
-			a.until("the agent waits for its confirmation", func() bool { return a.refused > 1 && len(a.beats) > 0 })
+			a.until("Ark has refused two requests", func() bool { return a.refused > 1 && len(a.beats) > 0 })
+			a.shows(options, daemon.Unconfirmed)
 			select {
 			case err := <-ended:
 				t.Fatalf("the agent has not waited: %v", err)

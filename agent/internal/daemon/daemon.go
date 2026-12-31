@@ -83,14 +83,14 @@ func Run(ctx context.Context, options Options) error {
 		return err
 	}
 	d := &daemon{Options: options, held: held, connection: connection, queue: waiting, client: client, status: &status{path: options.Status}}
-	d.status.set(Connecting)
+	d.status.set(Connecting, false)
 	d.keep(ctx, agentapi.Report{Kind: agentapi.Started, At: time.Now().UTC()})
 	group, ctx := errgroup.WithContext(ctx)
 	group.Go(func() error { return d.follow(ctx) })
 	group.Go(func() error { return d.tell(ctx) })
 	err = group.Wait()
 	if err == nil {
-		d.status.set(notRunning)
+		d.status.set(notRunning, true)
 	}
 	return err
 }
@@ -127,30 +127,30 @@ func (t *tries) wait(ctx context.Context) {
 }
 
 func (d *daemon) failed(ctx context.Context, doing string, err error) error {
-	state := Unreachable
+	state, ends := Unreachable, false
 	switch {
 	case link.Refused(err, "not_confirmed"):
 		state = Unconfirmed
 	case link.Refused(err, "machine_revoked"):
-		state = Revoked
+		state, ends = Revoked, true
 	case link.Refused(err, "machine_stopped"):
-		state = Stopped
+		state, ends = Stopped, true
 	case link.Refused(err, "unknown_machine"):
-		state = Replaced
+		state, ends = Replaced, true
 	case time.Now().After(d.client.Certificate().Leaf.NotAfter):
-		state = Expired
+		state, ends = Expired, true
 	}
-	if d.status.set(state) {
+	if d.status.set(state, ends) {
 		d.Log.WarnContext(ctx, "no connection to Ark", "doing", doing, "state", state, "cause", err.Error())
 	}
-	if state == Revoked || state == Stopped || state == Replaced || state == Expired {
+	if ends {
 		return ErrEnded
 	}
 	return nil
 }
 
 func (d *daemon) reached(ctx context.Context) {
-	if d.status.set(Connected) {
+	if d.status.set(Connected, false) {
 		d.queue.Ring()
 		d.Log.InfoContext(ctx, "connected to Ark")
 	}

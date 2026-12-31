@@ -35,13 +35,18 @@ func platform() string { return runtime.GOOS + "/" + runtime.GOARCH }
 type status struct {
 	mu    sync.Mutex
 	path  string
+	ended bool
 	State string    `json:"state"`
 	Since time.Time `json:"since"`
 }
 
-func (s *status) set(state string) (changed bool) {
+func (s *status) set(state string, last bool) (changed bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.ended {
+		return false
+	}
+	s.ended = last
 	if s.State == state {
 		return false
 	}

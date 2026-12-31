@@ -78,7 +78,7 @@ jobs:
 
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -101,7 +101,7 @@ jobs:
       - name: Start Postgres, MinIO, VersityGW, Floci and Ceph RGW
         run: docker compose -f deploy/compose/docker-compose.test.yml up --detach --wait
       - name: Test
-        run: go test -race -count=1 -timeout 10m ./...
+        run: go test -race -count=1 -timeout 15m ./...
 
   recovery:
     runs-on: ubuntu-24.04

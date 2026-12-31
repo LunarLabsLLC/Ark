@@ -4,6 +4,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY backend backend
 COPY packages/contracts packages/contracts
+COPY packages/engine packages/engine
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev

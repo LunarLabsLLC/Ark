@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/LunarLabsLLC/Ark/backend/internal/jobs/worker"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database/databasetest"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/sealing"
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages"
@@ -47,7 +48,7 @@ func TestA1Storages(t *testing.T) {
 			"the end of the session": {func(p place) { p.run(`DELETE FROM sessions WHERE user_id = $1`, p.owner.userID) }, "unauthenticated", "stopped"},
 		} {
 			var held []place
-			for range probe.AtOnce {
+			for range worker.AtOnce {
 				held = append(held, s.register(s.organization()))
 			}
 			waiting := s.register(s.home)
@@ -109,10 +110,15 @@ func TestA4Storages(t *testing.T) {
 			t.Errorf("during a test the storage is %s and the test %s", now.State, now.LastTest.State)
 		}
 
-		after := bare(t, launch(t, s.db, configure(t, s.db.application.String()), s.Network()))
-		after.outside = s.outside
-		q, owner := p, *p.owner
-		owner.scene, q.scene, q.owner = after, after, &owner
+		after := s.another()
+		q := p.seenFrom(after)
+		if err := after.app.Sweep(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if now := q.now(); now.State != "testing" || now.LastTest.State != "running" {
+			t.Errorf("the start of another server makes the storage %s and the test %s", now.State, now.LastTest.State)
+		}
+		after.endLeases()
 		got := q.now()
 		told(t, "after the restart", got, "test_unknown", "unknown", "")
 		q.expect("after the restart", "maintenance untested", "reader untested")
@@ -169,16 +175,11 @@ func TestA4Storages(t *testing.T) {
 		if state := p.now().State; state != "testing" {
 			t.Errorf("a running test is %s after a minute", state)
 		}
-		if _, err := s.owner.Exec(t.Context(), `UPDATE storage_tests SET started_at = started_at - $1::interval`, probe.LostAfter); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.app.Sweep(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+		s.endLeases()
 		got := p.now()
-		told(t, "after half an hour", got, "test_unknown", "unknown", "")
+		told(t, "after its lease", got, "test_unknown", "unknown", "")
 		if left, want := left(got), []string{"version named", "unfinished_upload named"}; !slices.Equal(left, want) {
-			t.Errorf("after half an hour what is left is %q, want %q", left, want)
+			t.Errorf("after its lease what is left is %q, want %q", left, want)
 		}
 		release()
 		for deadline := time.Now().Add(10 * time.Second); !strings.Contains(s.logs.String(), "a storage test was cut off") && time.Now().Before(deadline); {

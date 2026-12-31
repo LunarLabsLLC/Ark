@@ -103,7 +103,6 @@ func (b *bounded) Write(p []byte) (int, error) {
 func capture(cmd *exec.Cmd, cancel context.CancelFunc) ([]byte, error) {
 	out := bounded{cancel: cancel}
 	cmd.Stdout = &out
-	cmd.Stderr = io.Discard
 	cmd.WaitDelay = time.Second
 	err := cmd.Run()
 	return out.buffer.Bytes(), err

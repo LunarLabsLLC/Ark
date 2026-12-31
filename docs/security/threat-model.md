@@ -116,7 +116,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 - One authorizer decides every request: web, API and background task. A route without a rule stops the start of the server.
 - The organization comes from the session or key and the path, never from the body alone. Rows point to their parent with `(id, organization_id)`.
 - Something of another organization answers exactly like something that does not exist: `404`, same text.
-- A background task checks the rights again when it **starts**, not only when it was ordered.
+- A background task checks the rights again when it **starts**, not only when it was ordered. For a [job](#a10-nothing-else-exists-and-everything-has-a-limit) the transaction that gives it out looks at the person and the session that its intent names, and at their rights and sign-in of that moment.
 
 | Test | Safe result |
 | --- | --- |
@@ -124,6 +124,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 | `authz-every-route-as-outsider` | Each route of the real route table, called with valid IDs of another organization: `404`, and the rows of the other organization are unchanged |
 | `authz-every-route-by-role` | The complete table of routes and roles gives exactly the written answers |
 | `authz-revoked-before-task` | The right ends while the task waits: the task does nothing |
+| `job-right-ends-while-waiting` | The role, the membership, the session or the recent sign-in ends while a job waits in the queue, and again while a server waits for the lock to take it: the job is "cancelled", has no attempt and reserves nothing, its storage gets **zero** requests, and the event names the reason. **As the control,** the same job runs when nothing ends |
 
 ### A2. Sign-in
 
@@ -177,6 +178,8 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 - Refused attempts at sensitive routes are events too.
 - The database user of the application may add events and read them. It has no right to change or delete them.
 - Work outside the database writes its **intent** before and its **result** after. In Phase 1 that is only the [storage test](#a7-registering-a-storage). A test that did not pass has the result `failed`, or `refused` when somebody lost the right to it. An intent without a result is shown as "unknown", never as done.
+- **The queue does not work without an intent.** The job, its intent and what it is for are stored in one transaction. The intent says who ordered the job, from which session and for what, and a job without one can neither be stored nor taken. A job whose end nobody knows stays in the list of open jobs.
+- **A server holds a job with a lease,** which it renews with each step. A lease that ends without a result makes the job "unknown", and nothing ever takes it again. What the server reports afterwards is kept beside it, and changes neither the job, nor what the job is for, nor the log.
 - Events have names and IDs, never secrets.
 - **The result of a sign-in is an event, also when nobody is signed in:** a wrong password, code, passkey, setup secret or invitation, and what a sign-in provider answers. This is bounded. From one address Ark accepts at most 300 wrong proofs of one kind in 24 hours, and for one account 100 passwords and 100 codes. **Only a proof that Ark has checked and found wrong counts.** A right one does not, and neither does a request that Ark refuses before it checks a proof.
 - **Beginning a sign-in needs no proof, so it has a limit of its own.** For passkeys and for providers each, one address can begin 300 sign-ins in 24 hours that do not lead to a session. A sign-in takes its place before Ark stores it, and gives it back when its session begins, also after a second step. One that is given up, refused or expired keeps its place, and each still has its own event. After that, passwords and second steps still work from this address.
@@ -191,7 +194,10 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 | `audit-every-changing-route` | Each writes its event, and each refused sensitive one too |
 | `audit-write-fails` | The change is rolled back |
 | `audit-change-as-application` | `UPDATE`, `DELETE` and `TRUNCATE` with the real database user: permission denied |
-| `audit-crash-after-intent` | After a restart the storage test is "unknown", and nothing repeats it by itself |
+| `audit-crash-after-intent` | After its lease the storage test of a server that is gone is "unknown", and nothing repeats it by itself. The start of another server does not end a test that still runs |
+| `job-intent-and-result` | Without its event no job is stored. A server is killed between intent and result: the intent stays the only event and the job is in the list of open jobs, before and after its lease. A job with a result has exactly one of each and is not in the list |
+| `job-lost-is-unknown` | A lease is renewed with each step. When it ends, the job is "unknown", its server sends nothing more, and there is never a second attempt |
+| `job-late-result` | A result for an attempt that is closed, or whose lease has ended, a good one and a bad one: it is kept and cannot be changed. The job, the storage, its credentials and the log are the same as before |
 
 ### A5. Secrets
 
@@ -299,16 +305,22 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 - **Phase 1 has no feature behind a [gate](#later-phase-gates).** In Phase 2 the only new entry points for #26 are `ark-server engine-backup` and `ark-server engine-check`. Each serves one accepted local connection from its own systemd socket. Both refuse while G4 is closed. There is no new route, task kind, table, setting or switch.
 - **Phase 1 has no event stream.** The web app asks again. The first stream comes in Phase 2, and only after this page has its test: after the end of a membership or a session, a stream that is already open delivers nothing more of the organization.
 - Limits for each account, organization and address: requests, body size, storages, keys, members, running tests. Lists are paged.
+- **Jobs have one kind, the [storage test](#a7-registering-a-storage).** Several servers can serve one database. Each takes jobs from the same queue, and the database gives a job to one of them, once. There is no separate worker, no shared pool, and no program is started.
+- **The place of a job is reserved while it runs,** and nothing else runs there. For a storage test the place is the real bucket. After an "unknown" the place [stays reserved](#14-retention-policy-abuse) until two things are recorded: how the work is known to have ended, and what was found there. Without both the database refuses to give it back. There are two proofs of an end:
+  - **The server reports it,** also after its lease.
+  - **The process of the server is gone.** Each server keeps a lock on a file of its own in `ARK_DATA_DIR`, which the operating system releases when the process ends. Another server with the same data directory can then take the lock, and only then the server counts as gone. **Time is no proof,** and neither is a server that starts with another data directory. This proof is as good as the locks of the file system: a data directory that was copied while its server runs, or that lies where a lock does not hold for all of these servers, breaks it.
 - The answer to the brief's "Repositories" in Phase 1 is the registered storage. Creating a restic repository starts with [G1](#g1-first-repository-and-recovery-kit).
 - CI: lock files, pinned actions and images, scanning for secrets and known holes, an SBOM. A build with an unexplained finding of any severity fails. An explained one is in `.trivyignore.yaml`.
 
 | Test | Safe result |
 | --- | --- |
 | `phase-1-surface` | The real routes, task kinds, tables, settings and switches, and the values of every field that chooses a mode, equal a list in the repository. No answer is an event stream. A new entry fails until this page names it |
+| `job-taken-once` | Two servers with a job for each free slot, and then three that start at the same moment with more: each job has one attempt, one result and the requests of one test, and the start and the sweep of a server end no job of another. The database refuses a second attempt and a second job at a reserved place |
+| `job-reservation-stays` | A server is killed in the middle of a job. After the lease the place stays reserved, a server with another data directory does not change that, and the next job for this place waits. The database refuses to give the place back without a proof of the end **and** what was found. A server on the same data directory records both, and only then the next job runs. The lock of a process that lives is never taken for a proof |
 | `limits-every-list-and-body` | Too large, too many and too fast: a clear refusal, and other organizations are still served |
 | `ci-finding-stops-build` | A planted test secret and a package with a known hole stop the pipeline |
 
-**The surface.** `phase-1-surface` reads this list from this page and compares it with the running server, its database and its contract. #7 wrote the first entries, and each later issue adds its own here. There is no `task`. Two things run in the background. The server itself ends expired sessions and sign-ins once a minute, and storage tests that were cut off, and nobody can order that. And it runs the [storage test](#a7-registering-a-storage) that a person ordered, two at a time. A `query` is a parameter that a route declares, and a `value` is a check of the database or a field of the contract that has only certain values.
+**The surface.** `phase-1-surface` reads this list from this page and compares it with the running server, its database and its contract. #7 wrote the first entries, and each later issue adds its own here. There is no `task`. The kinds of [jobs](#a10-nothing-else-exists-and-everything-has-a-limit) are the `value` of `jobs` with `storage_test`. Two things run in the background. Once a minute the server ends expired sessions and sign-ins, jobs that lost their lease or waited too long, and gives back the places of servers that are gone, and nobody can order that. And it runs the [storage test](#a7-registering-a-storage) that a person ordered, two at a time. A third slot is kept free for restores, which do not exist yet. A `query` is a parameter that a route declares, and a `value` is a check of the database or a field of the contract that has only certain values.
 
 - **What is not declared has no effect.** The server refuses a setting outside its list. A handler gets the headers below and the query parameters that its route declares, and nothing else of them, not even the `Host`.
 - The test looks at every schema of the database, and calls each route with its own method.
@@ -330,6 +342,7 @@ command record-pbs-bucket
 command serve
 command show-records
 command version
+extension btree_gist
 function can_sign_in_without
 function keep_history
 function open_credential
@@ -385,6 +398,9 @@ query GET /api/v1/orgs/{org}/bucket-check prefix
 query GET /api/v1/orgs/{org}/bucket-check provider
 query GET /api/v1/orgs/{org}/invitations cursor
 query GET /api/v1/orgs/{org}/invitations limit
+query GET /api/v1/orgs/{org}/jobs cursor
+query GET /api/v1/orgs/{org}/jobs limit
+query GET /api/v1/orgs/{org}/jobs open
 query GET /api/v1/orgs/{org}/members cursor
 query GET /api/v1/orgs/{org}/members limit
 query GET /api/v1/orgs/{org}/projects cursor
@@ -440,6 +456,8 @@ route api GET /api/v1/orgs/{org}/api-keys
 route api GET /api/v1/orgs/{org}/audit-events
 route api GET /api/v1/orgs/{org}/bucket-check
 route api GET /api/v1/orgs/{org}/invitations
+route api GET /api/v1/orgs/{org}/jobs
+route api GET /api/v1/orgs/{org}/jobs/{job}
 route api GET /api/v1/orgs/{org}/members
 route api GET /api/v1/orgs/{org}/projects
 route api GET /api/v1/orgs/{org}/projects/{project}
@@ -519,6 +537,9 @@ table bucket_owners
 table identity_providers
 table instance
 table invitations
+table job_attempts
+table jobs
+table late_results
 table memberships
 table organizations
 table passkeys
@@ -528,6 +549,7 @@ table project_permissions
 table projects
 table provider_addresses
 table recovery_codes
+table reservations
 table roles
 table schema_migrations
 table service_accounts
@@ -542,6 +564,7 @@ table team_members
 table teams
 table user_identities
 table users
+table workers
 value api_keys CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
 value api_keys CHECK ((cardinality(scopes) > 0))
 value api_keys CHECK ((num_nonnulls(user_id, service_account_id) = 1))
@@ -552,6 +575,7 @@ value audit_events CHECK ((actor_type = ANY (ARRAY['user'::text, 'service_accoun
 value audit_events CHECK ((result = ANY (ARRAY['done'::text, 'refused'::text, 'failed'::text, 'intent'::text, 'unknown'::text])))
 value bucket_owners CHECK ((num_nonnulls(organization_id, reserved_for) = 1))
 value bucket_owners CHECK ((reserved_for = 'pbs'::text))
+value contract/components/parameters/open/schema [true false]
 value contract/components/parameters/removed/schema [true false]
 value contract/components/schemas/Account/properties/instance_admin boolean
 value contract/components/schemas/Account/properties/two_step boolean
@@ -566,6 +590,11 @@ value contract/components/schemas/HolderType [team member service_account]
 value contract/components/schemas/InstanceAccount/properties/instance_admin boolean
 value contract/components/schemas/InstanceAccount/properties/sign_in_methods/items [password provider passkey]
 value contract/components/schemas/InstanceAccount/properties/two_step boolean
+value contract/components/schemas/Job/properties/attempt/properties/outcome [succeeded partial failed cancelled lost <nil>]
+value contract/components/schemas/Job/properties/kind [storage_test]
+value contract/components/schemas/Job/properties/late_result/properties/outcome [succeeded partial failed cancelled]
+value contract/components/schemas/Job/properties/place_reserved boolean
+value contract/components/schemas/Job/properties/state [queued running succeeded partial failed cancelled unknown expired]
 value contract/components/schemas/KeyOwner/properties/type [user service_account]
 value contract/components/schemas/Member/properties/administrator boolean
 value contract/components/schemas/Member/properties/two_step boolean
@@ -593,7 +622,7 @@ value contract/components/schemas/StorageCredential/properties/state [untested c
 value contract/components/schemas/StorageIdentity [reader maintenance]
 value contract/components/schemas/StorageState [not_tested testing tested test_failed test_unknown stopped removed]
 value contract/components/schemas/StorageTest/properties/left/items/properties/kind [version delete_marker unfinished_upload]
-value contract/components/schemas/StorageTest/properties/problem [reader_can_write reader_can_delete can_delete_versions no_versions locked lock_unknown right_missing wrong_content version_gone no_answer refusal_unclear credential_closed right_ended interrupted <nil>]
+value contract/components/schemas/StorageTest/properties/problem [reader_can_write reader_can_delete can_delete_versions no_versions locked lock_unknown right_missing wrong_content version_gone no_answer refusal_unclear credential_closed right_ended expired interrupted <nil>]
 value contract/components/schemas/StorageTest/properties/state [running passed failed stopped unknown]
 value contract/components/schemas/StorageTest/properties/steps/items/properties/outcome [done refused no_answer <nil>]
 value contract/components/schemas/StorageTest/properties/steps/items/properties/step [maintenance_writes maintenance_reads maintenance_asks_for_lock maintenance_overwrites maintenance_reads_first_version reader_reads_first_version reader_writes reader_deletes maintenance_deletes_first_version reader_deletes_first_version first_version_remains maintenance_deletes]
@@ -603,6 +632,12 @@ value identity_providers CHECK (((char_length(name) >= 1) AND (char_length(name)
 value instance CHECK (only_row)
 value invitations CHECK ((email = lower(btrim(email))))
 value invitations CHECK ((octet_length(token_hash) = 32))
+value job_attempts CHECK (((outcome IS NULL) = (finished_at IS NULL)))
+value job_attempts CHECK ((outcome = ANY (ARRAY['succeeded'::text, 'partial'::text, 'failed'::text, 'cancelled'::text, 'lost'::text])))
+value jobs CHECK (((state = ANY (ARRAY['queued'::text, 'running'::text, 'unknown'::text])) = (finished_at IS NULL)))
+value jobs CHECK ((kind = 'storage_test'::text))
+value jobs CHECK ((state = ANY (ARRAY['queued'::text, 'running'::text, 'succeeded'::text, 'partial'::text, 'failed'::text, 'cancelled'::text, 'unknown'::text, 'expired'::text])))
+value late_results CHECK ((outcome = ANY (ARRAY['succeeded'::text, 'partial'::text, 'failed'::text, 'cancelled'::text])))
 value organizations CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
 value organizations CHECK ((slug ~ '^[a-z0-9][a-z0-9-]{0,46}[a-z0-9]$'::text))
 value passkeys CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
@@ -612,6 +647,10 @@ value projects CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
 value projects CHECK ((char_length(description) <= 500))
 value projects CHECK ((slug ~ '^[a-z0-9][a-z0-9-]{0,46}[a-z0-9]$'::text))
 value recovery_codes CHECK ((octet_length(code_hash) = 32))
+value reservations CHECK (((reconciled_at IS NULL) = (real_state IS NULL)))
+value reservations CHECK (((released_at IS NULL) OR (num_nonnulls(stopped_how, reconciled_at) = 2)))
+value reservations CHECK ((mode = ANY (ARRAY['shared'::text, 'exclusive'::text])))
+value reservations CHECK ((stopped_how = ANY (ARRAY['reported'::text, 'process_gone'::text])))
 value roles CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
 value roles CHECK (((organization_id IS NOT NULL) = (key ~~ 'custom-%'::text)))
 value roles CHECK ((char_length(description) <= 500))
@@ -665,6 +704,28 @@ Each test has one owner, the issue that builds the first thing it can check. #8 
 | | A7: `storage-only-own-objects`, `storage-reader-can-delete`, `storage-one-key`, `storage-reader-can-write`, `storage-can-delete-versions`, `storage-timeout-is-not-refusal`, `storage-test-interrupted`, `storage-foreign-credential` |
 | **#10** Web app | `web-hostile-names`, `web-no-claims` |
 | **#26** Isolated restic | G4: `engine-full-profile`, `engine-other-ways-out`, `engine-proxy-ends`, `engine-other-job`, `engine-no-isolation`, `engine-wrong-checksum`, `engine-output-is-untrusted` |
+| **#27** Job queue | A1: `job-right-ends-while-waiting` |
+| | A4: `job-intent-and-result`, `job-lost-is-unknown`, `job-late-result` |
+| | A10: `job-taken-once`, `job-reservation-stays` |
+
+**Coverage of the job queue.** #27 opens no gate. It brings rules that [G1](#g1-first-repository-and-recovery-kit), [G5](#g5-verification-and-restore-tests) and [G6](#g6-restores-and-downloads) need, and its tests show them with storage tests only. The rows of these gates have to pass again with the jobs of their own. This is what the threats behind A1, A4, A10 and the three gates name under "Tests that must exist":
+
+| Threat | Row, or the reason why there is none yet |
+| --- | --- |
+| 1 | No agent takes a job. Orders to agents and their limits wait for #29 |
+| 2 | "A result after the job went to another worker" is `job-late-result`, and a job never goes to another worker. All servers trust each other with the same database and `ARK_SECRET_KEY`, so no worker of another organization or zone, and no shared pool, can ask. Both wait for the separate worker and G3. The queue starts no program, so separate directories and environments stay with `engine-other-job` |
+| 3 | A person who loses a right before the start is `job-right-ends-while-waiting`. No job needs an approval yet, so everything about approvals waits for G2 |
+| 4, 8 | `secret-marked-everywhere` and `secret-unknown-in-answer` run with the storage test as a job and search the new tables too. A job has no field for a secret. It has fixed words, IDs, the names of the storage and the person, and what the storage test itself keeps. Dumps, crash reports and rotation during a job stay with A5, #26 and G3 |
+| 7 | "A right that ends while a job waits" is `job-right-ends-while-waiting`. No job has a target that could be exchanged: the storage test keeps its address and both credentials, and `bucket-conflict-stops` and `credential-ends-while-waiting` stop it when one of them ends. Restores wait for G6 |
+| 9 | `authz-every-route-as-outsider` has the two routes of jobs. Compound foreign keys bind attempt, reservation and test to the organization of the job. A worker that asks for the job of another organization waits for G3, as under threat 2 |
+| 10, 17, 18 | No new dependency, no hook and no integration |
+| 11, 12 | No job reads or extracts contents. G6 owns these tests |
+| 14 | "A worker that is cut off and goes on while its lease ends" is `job-reservation-stays` together with `job-late-result`. Two plans at one place are `job-taken-once`. Everything else there deletes, and no job does |
+| 15 | Two running jobs for each organization, a slot kept for restores and the end of a job that waits too long have tests beside the rows above. No job writes to a disk of Ark, so a full one waits for the first job that does. Agents, trees and snapshots do not exist yet |
+| 16 | A stolen session gives no more than before: the order of a job needs the [recent sign-in](#a2-sign-in), and the start looks again |
+| 19 | "A record that hangs on a lost attempt" is `job-late-result`. A storage test makes no statement about a backup, so verifying workers wait for G5 |
+| 20 | One job alone at a place is `job-taken-once`. The first delivery beside the creation of a repository waits for #28 and G1 |
+| Audit log | A crash between intent and operation, and between operation and result, is `job-intent-and-result`, for a storage test. Deletions, restores and runs without contact wait for their gates. The list of intents without a result is there, the alert for it waits for #17 |
 
 ## Later-phase gates
 
@@ -1788,6 +1849,9 @@ No built-in role below owner has both "delete backups" and "change retention", a
 | Recent sign-in | 1 hour | Approval, encryption material and overwriting need a new one each time |
 | One request to a storage or sign-in provider (Phase 1) | 30 seconds, answer at most 1 MiB *(proposed)* | A [conflict](#a6-one-owner-for-each-bucket) is stored after the request that is running, and none follows |
 | Storage tests (Phase 1) | One at a time for each storage, 10 in an hour for each organization *(proposed)* | |
+| Lease of a job | 2 minutes *(proposed)*, renewed with each step | Afterwards the job is "unknown", at most a minute later |
+| Waiting job | 30 minutes *(proposed)*, then it is "expired" and does nothing | Also while its place is reserved |
+| Running jobs | 2 for each organization, and 2 for each server with one more slot that only restores can use *(proposed)* | |
 | Unattended grant | At most 90 days | Exact source and destination |
 | Object Lock | 30 days, extended below 20, alert below 10 | From ADR 0002 |
 | Restore with only the kit | Every year, and after each change that ends "proven" | Every repository with data |

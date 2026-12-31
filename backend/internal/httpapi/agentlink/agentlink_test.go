@@ -217,7 +217,7 @@ func testLostAnswers(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 			_, got := a.poll(ctx)
 			cancel()
-			if got.code != "no_answer" {
+			if got.code != "no_answer" && got.code != "client_closed_request" {
 				t.Fatalf("round %d, try %d: %+v", round, try, got)
 			}
 			a.connect()

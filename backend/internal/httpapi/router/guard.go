@@ -114,7 +114,7 @@ func (rt *Router) authorize(route Route, rq *transport.Request, origin, proof st
 			return problem.TooMany(wait)
 		}
 	}
-	return principal.CheckRecentSignIn()
+	return principal.CheckRecentSignIn(rq.Context(), rt.Pool)
 }
 
 func (rt *Router) checkOrigin(route Route, rq *transport.Request, origin, proof string) error {

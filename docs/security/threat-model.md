@@ -130,7 +130,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 
 - Accounts, sessions, passkeys, TOTP, recovery codes and sign-in providers come from Parcel, with its limits, hashes and tests.
 - Changing a password, a second factor or a provider ends all other sessions. Signing out ends the session on the server.
-- **Recent sign-in,** at most one hour old, for: storages and their credentials, members, roles, deleting a project, two-step sign-in for a whole organization, service accounts, keys, sign-in providers and the own sign-in methods.
+- **Recent sign-in,** at most one hour old by the clock of the database, for: storages and their credentials, members, roles, deleting a project, two-step sign-in for a whole organization, service accounts, keys, sign-in providers and the own sign-in methods.
 - A statement of a sign-in provider never gives a right by itself.
 - **The first administrator needs the setup secret of the operator.** The operator makes it, with at least 32 characters *(proposed)*, and gives it to the server as a file or from a secret store, like `ARK_SECRET_KEY`. It never comes from a log, an argument or an answer. Ark does not make one. Parcel [makes one and logs it](https://github.com/LunarLabsLLC/Parcel/blob/8b12852a3ac5/backend/internal/app/app.go#L270-L272) when none is set, and its test expects that. Ark must not copy either. Without a setup secret the server runs and nobody can claim it.
 - **One claim wins, once.** The account, its rights and the end of the setup are one transaction. The setup stays closed afterwards, also after a restart with the same secret.

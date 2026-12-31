@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/LunarLabsLLC/Ark/backend/internal/app"
 	"github.com/LunarLabsLLC/Ark/backend/internal/jobs/queue"
 	"github.com/LunarLabsLLC/Ark/backend/internal/jobs/worker"
@@ -457,6 +459,35 @@ func TestJobs(t *testing.T) {
 			t.Errorf("a job that waited too long has the events %q and sent %d requests", events, len(p.seen()))
 		}
 		told(t, "the next test", p.seenFrom(other).test(), "tested", "passed", "")
+	})
+
+	t.Run("a server whose clock is behind", func(t *testing.T) {
+		t.Parallel()
+		s := populate(t)
+		p := s.register(s.home)
+		s.stop()
+		s.run(`UPDATE sessions SET authenticated_at = now() - interval '50 minutes' WHERE user_id = $1`, p.owner.userID)
+		p.sends()
+		if _, err := s.owner.Exec(t.Context(), `CREATE FUNCTION public.clock_timestamp() RETURNS timestamptz LANGUAGE sql RETURN pg_catalog.clock_timestamp() + interval '15 minutes'`); err != nil {
+			t.Fatal(err)
+		}
+		address := *s.db.application
+		query := address.Query()
+		query.Set("search_path", "public,pg_catalog")
+		address.RawQuery = query.Encode()
+		pool, err := pgxpool.New(t.Context(), address.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(pool.Close)
+		behind := s.anotherWith(t.TempDir(), pool)
+		s.tested()
+		got := p.job()
+		toldJob(t, "by the clock of the database", got, "cancelled", "none", false)
+		if events, want := p.outcomes(got.TestID), []string{"storage.test intent", "storage.test_result refused recent_sign_in_required"}; !slices.Equal(events, want) {
+			t.Errorf("65 minutes after the sign-in the events are %q, want %q", events, want)
+		}
+		refused(t, "an order 65 minutes after the sign-in", p.seenFrom(behind).order(), http.StatusForbidden, "recent_sign_in_required")
 	})
 
 	t.Run("a server that was recorded as gone", func(t *testing.T) {

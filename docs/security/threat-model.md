@@ -1858,7 +1858,7 @@ inventory.scan
 
 | Test | Safe result |
 | --- | --- |
-| `agent-order-list` | The list above, the check of the database, the contract and the code of the agent have the same kinds, and an order has no field except its number and kind. The agent refuses and reports a kind that it does not know. The code of the agent starts no program and opens no connection except the one to Ark |
+| `agent-order-list` | The list above, the check of the database, the contract and the code of the agent have the same kinds, and an order has no field except its number and kind. The agent refuses and reports a kind that it does not know. The linked agent has no code that starts a program or listens through the libraries of Go, and none that binds, listens, connects or sends through `golang.org/x/sys/unix`. **This does not prove where the agent connects,** because the connection to Ark needs the same calls below the library. For ports the rest is `SocketBindDeny=any` in its unit, and the rows about listeners in `agent-on-four-distributions`. That it has one address is only read in the code |
 
 
 **Tests that must exist:** a job with a free command, a path instead of a name, a file that others can write, shell characters in parameters, an endless hook, a restore that writes a hook and a backup that then calls it. A test that lists all message types of the agent and fails when a new one is not reviewed.

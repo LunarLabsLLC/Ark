@@ -383,6 +383,36 @@ func TestADiskWithoutRoomTakesNoOrder(t *testing.T) {
 	}
 }
 
+func fill(t *testing.T, options daemon.Options, reports, size int) {
+	t.Helper()
+	for i := range reports {
+		path := filepath.Join(options.Folder, "reports", fmt.Sprintf("%020d.json", i+3))
+		if err := os.WriteFile(path, append([]byte("{}"), bytes.Repeat([]byte(" "), size-2)...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAFullQueueAsksForNoOrder(t *testing.T) {
+	t.Parallel()
+	a := newArk(t)
+	options, _ := settings(t, scanning)
+	a.enroll(options)
+	a.unfit = func(agentapi.Batch) int { return http.StatusServiceUnavailable }
+	a.order(5, agentapi.InventoryScan)
+	fill(t, options, queue.MostReports, 2)
+	stop, _ := start(t, options)
+	a.until("four heartbeats", func() bool { return len(a.beats) > 3 })
+	a.change(func() {
+		if beat := a.beats[len(a.beats)-1]; a.polls != 0 || beat.Problem != agentapi.QueueFull || beat.WaitingReports != queue.MostReports {
+			t.Errorf("%d requests for orders, and the heartbeat is %+v", a.polls, beat)
+		}
+	})
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestTheStatusHasTheLimitsOfTheQueue(t *testing.T) {
 	t.Parallel()
 	a := newArk(t)
@@ -397,12 +427,7 @@ func TestTheStatusHasTheLimitsOfTheQueue(t *testing.T) {
 	} {
 		options, _ := settings(t, scanning)
 		a.enroll(options)
-		for i := range c.reports {
-			path := filepath.Join(options.Folder, "reports", fmt.Sprintf("%020d.json", i+3))
-			if err := os.WriteFile(path, append([]byte("{}"), bytes.Repeat([]byte(" "), c.size-2)...), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
+		fill(t, options, c.reports, c.size)
 		room, problem := "yes\n", ""
 		if c.full {
 			room, problem = "no, the queue is full", agentapi.QueueFull

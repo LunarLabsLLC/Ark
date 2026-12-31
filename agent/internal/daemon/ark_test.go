@@ -50,6 +50,7 @@ type ark struct {
 	copies    int
 	renewed   int
 	refused   int
+	polls     int
 	unfit     func(agentapi.Batch) int
 }
 
@@ -179,6 +180,7 @@ func (a *ark) decide(r *http.Request, raw []byte) (status int, body any) {
 	}
 	switch r.URL.Path {
 	case agentapi.Orders:
+		a.polls++
 		if first {
 			a.last, a.previous = next, last
 		}

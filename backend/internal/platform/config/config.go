@@ -204,6 +204,11 @@ func (l *loader) targets(name string) []string {
 	return out
 }
 
+func SecretFile(path string) (secret.Secret, bool) {
+	value, refusal := readSecret(path)
+	return secret.New(value), refusal == ""
+}
+
 func readSecret(path string) (value, refusal string) {
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {

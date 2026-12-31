@@ -40,14 +40,14 @@ type workflow struct {
 
 var required = map[string][]string{
 	"verify": {
-		`test -z "$(gofmt -l backend packages/contracts scripts | tee /dev/stderr)"`,
+		`test -z "$(gofmt -l backend packages/contracts packages/engine scripts | tee /dev/stderr)"`,
 		"go mod tidy -diff", "golangci-lint run ./...", "go vet ./...", "go build ./...",
 	},
 	"test": {
 		"docker compose -f deploy/compose/docker-compose.test.yml up --detach --wait",
 		"go test -race -count=1 -timeout 10m ./...",
 	},
-	"recovery": {"tests/recovery/run.sh", "tests/recovery/finds-difference.sh"},
+	"recovery": {"tests/recovery/run.sh", "tests/recovery/finds-difference.sh", "ARK_ENGINE_ARCH_COLLECTOR=1 bash tests/engine/run.sh"},
 	"scan": {
 		"scripts/ci/ci-finding-stops-build.sh", "scripts/ci/scan-secrets.sh .", "scripts/ci/scan-packages.sh .",
 		"trivy config --config trivy.yaml .", "docker build --file deploy/docker/Dockerfile --tag ark-server:ci .",

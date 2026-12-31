@@ -296,7 +296,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 
 ### A10. Nothing else exists, and everything has a limit
 
-- **Every feature behind a [gate](#later-phase-gates) is absent:** no route, no task kind, no table, no setting, no hidden switch, and no mode inside a handler that exists for something else. Absent is better than refused, because there is nothing to get around.
+- **Phase 1 has no feature behind a [gate](#later-phase-gates).** In Phase 2 the only new entry points for #26 are `ark-server engine-backup` and `ark-server engine-check`. Each serves one accepted local connection from its own systemd socket. Both refuse while G4 is closed. There is no new route, task kind, table, setting or switch.
 - **Phase 1 has no event stream.** The web app asks again. The first stream comes in Phase 2, and only after this page has its test: after the end of a membership or a session, a stream that is already open delivers nothing more of the organization.
 - Limits for each account, organization and address: requests, body size, storages, keys, members, running tests. Lists are paged.
 - The answer to the brief's "Repositories" in Phase 1 is the registered storage. Creating a restic repository starts with [G1](#g1-first-repository-and-recovery-kit).
@@ -317,6 +317,8 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 
 ```surface
 command clear-conflict
+command engine-backup
+command engine-check
 command forget-address
 command forget-bucket
 command healthcheck
@@ -662,6 +664,7 @@ Each test has one owner, the issue that builds the first thing it can check. #8 
 | | A6: `bucket-zero-requests`, `bucket-two-at-once`, `bucket-owner-change`, `bucket-conflict-stops`, `credential-ends-while-waiting`, `operator-record-as-application`, `bucket-without-pbs-answer`, `operator-conflict-while-serving` |
 | | A7: `storage-only-own-objects`, `storage-reader-can-delete`, `storage-one-key`, `storage-reader-can-write`, `storage-can-delete-versions`, `storage-timeout-is-not-refusal`, `storage-test-interrupted`, `storage-foreign-credential` |
 | **#10** Web app | `web-hostile-names`, `web-no-claims` |
+| **#26** Isolated restic | G4: `engine-full-profile`, `engine-other-ways-out`, `engine-proxy-ends`, `engine-other-job`, `engine-no-isolation`, `engine-wrong-checksum`, `engine-output-is-untrusted` |
 
 ## Later-phase gates
 
@@ -776,18 +779,35 @@ The sketch of a [later schema](../architecture/data-model-later.md) gave the saf
 
 ### G4. Programs that Ark starts
 
-**Off:** starting any engine or tool, on a worker or an agent. Threats [2](#2-compromised-backup-servers), [12](#12-unsafe-archive-extraction), [13](#13-server-side-request-forgery).
+**Off:** starting any engine or tool, on a worker or an agent. Threats [2](#2-compromised-backup-servers), [8](#8-sensitive-data-exposure), [12](#12-unsafe-archive-extraction), [13](#13-server-side-request-forgery).
 
 - Own user, own view of the files, no capabilities it does not need, no network except the proxy of this one job, and only the credentials of one place. **No isolation, no job,** also in containers and in Kubernetes.
 - Every program from the [table of origins](#allowed-origins) on its own. Copying between two repositories in one process stays off.
 
 | Test | Safe result |
 | --- | --- |
-| The full profile, the proxy and a real backup **together**, in each supported way to install Ark | Works, and nothing in the profile was relaxed |
-| Direct address, DNS, UDP, `NO_PROXY`, redirect, name that moves, with the real program | A recorder at the target sees nothing |
-| Proxy ends in the middle of a transfer | No packet by another way. Ark ends the job |
-| Another job looks for environment, files and credentials | Finds nothing |
-| Host without namespaces | The job is refused |
+| `engine-full-profile` | Real backup through the proxy, snapshot found by full ID and a full read with the reader. Same profile on every distribution. Only backup has the read capability and read-only source. Neither identity may delete backup data |
+| `engine-other-ways-out` | Direct address, DNS, UDP, `NO_PROXY`, user configuration, extra options, another public origin, redirects and a name that moves. Include the address notations and the listed name leading to metadata, loopback or the database from A8. The forbidden target records nothing |
+| `engine-proxy-ends` | Stop the proxy during upload and full read. Ark ends the job, restic exits and the separate forbidden target records no traffic. The private network prevents direct storage access. The drill does not capture packets at storage |
+| `engine-other-job` | A simultaneous job cannot read the first job's files, credentials or environment, including through process files in `/proc` |
+| `engine-no-isolation` | Both profiles refuse the [tested overrides](../../tests/engine/machine.sh) before restic starts and name the missing protection. The syscall probes check io_uring setup, opening by handle and changing core limits. The UID check requires the dynamic range. The drill separately checks native syscall architecture and distinct job users. These checks do not attest every filter rule. A closed gate refuses even on a capable host |
+| `engine-wrong-checksum` | Replacing the program between starts stops the second start before any credential reaches it |
+| `engine-output-is-untrusted` | Mark secrets and file contents, including an unknown secret in an error. Nothing in arguments, logs, results or leftover files. A filter kill and an abort must leave the core flag clear and no marker in the exported journal. Malformed, oversized or endless stdout cannot give success. Discard stderr. Missing local password file, wrong password, partial backup and timeout are distinct |
+
+**What #26 exposes.** Only the local Ark service can ask systemd for a fixed program over the two Unix sockets. It cannot select an executable, pass flags, choose a host path or manage units. One process gets a private PID and network namespace, a separate file system view, bounded memory-backed staging and one loopback listener passed to the caller for HTTPS CONNECT. The caller binds that proxy to the job and its one storage, applying A8 at every connection. The service gets one repository password and one storage identity. Only the engine process gets storage keys in its environment. Its password comes through a descriptor. No user configuration or engine cache is shared.
+
+**Crash reports and user keys.** A host crash collector can receive memory and environment data even with a zero core limit. On Linux amd64 both core limits must be one byte and the job must be unable to change them. Socket collectors bypass this guard. Before accepting credentials and again before starting restic, Ark refuses jobs if it cannot read `/proc/sys/kernel/core_pattern` or the pattern starts with `@` (including `@@`). The host must keep the pattern safe for the life of each job.
+
+The filter denies kernel keyring calls so a job cannot store keys for a later user of its UID. It denies `memfd_create` to keep job-chosen memfd names out of executable paths in audit logs. Each kernel or audit crash record can still carry a process name of up to 15 bytes chosen by the job. A segfault record can also carry a file name of up to 255 bytes and 64 bytes of job memory in hex. A job can change these between crashes and generate repeated records, limited by the kernel's log rate. We accept the risk of disclosure across those records. Hosts that want to remove the segfault lines set `debug.exception-trace=0`.
+
+**Coverage of the tests under each threat for restic**
+
+| Threat | G4 row or reason for a separate test |
+| --- | --- |
+| 2 | `engine-other-job` and `engine-full-profile`. Dump theft and row substitution remain in A5. This boundary neither assigns workers nor accepts their results. Wrong organization, zone or pool and reassigned attempts belong to G3 and G5. Credential issuance and provider refusals remain in G3 |
+| 8 | `engine-output-is-untrusted` and `engine-proxy-ends` for both profiles. No database writes, traces, metrics, notifications or agent orders here. Repeat the marker search when each sink exists. Refused agent orders wait for G3. Killing a download and checking cleanup at restart waits for G6 |
+| 12 | `engine-full-profile`, `engine-other-job` and `engine-no-isolation` cover confinement. No extraction or target copy here. G6 owns the hostile archives for each format, including path and link tricks, mounts, devices, modes, case collisions, bombs, outside checksums and kills during every step |
+| 13 | `engine-other-ways-out`, `engine-proxy-ends` and A8 including `egress-only-one-client`. Children inherit the profile. No second allowed destination exists in this process. Other programs and both directions of a two-process transfer need their own runs before use |
 
 **Evidence:** for each program and platform, with the profile and the image by checksum.
 

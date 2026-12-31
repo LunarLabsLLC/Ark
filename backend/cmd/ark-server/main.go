@@ -17,15 +17,19 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/app"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/config"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/fault"
+	"github.com/LunarLabsLLC/Ark/backend/internal/runner"
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages/operator"
+	"github.com/LunarLabsLLC/Ark/packages/engine"
 )
 
 var version = "dev"
 
 var commands = map[string]func(context.Context) error{
-	"serve":       serve,
-	"migrate":     migrate,
-	"healthcheck": healthcheck,
+	"engine-backup": func(ctx context.Context) error { return runner.Serve(ctx, engine.New(engine.Release()), engine.Backup) },
+	"engine-check":  func(ctx context.Context) error { return runner.Serve(ctx, engine.New(engine.Release()), engine.Check) },
+	"serve":         serve,
+	"migrate":       migrate,
+	"healthcheck":   healthcheck,
 	"version": func(context.Context) error {
 		fmt.Println(version)
 		return nil

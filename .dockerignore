@@ -8,6 +8,7 @@
 !web
 !packages/brand
 !packages/contracts
+!packages/engine
 !packages/tokens
 !packages/ui
 **/*_test.go

@@ -1,4 +1,4 @@
-server=http://ark:ark-at-test@127.0.0.1:57070
+server=http://ark:ark-at-test@127.0.0.1:17070
 inside=http://versitygw:7070 ending=deleted
 storage_version() { docker compose -f "$compose" exec -T versitygw versitygw --version | sed -n 's/^Version *: /VersityGW /p'; }
 create_credential() {

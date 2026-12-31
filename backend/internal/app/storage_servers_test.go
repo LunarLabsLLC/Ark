@@ -42,12 +42,12 @@ type storageServer struct {
 }
 
 var storageServers = []storageServer{
-	{"minio-real", "http://ark:ark-at-test@127.0.0.1:59000", minioKeys, nil},
-	{"versitygw-real", "http://ark:ark-at-test@127.0.0.1:57070", versityKeys, map[string]string{
+	{"minio-real", "http://ark:ark-at-test@127.0.0.1:19000", minioKeys, nil},
+	{"versitygw-real", "http://ark:ark-at-test@127.0.0.1:17070", versityKeys, map[string]string{
 		"objects that expire": "VersityGW 1.12.0 has no lifecycle rules and answers them with 501 NotImplemented",
 	}},
-	{"minio-floci", "http://test:test@127.0.0.1:54566", flociKeys, nil},
-	{"ceph-real", "http://ark:ark-at-test@127.0.0.1:58000", cephKeys, nil},
+	{"minio-floci", "http://test:test@127.0.0.1:14566", flociKeys, nil},
+	{"ceph-real", "http://ark:ark-at-test@127.0.0.1:18000", cephKeys, nil},
 }
 
 func asRoot(t *testing.T, service, method, address, body string, more ...string) []byte {

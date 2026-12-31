@@ -9,7 +9,7 @@ services:
       POSTGRES_USER: ark
       POSTGRES_PASSWORD: ark
     ports:
-      - "127.0.0.1:55432:5432"
+      - "127.0.0.1:15432:5432"
     tmpfs:
       - /var/lib/postgresql
     healthcheck:
@@ -26,7 +26,7 @@ services:
       MINIO_ROOT_PASSWORD: ark-at-test
       MINIO_DOMAIN: example.com
     ports:
-      - "127.0.0.1:59000:9000"
+      - "127.0.0.1:19000:9000"
     tmpfs:
       - /data
     healthcheck:
@@ -42,7 +42,7 @@ services:
       ROOT_ACCESS_KEY: ark
       ROOT_SECRET_KEY: ark-at-test
     ports:
-      - "127.0.0.1:57070:7070"
+      - "127.0.0.1:17070:7070"
     volumes:
       - /users
       - /versions
@@ -60,7 +60,7 @@ services:
       FLOCI_AUTH_VALIDATE_SIGNATURES: "true"
       FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED: "true"
     ports:
-      - "127.0.0.1:54566:4566"
+      - "127.0.0.1:14566:4566"
 
   ceph:
     image: quay.io/ceph/ceph:v20.2.6@sha256:63c595a2a5f2734e809a4581fe797e0415e1c868888bc78fcd4c80ac2cc1909b
@@ -92,7 +92,7 @@ services:
         --osd-objectstore memstore
         --rgw-dns-name example.com
     ports:
-      - "127.0.0.1:58000:7480"
+      - "127.0.0.1:18000:7480"
     tmpfs:
       - /var/lib/ceph
     healthcheck:

@@ -87,7 +87,7 @@ export const test = base.extend<{ ark: Instance; storage: boolean }>({
       ARK_METRICS_ADDR: "127.0.0.1:19090",
       ARK_SECRET_KEY_FILE: file("key", randomBytes(32).toString("hex")),
       ARK_SETUP_SECRET_FILE: file("setup", secret),
-      ARK_DATABASE_URL_FILE: file("database", `postgres://${role}:ark@127.0.0.1:55432/${db}?sslmode=disable`),
+      ARK_DATABASE_URL_FILE: file("database", `postgres://${role}:ark@127.0.0.1:15432/${db}?sslmode=disable`),
     };
     const binary = "../bin/ark-server";
     sql(`CREATE DATABASE ${db}; CREATE ROLE ${role} LOGIN PASSWORD 'ark';`, "ark");
@@ -98,7 +98,7 @@ export const test = base.extend<{ ark: Instance; storage: boolean }>({
             ...env,
             ARK_MIGRATION_DATABASE_URL_FILE: file(
               "migration",
-              `postgres://ark:ark@127.0.0.1:55432/${db}?sslmode=disable`,
+              `postgres://ark:ark@127.0.0.1:15432/${db}?sslmode=disable`,
             ),
           },
         });

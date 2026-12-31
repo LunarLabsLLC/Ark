@@ -90,7 +90,7 @@ jobs:
     name: test (Postgres ${{ matrix.postgres }})
     env:
       ARK_TEST_POSTGRES_IMAGE: ${{ matrix.image }}
-      ARK_TEST_DATABASE_URL: postgres://ark:ark@127.0.0.1:55432/ark?sslmode=disable
+      ARK_TEST_DATABASE_URL: postgres://ark:ark@127.0.0.1:15432/ark?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

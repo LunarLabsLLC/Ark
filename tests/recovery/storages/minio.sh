@@ -1,4 +1,4 @@
-server=http://ark:ark-at-test@127.0.0.1:59000
+server=http://ark:ark-at-test@127.0.0.1:19000
 inside=http://minio:9000 ending=disabled
 mc() { docker run --rm --network "$network" -e MC_HOST_root="http://ark:ark-at-test@minio:9000" -v "$work/policy.json:/policy.json:ro" cgr.dev/chainguard/minio-client@sha256:58b0008d2ad5b459cd384453030c8348b4002f592c3f85bb32e71f5e20b6538d admin "$@" >&2; }
 storage_version() { docker compose -f "$compose" exec -T minio minio --version | head -1; }

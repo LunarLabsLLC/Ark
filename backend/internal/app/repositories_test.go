@@ -15,6 +15,7 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/repositories"
 	"github.com/LunarLabsLLC/Ark/backend/internal/repositories/kit"
 	"github.com/LunarLabsLLC/Ark/backend/internal/runner"
+	"github.com/LunarLabsLLC/Ark/backend/internal/storages"
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages/s3"
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages/s3/s3test"
 	"github.com/LunarLabsLLC/Ark/packages/engine"
@@ -261,6 +262,16 @@ func TestG1(t *testing.T) {
 		s.acceptedKit(theirs)
 		refusedBy(t, s.pool, unknownParent, strings.Replace(direct, "SELECT organization_id,", "SELECT '"+o.id+"',", 1), theirs.id, p.id, true)
 		custodian.holdsKit(o)
+
+		hosted := place{scene: s, org: o, owner: p.owner, id: read[storages.Storage](t, s.saves(o, object{"addressing": s3.VirtualHost})).ID}
+		hosted.passes()
+		all := len(s.store.Seen())
+		s.unchanged("a repository in a storage with virtual_host addressing", func() {
+			refused(t, "a repository in a storage with virtual_host addressing", hosted.wants("one"), http.StatusConflict, "addressing_unsupported")
+		})
+		if now := len(s.store.Seen()); now != all {
+			t.Errorf("a refused repository sent %d requests", now-all)
+		}
 
 		s.stop()
 		s.unattended = true

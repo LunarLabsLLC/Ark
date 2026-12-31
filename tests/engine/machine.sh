@@ -22,6 +22,7 @@ drill() {
   local status=0
   docker exec --user ark --env "ARK_ENGINE_DRILL=$1" "$machine" /usr/lib/ark/engine-test -test.run '^TestProfiles$' -test.v -test.timeout 90s > "$work/output" 2>&1 || status=$?
   on 'journalctl --sync; journalctl -b -o export --no-pager' > "$work/journal"
+  docker exec "$machine" sh -c 'cat /fixtures/made 2>/dev/null || true' >> "$work/markers"
   clean "$work/output" "$work/journal"
   cat "$work/output"
   return "$status"
@@ -74,13 +75,19 @@ for identity in writer reader; do
   sed -i '/^MC_HOST_limited=/d' "$work/mc.env"
   echo "$identity read canary, deletion denied"
 done
+dist/engine-test policy maintenance drill made/ > "$work/mc/policy"
+mc admin accesskey create --json --policy /mc/policy local/ > "$work/fixtures/maintenance"
+jq -r '"MC_HOST_limited=https://" + .accessKey + ":" + .secretKey + "@storage.test:9000"' "$work/fixtures/maintenance" >> "$work/mc.env"
+if mc cat limited/drill/repo/canary > "$work/refusal" 2>&1 || ! grep -qiE 'denied|insufficient permissions' "$work/refusal"; then cat "$work/refusal"; echo "read denial not confirmed for maintenance"; exit 1; fi
+sed -i '/^MC_HOST_limited=/d' "$work/mc.env"
+echo "maintenance has the policy that Ark prints, read outside its prefix denied"
 mc rm local/drill/repo/canary >/dev/null
 openssl rand -hex 24 > "$work/fixtures/password"
 openssl rand -hex 24 > "$work/fixtures/wrong"
 {
   printf '%s\n' "$access" "$root"
   cat "$work/fixtures/password" "$work/fixtures/wrong"
-  jq -r '.accessKey, .secretKey' "$work/fixtures/writer" "$work/fixtures/reader"
+  jq -r '.accessKey, .secretKey' "$work/fixtures/writer" "$work/fixtures/reader" "$work/fixtures/maintenance"
   echo content-mark-
   echo ark-crash-marker
 } > "$work/markers"
@@ -98,7 +105,7 @@ new_source
 docker cp -q dist/engine-test "$machine:/usr/lib/ark/"
 docker cp -q "$work/certs/public.crt" "$machine:/etc/ark/engine-ca.pem"
 on '. /etc/os-release; echo "$PRETTY_NAME"; systemctl --version | head -1; uname -srm; /usr/lib/ark/restic version
-  systemctl set-environment NO_PROXY=\*; systemctl daemon-reload; systemctl start ark-engine-backup.socket ark-engine-check.socket'
+  systemctl set-environment NO_PROXY=\*; systemctl daemon-reload; systemctl start ark-engine-backup.socket ark-engine-check.socket ark-engine-create.socket'
 docker exec --env-file "$work/init.env" "$machine" /usr/lib/ark/restic --no-cache --cacert /etc/ark/engine-ca.pem \
   -r s3:https://storage.test:9000/drill/repo --password-file /fixtures/password init -q
 drill closed
@@ -123,17 +130,19 @@ else
   override crash Environment=ARK_ENGINE_CRASH=1
 fi
 on 'rm /run/systemd/system/ark-engine-.service.d/weaken.conf; systemctl daemon-reload'
-on 'for profile in backup check; do
+on 'declare -A user=([backup]=arkb [check]=arkc [create]=arki)
+for profile in backup check create; do
   unit="ark-engine-$profile@probe.service"
   test "$(systemctl show -p SystemCallArchitectures --value "$unit")" = native
   test "$(systemctl show -p DynamicUser --value "$unit")" = yes
-  test "$(systemctl show -p User --value "$unit")" = "ark${profile:0:1}-probe"
+  test "$(systemctl show -p User --value "$unit")" = "${user[$profile]}-probe"
   filter="$(systemctl show -p SystemCallFilter --value "$unit")"
   [[ "$filter" == "~"* ]]
   for call in add_key keyctl request_key memfd_create; do [[ " ${filter#\~} " == *" $call "* ]]; done
 done'
-echo "both units require native syscalls, per-instance dynamic users and deny add_key, keyctl, request_key and memfd_create"
+echo "all three units require native syscalls, per-instance dynamic users and deny add_key, keyctl, request_key and memfd_create"
 drill full
+drill create
 new_source
 drill transfer
 docker logs "$recorder" > "$work/recorded" 2>&1

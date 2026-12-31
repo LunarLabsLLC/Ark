@@ -39,18 +39,25 @@ const (
 )
 
 type Result struct {
-	Code     Code
-	Snapshot string
-	Files    uint64
-	Bytes    uint64
+	Code       Code
+	Snapshot   string
+	Files      uint64
+	Bytes      uint64
+	Repository string
+	Daily      string
+	Recovery   string
 }
 
 func (r Result) Valid(profile Profile) bool {
 	codeOnly := r == (Result{Code: r.Code})
 	switch r.Code {
 	case Complete:
-		if profile == Backup {
+		switch profile {
+		case Backup:
 			return fullID.MatchString(r.Snapshot)
+		case Create:
+			return r == (Result{Code: Complete, Repository: r.Repository, Daily: r.Daily, Recovery: r.Recovery}) &&
+				fullID.MatchString(r.Repository) && fullID.MatchString(r.Daily) && fullID.MatchString(r.Recovery) && r.Daily != r.Recovery
 		}
 		return profile == Check && codeOnly
 	case Partial:

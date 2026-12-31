@@ -9,11 +9,13 @@ import (
 	"io"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/config"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/egress"
+	"github.com/LunarLabsLLC/Ark/backend/internal/platform/secret"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/validate"
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages/bucket"
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages/s3"
@@ -21,18 +23,23 @@ import (
 )
 
 type Job struct {
-	Profile engine.Profile
-	Place   bucket.Place
-	Key     s3.Key
-	KeyFile string
+	Profile  engine.Profile
+	Place    bucket.Place
+	Region   string
+	Key      s3.Key
+	KeyFile  string
+	Password secret.Secret
+	Recovery secret.Secret
 }
 
-func valid(place bucket.Place) bool {
+var profiles = []engine.Profile{engine.Backup, engine.Check, engine.Create}
+
+func valid(profile engine.Profile, place bucket.Place) bool {
 	var fields validate.Fields
 	address := place.Address
 	place.Check(&fields)
 	kind := bucket.KindOf(place.Provider)
-	return fields.Err() == nil && address == place.Address && (kind == "minio" || kind == "ceph")
+	return fields.Err() == nil && address == place.Address && (kind == "minio" || kind == "ceph" || profile == engine.Create)
 }
 
 func Run(ctx context.Context, job Job, network egress.Network, rules egress.Rules) engine.Result {
@@ -44,12 +51,14 @@ var errProxyStopped = errors.New(string(engine.NoProxy))
 type proxy func(context.Context, net.Listener, string, egress.Network, egress.Rules) error
 
 func run(ctx context.Context, job Job, network egress.Network, rules egress.Rules, serve proxy) engine.Result {
-	if rules.Internal == nil || job.Profile != engine.Backup && job.Profile != engine.Check || !valid(job.Place) {
+	if rules.Internal == nil || !slices.Contains(profiles, job.Profile) || !valid(job.Profile, job.Place) {
 		return engine.Result{Code: engine.Invalid}
 	}
-	password, ok := config.SecretFile(job.KeyFile)
-	if !ok {
-		return engine.Result{Code: engine.MissingKey}
+	if job.Profile != engine.Create {
+		var ok bool
+		if job.Password, ok = config.SecretFile(job.KeyFile); !ok {
+			return engine.Result{Code: engine.MissingKey}
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, engine.Limit)
 	defer cancel()
@@ -87,7 +96,8 @@ func run(ctx context.Context, job Job, network egress.Network, rules egress.Rule
 			_ = conn.Close()
 		}()
 		fields := []string{job.Place.Provider, job.Place.Address, job.Place.Bucket, job.Place.Prefix,
-			password.Reveal(), job.Key.AccessKeyID.Reveal(), job.Key.SecretAccessKey.Reveal(), job.Key.SessionToken.Reveal()}
+			job.Password.Reveal(), job.Key.AccessKeyID.Reveal(), job.Key.SecretAccessKey.Reveal(), job.Key.SessionToken.Reveal(),
+			job.Region, job.Recovery.Reveal()}
 		for _, field := range fields {
 			if strings.ContainsRune(field, 0) || len(field) > 4096 {
 				return engine.Result{Code: engine.Invalid}
@@ -146,14 +156,14 @@ func Serve(ctx context.Context, e engine.Engine, profile engine.Profile) error {
 	var repository engine.Repository
 	input := bufio.NewReaderSize(io.LimitReader(conn, 64<<10), 4097)
 	for _, field := range []*string{&place.Provider, &place.Address, &place.Bucket, &place.Prefix,
-		&repository.Password, &repository.Access, &repository.Secret, &repository.Token} {
+		&repository.Password, &repository.Access, &repository.Secret, &repository.Token, &repository.Region, &repository.Recovery} {
 		raw, err := input.ReadSlice(0)
 		if err != nil {
 			return json.NewEncoder(conn).Encode(engine.Result{Code: engine.Invalid})
 		}
 		*field = string(raw[:len(raw)-1])
 	}
-	if !valid(place) {
+	if !valid(profile, place) {
 		return json.NewEncoder(conn).Encode(engine.Result{Code: engine.Invalid})
 	}
 	_ = conn.SetDeadline(time.Time{})

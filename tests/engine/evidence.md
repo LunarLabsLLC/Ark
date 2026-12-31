@@ -6,6 +6,41 @@
 
 Each machine used a fresh TLS MinIO repository initialized outside the engine. The writer and reader could both read a canary and neither could delete it. After testing one weakened configuration at a time, the drill removed the override and reloaded the packaged profiles. A non-root caller backed up one root-only 8 MiB file. Ark checked the full 64-digit snapshot ID against the repository. A reader-only `check --read-data --no-lock` returned a summary with zero errors. These are process results. No restore ran.
 
+## Third unit for #28
+
+[Issue #28](https://github.com/LunarLabsLLC/Ark/issues/28) adds `ark-engine-create`, which makes one repository with a daily and a recovery password. The drill ran again on all four distributions with all three units, because the shared handler, the archive and the test executable changed. **G4 stays closed,** and the packaged server refused all three operations.
+
+Run 2026-12-31T14:08:43Z in one disposable Boat sandbox with `ARK_ENGINE_ARCH_COLLECTOR=1 bash tests/engine/run.sh`. It ended with exit status 0 and put the sandbox's `core_pattern` back.
+
+| Distribution | systemd | Unit overrides refused by all three | Socket patterns refused by all three | `engine-create` | `engine-create-interrupted` | Pairs of `engine-other-job` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Debian GNU/Linux 13 (trixie) | 257 | 17 | — | 10.21 s | 2.46 s | 5 |
+| Ubuntu 26.04.1 LTS | 259 | 17 | — | 8.64 s | 2.34 s | 5 |
+| Arch Linux | 263 | 17 | 2 | 8.78 s | 1.68 s | 5 |
+| Fedora Linux 45 (Container Image) | 262 | 17 | — | 10.34 s | 2.43 s | 5 |
+
+| Test | What it showed for the third unit |
+| --- | --- |
+| `engine-create` | One creation returned the ID of the repository and of its two key files. The check unit then opened it with the daily password and with the recovery password. A second creation at the same place, with other passwords, failed, and the first repository still opened |
+| `engine-create-interrupted` | The caller cancelled at the second connection to the storage. The result was "canceled" and no restic process was left |
+| `engine-other-job` | A creation beside another creation, and beside a backup, ran as two users. No password of either was in a command line |
+| `engine-output-is-untrusted/create` | A wrong storage secret ended the creation at once, without the ID of a repository |
+| `engine-no-isolation`, `engine-wrong-checksum`, `engine-output-is-untrusted/crash` | The same refusals and signals as for the other two units |
+
+The maintenance identity had the policy that Ark prints for `drill/made/`, and could not read outside of it. The markers searched for in the output, the journal and leftover files also had every password that a creation used.
+
+```text
+29cd2c5bf301624bfd03ce68edf283562abfa595f4793eca9c9784fc72052780  ark-linux-amd64.tar.gz
+37f042a333af1bff47178aedec093ef12cd776e99728742375135ae9a6c9a681  dist/engine-test
+e03cc7d95a744397edf126bcfba43f06667ee367f806d38b253e26d073e804a8  deploy/systemd/ark-engine-create@.service
+fe40f9b36589b845dadbe1c856c2fa80d8b9b304cb42577135f522ea2c0976a0  deploy/systemd/ark-engine-create.socket
+7a33e3f6dcffdcd8ffe23450a4e31c12a17da6da5dfe9cd840bc07a700b18039  deploy/systemd/ark-engine-.service.d/isolation.conf
+a1af940424a2ce5665be57ca635afcaba5ba8702d62a2dfa8aa1dc057f328d3f  usr/lib/ark/ark-server
+c109579d3a1a4d26094bef5400ac5645fceb1043414c05f51b8fb48272001c72  usr/lib/ark/restic
+```
+
+**Not shown:** a creation at a storage other than MinIO, which is [`kit-cold-restore`](../recovery/evidence/kit), and an independent review of this unit.
+
 ## Second re-check of d8bdb16
 
 | Finding | Change | Regression check |

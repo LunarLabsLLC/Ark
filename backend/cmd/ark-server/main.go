@@ -27,6 +27,7 @@ var version = "dev"
 var commands = map[string]func(context.Context) error{
 	"engine-backup": func(ctx context.Context) error { return runner.Serve(ctx, engine.New(engine.Release()), engine.Backup) },
 	"engine-check":  func(ctx context.Context) error { return runner.Serve(ctx, engine.New(engine.Release()), engine.Check) },
+	"engine-create": func(ctx context.Context) error { return runner.Serve(ctx, engine.New(engine.Release()), engine.Create) },
 	"serve":         serve,
 	"migrate":       migrate,
 	"healthcheck":   healthcheck,

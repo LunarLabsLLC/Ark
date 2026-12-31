@@ -24,7 +24,7 @@ func (e Engine) Ready(profile Profile) Code {
 	if len(e.open) == 0 || !e.Allows(Platform()) {
 		return Closed
 	}
-	if profile != Backup && profile != Check {
+	if profile != Backup && profile != Check && profile != Create {
 		return Invalid
 	}
 	self, err := os.Readlink("/proc/self")

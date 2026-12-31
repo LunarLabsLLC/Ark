@@ -1,0 +1,5 @@
+[Service]
+User=arki-%i
+ExecStart=/usr/lib/ark/ark-server engine-create
+CapabilityBoundingSet=
+RootDirectory=/var/lib/ark/engine-create

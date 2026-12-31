@@ -491,7 +491,8 @@ func TestRepositories(t *testing.T) {
 		}{
 			"something is there": {func(p place) { s.store.Put("/"+p.bucket+"/"+ownPrefix+"one/notes.txt", []byte("notes")) }, nil, "cancelled", "place_not_empty"},
 			"restic fails":       {nil, fails(engine.Failed), "failed", "engine_failed"},
-			"no systemd":         {nil, fails(engine.NoUnit), "failed", "engine_unavailable"},
+			"no socket":          {nil, fails(engine.NotConnected), "cancelled", "engine_unavailable"},
+			"a lost unit":        {nil, fails(engine.NoUnit), "failed", "engine_unavailable"},
 			"a closed engine":    {nil, fails(engine.Closed), "failed", "gate_closed"},
 			"files that are not there": {nil, func(context.Context, runner.Job) engine.Result {
 				return engine.Result{Code: engine.Complete, Repository: random(), Daily: random(), Recovery: random()}

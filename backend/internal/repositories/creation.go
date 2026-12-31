@@ -53,6 +53,9 @@ func (m *made) create(ctx context.Context, w *work) error {
 	if w.state == cancelled {
 		return err
 	}
+	if m.Code == engine.NotConnected {
+		w.state = cancelled
+	}
 	if m.Code != engine.Complete {
 		return errors.Join(toldBy(m.Code), fault.New(string(m.Code)))
 	}

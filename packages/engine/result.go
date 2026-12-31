@@ -36,6 +36,7 @@ const (
 	NoProfile     Code = "isolated user and capability profile required"
 	NoUnit        Code = "systemd job unavailable, requires private PID, network and mount namespaces"
 	NoProxy       Code = "job proxy unavailable"
+	NotConnected  Code = "systemd socket unavailable, no job started"
 )
 
 type Result struct {

@@ -105,8 +105,8 @@ func TestCreationResult(t *testing.T) {
 
 func TestJobResult(t *testing.T) {
 	id := strings.Repeat("a", 64)
-	for _, r := range []Result{{}, {Code: "marker"}, {Code: Failed, Snapshot: "marker"}, {Code: Complete, Snapshot: "marker"}, {Code: NoUnit, Bytes: 1}} {
-		if r.Valid(Backup) || r.Valid(Check) {
+	for _, r := range []Result{{}, {Code: "marker"}, {Code: Failed, Snapshot: "marker"}, {Code: Complete, Snapshot: "marker"}, {Code: NoUnit, Bytes: 1}, {Code: NotConnected}} {
+		if r.Valid(Backup) || r.Valid(Check) || r.Valid(Create) {
 			t.Error("accepted unknown code or unexpected result fields")
 		}
 	}

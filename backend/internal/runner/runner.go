@@ -66,7 +66,7 @@ func run(ctx context.Context, job Job, network egress.Network, rules egress.Rule
 	dialer := net.Dialer{Timeout: 10 * time.Second}
 	socket, err := dialer.DialContext(ctx, "unix", path)
 	if err != nil {
-		return engine.Result{Code: engine.NoUnit}
+		return engine.Result{Code: engine.NotConnected}
 	}
 	defer socket.Close()
 	conn := socket.(*net.UnixConn)

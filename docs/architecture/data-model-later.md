@@ -7,6 +7,7 @@
 - [Review 3](../design/reviews/astra-threat-model-review-3.md) found 17 wrong answers in an earlier version. They are corrected, and each is now a [case of the replay](#checked). That says nothing about the wrong answers nobody has looked for yet
 - The [rules for every table](data-model.md#rules-for-every-table) hold here too
 - `recovery_kits`, `repositories` and `repository_keys` [exist since #28](data-model.md#kits-and-repositories-in-the-migration), smaller than here. What this page has beyond them is still a sketch
+- `agents`, `agent_enrollments` and `agent_orders` [exist since #29](data-model.md#machines-in-the-migration), with other columns than here. The agent makes the connection value itself, so the paragraph about it [is replaced](overview.md#enrollment)
 
 ## Contacts, approvals and grants
 

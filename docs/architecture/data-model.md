@@ -2,8 +2,8 @@
 
 The PostgreSQL schema of **Phase 1**: accounts, organizations, audit, and the storages an organization registers. It shows what has to be stored and which rules the database itself enforces. The words are explained in the [architecture overview](overview.md#repositories-and-credentials).
 
-- State: draft, 2026-12-29, for the [Phase 1 baseline](../security/threat-model.md#phase-1-baseline). #7 made the first migration, with `keep_history` alone. #8 made the second, [`0002_accounts.sql`](../../backend/internal/platform/database/migrations/0002_accounts.sql), with the tables of accounts and organizations. #9 made the third, [`0003_storages.sql`](../../backend/internal/platform/database/migrations/0003_storages.sql), with the storages. [What it has beyond this page](#storages-in-the-migration) is listed below. #22 made the fourth, [`0004_dashboard.sql`](../../backend/internal/platform/database/migrations/0004_dashboard.sql), with two columns. #27 made the sixth, [`0006_jobs.sql`](../../backend/internal/platform/database/migrations/0006_jobs.sql), with the [job queue](#jobs-in-the-migration), and the fifth, which only adds the extension `btree_gist`. #28 made the seventh, [`0007_repositories.sql`](../../backend/internal/platform/database/migrations/0007_repositories.sql), with the [recovery kit and the repositories](#kits-and-repositories-in-the-migration)
-- **Agents, recovery points, approvals, integrations and deletion are not here.** They have no table, no route and no job. A [sketch for later phases](data-model-later.md) collects ideas for them and binds nobody
+- State: draft, 2026-12-29, for the [Phase 1 baseline](../security/threat-model.md#phase-1-baseline). #7 made the first migration, with `keep_history` alone. #8 made the second, [`0002_accounts.sql`](../../backend/internal/platform/database/migrations/0002_accounts.sql), with the tables of accounts and organizations. #9 made the third, [`0003_storages.sql`](../../backend/internal/platform/database/migrations/0003_storages.sql), with the storages. [What it has beyond this page](#storages-in-the-migration) is listed below. #22 made the fourth, [`0004_dashboard.sql`](../../backend/internal/platform/database/migrations/0004_dashboard.sql), with two columns. #27 made the sixth, [`0006_jobs.sql`](../../backend/internal/platform/database/migrations/0006_jobs.sql), with the [job queue](#jobs-in-the-migration), and the fifth, which only adds the extension `btree_gist`. #28 made the seventh, [`0007_repositories.sql`](../../backend/internal/platform/database/migrations/0007_repositories.sql), with the [recovery kit and the repositories](#kits-and-repositories-in-the-migration). #29 made the eighth, [`0008_agents.sql`](../../backend/internal/platform/database/migrations/0008_agents.sql), with the [machines](#machines-in-the-migration)
+- **Recovery points, approvals, integrations and deletion are not here.** They have no table, no route and no job. A [sketch for later phases](data-model-later.md) collects ideas for them and binds nobody
 - The statements in the two blocks marked `sql` were run on PostgreSQL 16 and 18, together with [checks of the rules](#checked). The [replay](replay/run.sh) takes them from this page, so page and test cannot differ
 - **One function of that draft is not in the migration as it stands here.** [Rights of the database users](#rights-of-the-database-users) has the `open_credential` that is
 
@@ -192,6 +192,21 @@ $$;
 - `unknown_key_files` and `missing_key_files` are what the last check found. They are at most 21 names, and a name that is no key file is stored as `other`. **`other` also stands for what Ark could not see:** the storage has more than 100 names below `keys/`, or the list could not be read.
 - **Not here:** a second generation, the approval of a delivery, shared repositories, objects and checkpoints. The sketch has ideas for them.
 
+### Machines in the migration
+
+`0008_agents.sql` takes three tables from the [sketch](data-model-later.md#machines), with only what the identity, the channel and one order need.
+
+| Table | One row for | What the database refuses |
+| --- | --- | --- |
+| `agents` | Each machine: the hash of its key, the end of its certificate, the hashes of the last two [connection values](overview.md#enrollment), who confirmed it, its last heartbeat and its last inventory | **`active` without a person who confirmed it,** a new key without a new confirmation, every change after `revoked`, a stopped machine that goes on with the same key, smaller numbers of orders and reports, another project or name, and every deletion |
+| `agent_enrollments` | Each token, as a hash, with its end | More than one hour, **a second open token of the same machine,** a change of one that was used or has ended, and every deletion |
+| `agent_orders` | Each order: number, kind, the person who gave it and how it ended | **A kind that is not in the list,** a second scan beside an open one, a change of an order that has ended, and every deletion |
+
+- **An order has no content.** The table has no column for one, because `inventory.scan` needs none. The first order with a secret brings its own sealed column.
+- **No certificate is stored.** Ark finds the machine by the key in its certificate and compares the ID in it with the row.
+- A report has no row of its own. Its number moves `last_report`, the end of an order is in `agent_orders` and in the audit log, and the log of the server has a line for each.
+- **Not here:** the expected key of an installer and its grant, which wait for [G2](../security/threat-model.md#g2-approvals-contacts-and-grants), and workers of their own.
+
 ### Rights of the database users
 
 The operator makes two users in PostgreSQL. `ark-server migrate` signs in with `ARK_MIGRATION_DATABASE_URL_FILE`, applies the migrations, and gives the user of `ARK_DATABASE_URL_FILE` its rights in the same transaction:
@@ -206,10 +221,11 @@ The operator makes two users in PostgreSQL. `ark-server migrate` signs in with `
 | `provider_addresses`, `bucket_owners`, `pbs_statement` | Reads |
 | `storages`, `storage_credentials`, `storage_tests` | Only what the next table says. **Never deletes** |
 | `late_results` | Reads, adds |
+| `agents`, `agent_enrollments`, `agent_orders` | Reads, adds. Changes only the state, the key, the values of the connection, the confirmation, the counters and what the machine reported, the two ends of a token, and how an order ended. **Never deletes** |
 | `workers`, `jobs`, `job_attempts`, `reservations` | Reads, adds. Changes only `gone_at` of a worker, `state` and `finished_at` of a job, `lease_until`, `outcome` and `finished_at` of an attempt, and the four columns that give a place back. **Never deletes** |
 | All others | Reads, adds, changes, deletes |
 
-Deleting a project takes its `project_access` and `api_keys` with it, through their foreign keys. A later table that points to a project must refuse this with `ON DELETE RESTRICT`.
+Deleting a project takes its `project_access` and `api_keys` with it, through their foreign keys. A later table that points to a project must refuse this. `agents` does: a project that has or had a machine stays.
 
 `ark-server serve` does not start when its user can change the audit log or a record of the operator, can read `sealed_secret`, is a member of the owner of `open_credential`, owns a table or may create objects in the schema `public`. It does not start either when a migration is missing. The test `audit-change-as-application` runs as this user.
 
@@ -264,7 +280,7 @@ No table, migration, route or kind of job touches one of these. A test compares 
 | --- | --- | --- |
 | A second generation of the kit, shared repositories, evidence for recovery | [Storage](data-model-later.md#storage), [Evidence](data-model-later.md#evidence-for-recovery) | [G1](../security/threat-model.md#g1-first-repository-and-recovery-kit), [G10](../security/threat-model.md#g10-recovery-called-proven) |
 | Contacts, approvals, grants | [Contacts, approvals and grants](data-model-later.md#contacts-approvals-and-grants) | [G2](../security/threat-model.md#g2-approvals-contacts-and-grants) |
-| Agents, separate workers, access of machines | [Machines](data-model-later.md#machines), [Storage](data-model-later.md#storage) | [G3](../security/threat-model.md#g3-agents-and-their-access), [G4](../security/threat-model.md#g4-programs-that-ark-starts) |
+| Separate workers, access of machines | [Machines](data-model-later.md#machines), [Storage](data-model-later.md#storage) | [G3](../security/threat-model.md#g3-agents-and-their-access), [G4](../security/threat-model.md#g4-programs-that-ark-starts) |
 | Policies, every other kind of job and what it needs | [Policies](data-model-later.md#policies), [Jobs](data-model-later.md#jobs), [Taking a job](data-model-later.md#taking-a-job) | The gate of the operation that the job runs |
 | Recovery points, checks, locks | [Recovery points](data-model-later.md#recovery-points) | [G5](../security/threat-model.md#g5-verification-and-restore-tests), [G9](../security/threat-model.md#g9-immutability) |
 | Removing | [Removing](data-model-later.md#removing) | [G7](../security/threat-model.md#g7-deletion), [G8](../security/threat-model.md#g8-retention-that-runs-by-itself) |

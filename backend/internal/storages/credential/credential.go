@@ -3,12 +3,14 @@ package credential
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/LunarLabsLLC/Ark/backend/internal/authz"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database"
@@ -122,6 +124,25 @@ func Open(ctx context.Context, tx pgx.Tx, vault *sealing.Vault, orgID, id string
 	return s3.Key{
 		AccessKeyID: secret.New(contents.AccessKeyID), SecretAccessKey: secret.New(contents.SecretAccessKey), SessionToken: secret.New(contents.Session),
 	}, true, nil
+}
+
+var ErrClosed = errors.New("the credential cannot be opened")
+
+func With(ctx context.Context, pool *pgxpool.Pool, vault *sealing.Vault, orgID, id string, still func(context.Context, pgx.Tx) error, use func(s3.Key)) error {
+	return database.Once(ctx, pool, func(tx pgx.Tx) error {
+		key, opened, err := Open(ctx, tx, vault, orgID, id)
+		if err != nil {
+			return err
+		}
+		if !opened {
+			return ErrClosed
+		}
+		if err := still(ctx, tx); err != nil {
+			return err
+		}
+		use(key)
+		return nil
+	})
 }
 
 func List(ctx context.Context, db database.Querier, storageID string, page paging.Page) (paging.List[Credential], error) {

@@ -101,7 +101,8 @@ func (p place) now() storages.Storage {
 
 func (in *instance) tested() {
 	in.t.Helper()
-	in.waits("the storage tests to end", `SELECT NOT EXISTS (SELECT 1 FROM storage_tests WHERE state = 'running')`)
+	in.waits("the ordered work to end", `SELECT NOT EXISTS (SELECT 1 FROM storage_tests WHERE state = 'running') AND NOT EXISTS (SELECT 1 FROM repositories WHERE state = 'creating')
+		AND NOT EXISTS (SELECT 1 FROM jobs WHERE kind = 'check_key_files' AND state IN ('queued', 'running'))`)
 }
 
 const longestWait = 45 * time.Second

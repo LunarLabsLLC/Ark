@@ -239,12 +239,16 @@ func TestA2(t *testing.T) {
 			since := func(ago time.Duration) {
 				s.run(`UPDATE sessions SET authenticated_at = now() - make_interval(secs => $2) WHERE user_id = $1`, ready.userID, ago.Seconds())
 			}
-			if since(61 * time.Minute); recent {
+			limit := time.Hour
+			if route.New {
+				limit = 5 * time.Minute
+			}
+			if since(limit + time.Minute); recent {
 				asked++
 				s.unchanged(route.Pattern(), func() {
-					refused(t, route.Pattern()+" after 61 minutes", ready.perform(), http.StatusForbidden, "recent_sign_in_required")
+					refused(t, route.Pattern()+" after "+limit.String()+" and a minute", ready.perform(), http.StatusForbidden, "recent_sign_in_required")
 				})
-				since(59 * time.Minute)
+				since(limit - time.Minute)
 			}
 			if r := ready.perform(); r.StatusCode >= http.StatusBadRequest {
 				t.Errorf("%s = %d %s", route.Pattern(), r.StatusCode, r.body)

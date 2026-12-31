@@ -72,7 +72,7 @@ func (r *run) ofFirst() url.Values { return url.Values{"versionId": {r.first}} }
 
 func (r *run) without(err error) (string, verdict) {
 	switch {
-	case errors.Is(err, errClosed):
+	case errors.Is(err, credential.ErrClosed):
 		return "", verdict{state: stopped, problem: "credential_closed"}
 	case errors.Is(err, errNoAnswer):
 		return noAnswer, verdict{state: failed, problem: "no_answer"}

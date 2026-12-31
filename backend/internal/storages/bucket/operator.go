@@ -46,6 +46,7 @@ func PoliciesFor(p Place) Policies {
 func (p Place) policy(allowed ...string) string {
 	objects := []string{"arn:aws:s3:::" + p.Bucket + "/" + p.Prefix + "*"}
 	text, err := json.MarshalIndent(policy{Version: "2012-10-17", Statement: []statement{
+		{Effect: "Allow", Action: []string{"s3:ListBucket"}, Resource: []string{"arn:aws:s3:::" + p.Bucket}},
 		{Effect: "Allow", Action: allowed, Resource: objects},
 		{Effect: "Deny", Action: []string{"s3:DeleteObjectVersion", "s3:BypassGovernanceRetention"}, Resource: objects},
 	}}, "", "  ")

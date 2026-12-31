@@ -58,7 +58,7 @@ func (rt *Router) guard(route Route, w http.ResponseWriter, r *http.Request) err
 		if wait, ok := rt.actors.Allow(principal.ActorID(), rt.Now()); !ok {
 			return problem.TooMany(wait)
 		}
-		principal.NeedsRecentSignIn = route.Recent
+		principal.NeedsRecentSignIn, principal.NeedsNewSignIn = route.Recent, route.New
 		rq.Request = rq.WithContext(authz.WithPrincipal(rq.Context(), principal))
 	}
 	err := rt.authorize(route, rq, origin, proof)

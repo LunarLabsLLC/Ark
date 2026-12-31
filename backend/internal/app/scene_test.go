@@ -401,9 +401,18 @@ func (p prepared) perform(headers ...string) answer {
 
 func (v *visitor) prepare(route router.Route) {
 	v.t.Helper()
+	if strings.HasPrefix(route.Action, "recovery_kit.") {
+		v.moves()
+	}
 	o := v.org.id
 	set := func(name, statement string, args ...any) { v.values[name] = v.value(statement, args...) }
 	v.values["org"] = v.org.slug
+	if route.Action == "recovery_kit.void" {
+		v.sealedKit(v.org, v.userID)
+	}
+	if route.Pattern() == "GET /api/v1/orgs/{org}/recovery-kit" {
+		v.acceptedKit(v.org)
+	}
 	needs := func(name string) bool { return strings.Contains(route.Path, "{"+name+"}") }
 	name := unique("Thing")
 	if needs("role") {
@@ -442,6 +451,9 @@ func (v *visitor) prepare(route router.Route) {
 	}
 	if needs("storage") {
 		v.values["storage"] = v.register(v.org).id
+	}
+	if needs("repository") {
+		v.values["repository"] = v.repositoryAt(v.org).id
 	}
 	if needs("job") {
 		v.values["job"] = v.oldJob(v.register(v.org))

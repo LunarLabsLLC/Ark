@@ -81,6 +81,7 @@ const (
 
 	unversioned       = "null"
 	longestIdentifier = 1024
+	namesInAnAnswer   = "1000"
 )
 
 var missingBucketLock = []string{"bucket is missing object", "bucket object lock not configured"}
@@ -172,6 +173,27 @@ func codeOf(told document) string {
 		return told.Code
 	}
 	return Other
+}
+
+func NamesBelow(prefix string) Request {
+	return Request{Method: http.MethodGet, Query: url.Values{"list-type": {"2"}, "prefix": {prefix}, "max-keys": {namesInAnAnswer}}}
+}
+
+func (a Answer) Names(prefix string) (names []string, all bool) {
+	var listed struct {
+		XMLName   xml.Name `xml:"ListBucketResult"`
+		Truncated bool     `xml:"IsTruncated"`
+		Objects   []struct {
+			Key string `xml:"Key"`
+		} `xml:"Contents"`
+	}
+	if xml.Unmarshal(a.Body, &listed) != nil {
+		return nil, false
+	}
+	for _, object := range listed.Objects {
+		names = append(names, strings.TrimPrefix(object.Key, prefix))
+	}
+	return names, !listed.Truncated
 }
 
 var identifiers = regexp.MustCompile(`^[A-Za-z0-9._~+/=-]+$`)

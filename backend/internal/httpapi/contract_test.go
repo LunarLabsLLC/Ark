@@ -63,8 +63,9 @@ func TestRoutesMatchContract(t *testing.T) {
 		if takesKeys != (route.Access == router.Member && !route.Changes()) {
 			t.Errorf("%s documents keys=%v", name, takesKeys)
 		}
-		if !strings.Contains(operation.Description, string(route.Needs)) || strings.Contains(operation.Description, "from the last hour") != route.Recent {
-			t.Errorf("%s needs %q and recent=%v, but documents: %s", name, route.Needs, route.Recent, operation.Description)
+		recent, renewed := strings.Contains(operation.Description, "from the last hour"), strings.Contains(operation.Description, "from the last five minutes")
+		if !strings.Contains(operation.Description, string(route.Needs)) || recent != (route.Recent && !route.New) || renewed != route.New {
+			t.Errorf("%s needs %q, recent=%v and new=%v, but documents: %s", name, route.Needs, route.Recent, route.New, operation.Description)
 		}
 		if body := operation.RequestBody != nil; body != (route.MaxBody > 0) {
 			t.Errorf("%s documents body=%v but accepts %d bytes", name, body, route.MaxBody)

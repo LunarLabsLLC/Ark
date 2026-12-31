@@ -18,6 +18,8 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/transport"
 	"github.com/LunarLabsLLC/Ark/backend/internal/identity"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/problem"
+	"github.com/LunarLabsLLC/Ark/backend/internal/repositories"
+	"github.com/LunarLabsLLC/Ark/backend/internal/repositories/kit"
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages"
 	"github.com/LunarLabsLLC/Ark/backend/internal/tenancy"
 	"github.com/LunarLabsLLC/Ark/packages/contracts"
@@ -36,12 +38,14 @@ type Services struct {
 	Accounts      *identity.Service
 	Organizations *tenancy.Service
 	Storages      *storages.Service
+	Kits          *kit.Service
+	Repositories  *repositories.Service
 	System        instance.System
 }
 
 func Routes(s Services) []router.Route {
 	return slices.Concat(public(s.Ready, s.Web), signin.Routes(s.Accounts), account.Routes(s.Accounts, s.Organizations),
-		organization.Routes(s.Pool, s.Organizations, s.Storages, s.System.PublicURL), instance.Routes(s.Pool, s.Organizations, s.Accounts.Providers, s.System))
+		organization.Routes(s.Pool, s.Organizations, s.Storages, s.Kits, s.Repositories, s.System.PublicURL), instance.Routes(s.Pool, s.Organizations, s.Accounts.Providers, s.System))
 }
 
 func public(ready func(context.Context) error, web transport.Handler) []router.Route {

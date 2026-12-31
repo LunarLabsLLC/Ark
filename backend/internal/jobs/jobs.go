@@ -33,7 +33,8 @@ type Job struct {
 	Kind          string       `json:"kind"`
 	State         string       `json:"state"`
 	Target        audit.Target `json:"target"`
-	TestID        string       `json:"test_id"`
+	TestID        *string      `json:"test_id"`
+	RepositoryID  *string      `json:"repository_id"`
 	OrderedBy     string       `json:"ordered_by"`
 	CreatedAt     time.Time    `json:"created_at"`
 	NotAfter      time.Time    `json:"not_after"`
@@ -44,7 +45,7 @@ type Job struct {
 }
 
 const selectJobs = `
-	SELECT j.id::text, j.kind, j.state, e.target_type, e.target_id::text, e.target_name, j.storage_test_id::text, e.actor_name, j.created_at, j.not_after, j.finished_at,
+	SELECT j.id::text, j.kind, j.state, e.target_type, e.target_id::text, e.target_name, j.storage_test_id::text, j.repository_id::text, e.actor_name, j.created_at, j.not_after, j.finished_at,
 		CASE WHEN a.id IS NOT NULL THEN jsonb_build_object('started_at', a.started_at, 'lease_until', a.lease_until, 'finished_at', a.finished_at, 'outcome', a.outcome) END,
 		EXISTS (SELECT 1 FROM reservations r WHERE r.attempt_id = a.id AND r.released_at IS NULL),
 		CASE WHEN l.attempt_id IS NOT NULL THEN jsonb_build_object('outcome', l.outcome, 'received_at', l.received_at) END
@@ -53,7 +54,7 @@ const selectJobs = `
 
 func scan(row pgx.CollectableRow) (Job, error) {
 	var j Job
-	return j, row.Scan(&j.ID, &j.Kind, &j.State, &j.Target.Type, &j.Target.ID, &j.Target.Name, &j.TestID, &j.OrderedBy, &j.CreatedAt, &j.NotAfter, &j.FinishedAt,
+	return j, row.Scan(&j.ID, &j.Kind, &j.State, &j.Target.Type, &j.Target.ID, &j.Target.Name, &j.TestID, &j.RepositoryID, &j.OrderedBy, &j.CreatedAt, &j.NotAfter, &j.FinishedAt,
 		&j.Attempt, &j.PlaceReserved, &j.LateResult)
 }
 

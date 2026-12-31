@@ -311,7 +311,7 @@ func TestA1Jobs(t *testing.T) {
 				if seen := p.seen(); len(seen) != 0 {
 					t.Errorf("%s: the storage got %d requests", name, len(seen))
 				}
-				if events, want := p.outcomes(got.TestID), []string{"storage.test intent", "storage.test_result refused " + c.reason}; !slices.Equal(events, want) {
+				if events, want := p.outcomes(*got.TestID), []string{"storage.test intent", "storage.test_result refused " + c.reason}; !slices.Equal(events, want) {
 					t.Errorf("%s: the events are %q, want %q", name, events, want)
 				}
 				if done := s.value(`SELECT count(*)::text FROM reservations WHERE organization_id = $1`, p.org.id); done != "0" {
@@ -344,7 +344,7 @@ func TestA4Jobs(t *testing.T) {
 			t.Errorf("a job waits for %s, want 30 minutes", longest)
 		}
 		intent := []string{"storage.test intent"}
-		if events := p.outcomes(queued.TestID); !slices.Equal(events, intent) || !p.isOpen(queued.ID) || queued.OrderedBy != p.owner.name {
+		if events := p.outcomes(*queued.TestID); !slices.Equal(events, intent) || !p.isOpen(queued.ID) || queued.OrderedBy != p.owner.name {
 			t.Errorf("before anything runs the events are %q, the job of %s is open: %v", events, queued.OrderedBy, p.isOpen(queued.ID))
 		}
 
@@ -358,13 +358,13 @@ func TestA4Jobs(t *testing.T) {
 		back := s.anotherOn(dataDir)
 		back.sweeps()
 		toldJob(t, "after the crash", p.job(), "running", "open", true)
-		if events := p.outcomes(queued.TestID); !slices.Equal(events, intent) || !p.isOpen(queued.ID) {
+		if events := p.outcomes(*queued.TestID); !slices.Equal(events, intent) || !p.isOpen(queued.ID) {
 			t.Errorf("after the crash the events are %q and the job is open: %v", events, p.isOpen(queued.ID))
 		}
 		back.endLeases()
 		unknown := p.job()
 		toldJob(t, "after its lease", unknown, "unknown", "lost", false)
-		if events := p.outcomes(queued.TestID); !slices.Equal(events, append(intent, "storage.test_result unknown")) || !p.isOpen(queued.ID) {
+		if events := p.outcomes(*queued.TestID); !slices.Equal(events, append(intent, "storage.test_result unknown")) || !p.isOpen(queued.ID) {
 			t.Errorf("after its lease the events are %q and the job is open: %v", events, p.isOpen(queued.ID))
 		}
 
@@ -455,7 +455,7 @@ func TestJobs(t *testing.T) {
 		got := p.job()
 		toldJob(t, "too late", got, "expired", "none", false)
 		told(t, "too late", p.now(), "not_tested", "stopped", "expired")
-		if events, want := p.outcomes(got.TestID), []string{"storage.test intent", "storage.test_result failed"}; !slices.Equal(events, want) || len(p.seen()) != 0 {
+		if events, want := p.outcomes(*got.TestID), []string{"storage.test intent", "storage.test_result failed"}; !slices.Equal(events, want) || len(p.seen()) != 0 {
 			t.Errorf("a job that waited too long has the events %q and sent %d requests", events, len(p.seen()))
 		}
 		told(t, "the next test", p.seenFrom(other).test(), "tested", "passed", "")
@@ -484,7 +484,7 @@ func TestJobs(t *testing.T) {
 		s.tested()
 		got := p.job()
 		toldJob(t, "by the clock of the database", got, "cancelled", "none", false)
-		if events, want := p.outcomes(got.TestID), []string{"storage.test intent", "storage.test_result refused recent_sign_in_required"}; !slices.Equal(events, want) {
+		if events, want := p.outcomes(*got.TestID), []string{"storage.test intent", "storage.test_result refused recent_sign_in_required"}; !slices.Equal(events, want) {
 			t.Errorf("65 minutes after the sign-in the events are %q, want %q", events, want)
 		}
 		refused(t, "an order 65 minutes after the sign-in", p.seenFrom(behind).order(), http.StatusForbidden, "recent_sign_in_required")

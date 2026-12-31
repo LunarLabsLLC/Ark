@@ -54,14 +54,14 @@ func (q *Queue) take(ctx context.Context, tx pgx.Tx, id, workerID string, leastP
 	}
 	ctx = job.by(ctx, job.OrderedBy)
 	err = job.OrderedBy.WhileSignedIn(ctx, tx, func() error {
-		_, err := authz.Authorize(ctx, tx, job.OrderedBy, authz.Target{Org: job.OrgID}, q.program.Needs())
+		_, err := authz.Authorize(ctx, tx, job.OrderedBy, authz.Target{Org: job.OrgID}, q.programs[job.Kind].Needs())
 		return err
 	})
 	if refusal, known := errors.AsType[*problem.Error](err); known {
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET state = 'cancelled', finished_at = clock_timestamp() WHERE id = $1`, job.ID); err != nil {
 			return nil, false, fault.Wrap("refuse the job", err)
 		}
-		return nil, true, q.program.End(ctx, tx, job, Ending{State: "cancelled", Refused: refusal.Code})
+		return nil, true, q.programs[job.Kind].End(ctx, tx, job, Ending{State: "cancelled", Refused: refusal.Code})
 	}
 	if err != nil {
 		return nil, false, err

@@ -37,7 +37,7 @@ func (q *Queue) end(ctx context.Context, state, statement string) error {
 			return fault.Wrap("read the jobs that are "+state, err)
 		}
 		for _, job := range ended {
-			if err := q.program.End(job.by(ctx, authz.Principal{}), tx, job, Ending{State: state}); err != nil {
+			if err := q.programs[job.Kind].End(job.by(ctx, authz.Principal{}), tx, job, Ending{State: state}); err != nil {
 				return err
 			}
 		}
@@ -59,7 +59,7 @@ func (q *Queue) ReleaseGone(ctx context.Context) error {
 			return fault.Wrap("read the places of servers that are gone", err)
 		}
 		for _, attempt := range left {
-			realState, err := q.program.Left(ctx, tx, attempt.Job)
+			realState, err := q.programs[attempt.Kind].Left(ctx, tx, attempt.Job)
 			if err != nil {
 				return err
 			}

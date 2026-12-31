@@ -150,9 +150,9 @@ func TestA4(t *testing.T) {
 	t.Run("audit-every-changing-route", func(t *testing.T) {
 		t.Parallel()
 		s := populate(t)
-		organizationOf := func(route router.Route, status int) string {
-			if route.Access == router.Member && status != http.StatusNotFound {
-				return s.home.id
+		organizationOf := func(p prepared, status int) string {
+			if p.route.Access == router.Member && status != http.StatusNotFound {
+				return p.org.id
 			}
 			return ""
 		}
@@ -199,7 +199,7 @@ func TestA4(t *testing.T) {
 				}
 				continue
 			}
-			organization := organizationOf(route, r.StatusCode)
+			organization := organizationOf(ready, r.StatusCode)
 			switch route.Action {
 			case "member.join":
 				organization = s.other.id
@@ -207,7 +207,7 @@ func TestA4(t *testing.T) {
 				organization = read[struct{ ID string }](t, r).ID
 			}
 			result := "done"
-			if route.Action == "storage.test" {
+			if r.StatusCode == http.StatusAccepted {
 				result = "intent"
 			}
 			s.records(name, r, event{Action: route.Action, Result: result, OrganizationID: organization, ActorID: ready.userID})
@@ -220,7 +220,7 @@ func TestA4(t *testing.T) {
 				refused := s.visitorIn(s.home, route, s.person(s.home, role)).ready(route)
 				if r := refused.perform(); r.StatusCode >= http.StatusBadRequest {
 					reason := read[struct{ Code string }](t, r).Code
-					s.records(name+" as "+role, r, event{Action: route.Action, Result: "refused", Reason: reason, OrganizationID: organizationOf(route, r.StatusCode), ActorID: refused.userID})
+					s.records(name+" as "+role, r, event{Action: route.Action, Result: "refused", Reason: reason, OrganizationID: organizationOf(refused, r.StatusCode), ActorID: refused.userID})
 				} else if route.Needs != authz.OrgRead || role == stranger {
 					t.Errorf("%s as %q = %d", name, role, r.StatusCode)
 				}

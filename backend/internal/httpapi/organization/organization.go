@@ -15,6 +15,8 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/httpapi/transport"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/paging"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/problem"
+	"github.com/LunarLabsLLC/Ark/backend/internal/repositories"
+	"github.com/LunarLabsLLC/Ark/backend/internal/repositories/kit"
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages"
 	"github.com/LunarLabsLLC/Ark/backend/internal/tenancy"
 )
@@ -30,11 +32,15 @@ type handlers struct {
 	access        *access.Service
 	keys          *apikeys.Service
 	storages      *storages.Service
+	kits          *kit.Service
+	repositories  *repositories.Service
 	publicURL     string
 }
 
-func Routes(pool *pgxpool.Pool, organizations *tenancy.Service, places *storages.Service, publicURL string) []router.Route {
-	h := handlers{pool: pool, organizations: organizations, access: access.New(pool), keys: apikeys.New(pool), storages: places, publicURL: publicURL}
+func Routes(pool *pgxpool.Pool, organizations *tenancy.Service, places *storages.Service, kits *kit.Service, backups *repositories.Service, publicURL string) []router.Route {
+	h := handlers{
+		pool: pool, organizations: organizations, access: access.New(pool), keys: apikeys.New(pool), storages: places, kits: kits, repositories: backups, publicURL: publicURL,
+	}
 	routes := []router.Route{
 		show("", authz.OrgRead, transport.Show(h.show)),
 		change(http.MethodPatch, "", authz.OrgUpdate, "organization.update", transport.Change(http.StatusOK, h.rename)),
@@ -42,7 +48,7 @@ func Routes(pool *pgxpool.Pool, organizations *tenancy.Service, places *storages
 		sensitive(http.MethodDelete, "/membership", authz.OrgRead, "member.leave", transport.Do(h.leave)),
 		filtered(list("/audit-events", authz.AuditRead, transport.Show(h.events))),
 	}
-	return slices.Concat(routes, h.people(), h.projects(), h.machines(), h.placesToStore(), h.work())
+	return slices.Concat(routes, h.people(), h.projects(), h.machines(), h.placesToStore(), h.placesForBackups(), h.work())
 }
 
 func show(path string, needs authz.Permission, handler transport.Handler) router.Route {

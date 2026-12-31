@@ -154,8 +154,21 @@ func launch(t *testing.T, db databases, cfg config.Config, network egress.Networ
 
 func launchOn(t *testing.T, db databases, cfg config.Config, network egress.Network, pool *pgxpool.Pool) *instance {
 	t.Helper()
+	return launchWith(t, db, cfg, network, pool, starting(withStandIn()))
+}
+
+type builder func(context.Context, config.Config, *pgxpool.Pool, egress.Network, *slog.Logger, string) (*app.App, error)
+
+func starting(programs app.Restic) builder {
+	return func(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network egress.Network, log *slog.Logger, version string) (*app.App, error) {
+		return app.BuildWith(ctx, cfg, pool, network, programs, log, version)
+	}
+}
+
+func launchWith(t *testing.T, db databases, cfg config.Config, network egress.Network, pool *pgxpool.Pool, build builder) *instance {
+	t.Helper()
 	logs := &syncBuffer{}
-	a, err := app.Build(t.Context(), cfg, pool, network, jsonLog(logs), "1.2.3-test")
+	a, err := build(t.Context(), cfg, pool, network, jsonLog(logs), "1.2.3-test")
 	if err != nil {
 		t.Fatal(err)
 	}

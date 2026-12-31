@@ -798,7 +798,7 @@ The sketch of a [later schema](../architecture/data-model-later.md) gave the saf
 
 **Crash reports and user keys.** A host crash collector can receive memory and environment data even with a zero core limit. On Linux amd64 both core limits must be one byte and the job must be unable to change them. Socket collectors bypass this guard. Before accepting credentials and again before starting restic, Ark refuses jobs if it cannot read `/proc/sys/kernel/core_pattern` or the pattern starts with `@` (including `@@`). The host must keep the pattern safe for the life of each job.
 
-The filter denies kernel keyring calls so a job cannot store keys for a later user of its UID. It denies `memfd_create` to keep job-chosen memfd names out of executable paths in audit logs. Each kernel or audit crash record can still carry a process name of up to 15 bytes chosen by the job. A job can change that name between crashes and generate repeated records. We accept the risk of disclosure across those records.
+The filter denies kernel keyring calls so a job cannot store keys for a later user of its UID. It denies `memfd_create` to keep job-chosen memfd names out of executable paths in audit logs. Each kernel or audit crash record can still carry a process name of up to 15 bytes chosen by the job. A segfault record can also carry a file name of up to 255 bytes and 64 bytes of job memory in hex. A job can change these between crashes and generate repeated records, limited by the kernel's log rate. We accept the risk of disclosure across those records. Hosts that want to remove the segfault lines set `debug.exception-trace=0`.
 
 **Coverage of the tests under each threat for restic**
 

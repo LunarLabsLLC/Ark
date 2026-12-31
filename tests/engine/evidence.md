@@ -45,8 +45,8 @@ The runner samples restic arguments during concurrent jobs. The shell syncs the 
 
 ## Limits
 
-- The independent reviews cover `9495418`, `187f58a` and `d8bdb16`. The N5 and N6 fixes still need independent review. The release allowlist is empty. Platform approval still uses the hash of `/etc/os-release` on Linux amd64 with the restic digest. It does not bind the kernel or systemd version.
-- Only Arch used the controlled pipe collector. The socket cases test refusal without a listening collector. All four machines check child wait status and the exported journal. Each kernel or audit crash record can carry up to 15 bytes of job-chosen process name. Repeated records can disclose more.
+- The independent reviews cover `9495418`, `187f58a`, `d8bdb16` and `1e58c17`. The last one found nothing that must be fixed. The release allowlist is empty. Platform approval still uses the hash of `/etc/os-release` on Linux amd64 with the restic digest. It does not bind the kernel or systemd version.
+- Only Arch used the controlled pipe collector. The socket cases test refusal without a listening collector. All four machines check child wait status and the exported journal. Each kernel or audit crash record can carry up to 15 bytes of job-chosen process name, and a segfault record also a file name of up to 255 bytes and 64 bytes of job memory. Repeated records can disclose more.
 - The four privileged systemd containers share one kernel. No distribution-specific kernel, kernel built without namespaces, VM, SELinux, AppArmor or worker container was tested.
 - The engine accepts Ceph but this drill used only MinIO. No production data or cloud bucket participated.
 - Only the forbidden target records arrivals. The absence of a direct path to storage after proxy loss is inferred from network isolation. No capture ran at the storage address. The output test checks the interval without waiting two hours.

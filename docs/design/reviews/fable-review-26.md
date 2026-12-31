@@ -184,3 +184,56 @@ Reviewer: Claude Fable 5.2, who did not write the fixes. Date: 2026-12-31. Compa
 | 7 | Secrets in no argument, log, error | Met with a pipe collector or none. Not met with a socket collector (N5) |
 
 Limits: one shared kernel (7.0.0-44), privileged containers. The probe ran on Arch; the gate checks and both fix trials ran on Debian. The socket result comes from my own listener, not from systemd's collector. I did not boot a real host of any distribution.
+
+## Third re-check of head `1e58c17`
+
+Reviewer: Claude Fable 5.2, who did not write the fixes. Date: 2026-12-31. Compared `d8bdb16..1e58c17`, reran the drill on all four distributions (Arch with `ARK_ENGINE_ARCH_COLLECTOR=1`) and ran my own crash probe and socket listener inside the packaged units on Arch, in a disposable Boat sandbox (kernel 7.0.0-44).
+
+**Verdict: G4 may open.** N5 and N6 are fixed and nothing that must be fixed remains. Two low findings can follow (N7, N8). PR #38 itself still keeps G4 closed (`Release()` is empty).
+
+### N5 and N6
+
+| # | Finding | Result | Basis |
+| --- | --- | --- | --- |
+| N5 | Socket collector | Fixed | Sandbox `core_pattern` set to `@<path>` with my own listener. Control, probe in place of `ark-server` without `Ready()`: 6 of 6 crashes (filter kill, abort, segfault in each profile) were collected, about 40 MB each, each with the marker, core limit 1/1. With the real `Ready()`: both profiles returned `NoCore` for `@` and `@@`, the crash children did not start and the listener got 0 connections. The handler checks before the listener is sent and before any credential is read (`runner.go:131`), the engine again before restic (`engine.go:151`) |
+| N6 | memfd name in audit records | Fixed as asked | A child calling `memfd_create` died with SIGSYS in both profiles, core flag clear. All 4 audit records had `exe="/usr/lib/ark/ark-server"` and no chosen name. Also refused: executing a file in `/staging` and an `O_TMPFILE` there (EACCES), `memfd_secret` (fixed name, EACCES on execute), `PR_SET_MM_EXE_FILE` (EPERM). No other directory was writable. The record size at `threat-model.md:801` is still understated (N7) |
+
+Nits from the second re-check: the `coredump.c` link now points at L979-L996, and stderr is left unset (`TestLargeStderr` passes, the full profile ran on all four).
+
+### Can follow
+
+**N7. Low: a segfault record carries far more than 15 bytes.** `docs/security/threat-model.md:801`, `tests/engine/evidence.md:49`
+- Ran: packaged units on Arch, both profiles, pipe pattern. A child with the default SIGSEGV action jumped into a read-only mapping of a `/staging` file. The kernel log line held the file's name (191 characters that the job chose) and a `Code:` line with 64 bytes of the mapped content. A second child jumped into a data page holding its `AWS_SECRET_ACCESS_KEY` value, and the `Code:` line held that value in hex.
+- Rate: 40 such crashes in 0.25 s left 10 records, the limit of `printk_ratelimit` (10 per 5 s).
+- The machine's journal stored the lines. The drill's marker search reads text and does not match the hex form (0 matches).
+- Scenario: a subverted restic writes its keys to the kernel log in one record. With the process name alone it needed three. An unmodified restic does not produce this line, because the Go runtime handles SIGSEGV itself (read, not run).
+- I missed this in the second re-check. The fixes did not introduce it, and the unit cannot close it.
+- Fix: say at `threat-model.md:801` and `evidence.md:49` that a record can carry the process name, a file name of up to 255 bytes and 64 bytes of job memory. Optional host line in `deploy/systemd/README.md`: `debug.exception-trace=0`. Tried: with it the segfault and `Code:` lines were gone, and the audit and core-limit lines with the 15-byte name remained.
+- Not run: a host with auditd or with audit rules on `execve`, which record arguments.
+
+**N8. Low: CI does not run the socket refusal.** `.github/workflows/ci.yml:123`, `tests/engine/machine.sh:120`, `tests/engine/collector.sh:9`
+- Read: the `@` and `@@` cases run only with `ARK_ENGINE_ARCH_COLLECTOR=1`. CI and `maid test-engine` run without it, so they cover the unreadable pattern (`InaccessiblePaths`) and not the socket branch at `profile.go:65`. Not run as a mutation.
+- Fix: set the flag on the CI step, whose runner is disposable, or move the two socket cases out of the collector gate.
+
+**Nits**
+- `packages/engine/result.go:33`: a socket pattern is reported as "locked one-byte core limit required". Name the pattern in the text or in the host contract.
+- `evidence.md:48` says the N5 and N6 fixes still need independent review. Update it after this re-check.
+- `c14561f` and `1670df0` still name the review model in the commit header. Use a neutral title when squashing. The six new commits do not.
+
+### Checked, no finding
+
+- Drill at `1e58c17`: passed on Debian, Ubuntu, Arch and Fedora, 17 overrides refused per profile on each. On Arch both socket patterns were refused, the control process was recorded and the collector was not called for either job.
+- Patterns that must keep working: `core`, `/tmp/core.%p`, `|/bin/false %P`, the sandbox's apport pipe and a pattern with a space before `@` all passed `Ready()`. The crash children died without the core flag and the listener got nothing.
+- Archive `38eba7aa…`, test binary `1a521611…` and `isolation.conf` `7a33e3f6…` equal the evidence.
+- Go: race tests for engine, egress, runner and `scripts/ci`, vet, gofmt, golangci-lint (0 issues), `TestA10Surface/phase-1-surface` and `TestA8Code/egress-only-one-client` all pass.
+- House rules: no comment lines in the changed Go, shell or unit files; six Conventional Commit headers of at most 59 characters, no trailers, no model names.
+- Documented and unchanged: a pattern switched to a socket during a job is not seen (`deploy/systemd/README.md:18`, `threat-model.md:799`). Not rerun with a real job; the control above shows the kernel still collects when the gate is not in the way.
+
+### Acceptance criteria that changed
+
+| # | Criterion | Result |
+| --- | --- | --- |
+| 6 | Host without namespaces | Met for the 17 overrides the drill runs and the two socket patterns on Arch |
+| 7 | Secrets in no argument, log, error | Met for an unmodified restic with a file or pipe pattern; socket patterns are refused. A subverted job can still write to the kernel log, which is accepted; N7 corrects its size |
+
+Limits: one shared kernel (7.0.0-44), privileged containers. My probes ran on Arch only. The socket result comes from my own listener, not from systemd's collector. No host with auditd, no real host of any distribution. Swap was not assessed (`MemorySwapMax` is infinity in both units).

@@ -88,18 +88,25 @@ func verified(binary *os.File) bool {
 }
 
 type bounded struct {
-	buffer io.Writer
-	size   int
+	buffer bytes.Buffer
 	cancel context.CancelFunc
 }
 
 func (b *bounded) Write(p []byte) (int, error) {
-	b.size += len(p)
-	if b.size > 4<<20 {
+	if b.buffer.Len()+len(p) > 4<<20 {
 		b.cancel()
 		return 0, errors.New("output limit")
 	}
 	return b.buffer.Write(p)
+}
+
+func capture(cmd *exec.Cmd, cancel context.CancelFunc) ([]byte, error) {
+	out := bounded{cancel: cancel}
+	cmd.Stdout = &out
+	cmd.Stderr = io.Discard
+	cmd.WaitDelay = time.Second
+	err := cmd.Run()
+	return out.buffer.Bytes(), err
 }
 
 func execute(ctx context.Context, r Repository, args []string) (int, []byte, Code) {
@@ -122,16 +129,12 @@ func execute(ctx context.Context, r Repository, args []string) (int, []byte, Cod
 	}
 	run, cancel := context.WithCancel(ctx)
 	defer cancel()
-	var out bytes.Buffer
 	cmd := exec.CommandContext(run, "/proc/self/fd/4")
 	cmd.Args = append([]string{Binary}, args...)
 	cmd.ExtraFiles = []*os.File{read, binary}
 	cmd.Env = r.environment()
 	cmd.Dir = "/staging"
-	cmd.Stdout = &bounded{buffer: &out, cancel: cancel}
-	cmd.Stderr = &bounded{buffer: io.Discard, cancel: cancel}
-	cmd.WaitDelay = time.Second
-	err = cmd.Run()
+	out, err := capture(cmd, cancel)
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return 0, nil, TimedOut
@@ -142,7 +145,7 @@ func execute(ctx context.Context, r Repository, args []string) (int, []byte, Cod
 	case err != nil && (cmd.ProcessState == nil || cmd.ProcessState.Success()):
 		return 0, nil, Failed
 	}
-	return cmd.ProcessState.ExitCode(), out.Bytes(), Complete
+	return cmd.ProcessState.ExitCode(), out, Complete
 }
 
 func (e Engine) Run(ctx context.Context, profile Profile, r Repository) Result {

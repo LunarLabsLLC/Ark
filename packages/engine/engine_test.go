@@ -3,8 +3,11 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
+	"os"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,6 +86,28 @@ func TestExitCodes(t *testing.T) {
 	}
 	if exitCode(Check, 3) != Failed {
 		t.Error("a failed check is not a partial backup")
+	}
+}
+
+func TestLargeStderr(t *testing.T) {
+	if os.Getenv("ARK_TEST_STDERR") == "1" {
+		if _, err := os.Stderr.Write(make([]byte, 5<<20)); err != nil {
+			os.Exit(1)
+		}
+		fmt.Printf(`{"message_type":"summary","snapshot_id":"%s","total_files_processed":1,"total_bytes_processed":17}`, strings.Repeat("c", 64))
+		os.Exit(3)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestLargeStderr$")
+	cmd.Env = []string{"ARK_TEST_STDERR=1"}
+	out, err := capture(cmd, cancel)
+	var exit *exec.ExitError
+	if ctx.Err() != nil || !errors.As(err, &exit) || exit.ExitCode() != 3 {
+		t.Fatalf("large stderr interrupted the child: %v", err)
+	}
+	if got := result(Backup, exit.ExitCode(), out); got.Code != Partial || got.Bytes != 17 {
+		t.Fatal("lost partial backup summary")
 	}
 }
 

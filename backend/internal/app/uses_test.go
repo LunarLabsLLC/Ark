@@ -78,6 +78,7 @@ var hiddenWork = search{
 		"code backend/internal/runner/socket.go receiveListener golang.org/x/sys/unix.ParseUnixRights",
 		"code backend/internal/runner/socket.go receiveListener os.NewFile",
 		"code backend/internal/runner/socket.go sendListener golang.org/x/sys/unix.UnixRights",
+		"code packages/engine/engine.go capture os/exec.Cmd",
 		"code packages/engine/engine.go execute os.File",
 		"code packages/engine/engine.go execute os.Open",
 		"code packages/engine/engine.go execute os.Pipe",

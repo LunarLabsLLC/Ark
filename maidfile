@@ -42,6 +42,10 @@ script = "ARK_TEST_DATABASE_URL='postgres://ark:ark@127.0.0.1:15432/ark?sslmode=
 info = "Rehearse cold restores without Ark on Debian, Ubuntu, Arch and Fedora, then prove that a planted difference stops the runner"
 script = "docker compose -f deploy/compose/docker-compose.test.yml up --detach --wait minio versitygw && tests/recovery/run.sh && tests/recovery/finds-difference.sh"
 
+[tasks.test-kit]
+info = "Let Ark make two repositories on each distribution and storage, and restore both without Ark"
+script = "docker compose -f deploy/compose/docker-compose.test.yml up --detach --wait postgres minio versitygw ceph && tests/recovery/run-kit.sh"
+
 [tasks.image]
 info = "Build the ark-server container image"
 script = "docker build --file deploy/docker/Dockerfile --tag ark-server:local ."
@@ -61,7 +65,7 @@ script = "scripts/ci/make-sbom.sh"
 
 [tasks.ci]
 info = "Run every check of CI except the one of commit messages, on one version of Postgres; start services-up first"
-depends = { stdout = true, tasks = ["format-check", "tidy-check", "lint", "vet", "build", "test-integration", "test-recovery", "test-engine", "scan", "scan-image", "sbom"] }
+depends = { stdout = true, tasks = ["format-check", "tidy-check", "lint", "vet", "build", "test-integration", "test-recovery", "test-kit", "test-engine", "scan", "scan-image", "sbom"] }
 script = "echo all checks passed"
 
 [tasks.web-install]

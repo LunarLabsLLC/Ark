@@ -68,7 +68,7 @@ func serveApart(ctx context.Context, address, encoded string) error {
 		Own:    func() ([]net.Addr, error) { return nil, nil },
 		Roots:  roots,
 	}, address)
-	a, err := app.Build(ctx, cfg, pool, network, slog.New(slog.NewJSONHandler(os.Stdout, nil)), "1.2.3-test")
+	a, err := app.BuildWith(ctx, cfg, pool, network, withStandIn(), slog.New(slog.NewJSONHandler(os.Stdout, nil)), "1.2.3-test")
 	if err != nil {
 		return err
 	}

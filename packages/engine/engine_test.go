@@ -30,14 +30,14 @@ func TestArguments(t *testing.T) {
 			t.Fatalf("unexpected arguments for %s", test.profile)
 		}
 	}
-	if arguments("copy", "") != nil || arguments(Check, id) != nil || arguments(Backup, "--insecure-tls") != nil {
+	if arguments("copy", "") != nil || arguments(Create, "") != nil || arguments(Check, id) != nil || arguments(Backup, "--insecure-tls") != nil {
 		t.Fatal("accepted an unknown operation or a flag as a snapshot")
 	}
 	t.Setenv("NO_PROXY", "*")
 	t.Setenv("RESTIC_PASSWORD", "inherited")
-	r := Repository{Location: "https://storage.test/drill", Proxy: netip.MustParseAddrPort("127.0.0.1:1234"), Access: "mark-a", Secret: "mark-b", Token: "mark-c", Password: "mark-d"}
+	r := Repository{Location: "https://storage.test/drill", Proxy: netip.MustParseAddrPort("127.0.0.1:1234"), Access: "mark-a", Secret: "mark-b", Token: "mark-c", Password: "mark-d", Recovery: "mark-e", Region: "eu-1"}
 	want := []string{"RESTIC_PROGRESS_FPS=0.0001", "TMPDIR=/staging", "HTTPS_PROXY=http://" + r.Proxy.String(), "RESTIC_REPOSITORY=s3:" + r.Location,
-		"AWS_ACCESS_KEY_ID=mark-a", "AWS_SECRET_ACCESS_KEY=mark-b", "AWS_SESSION_TOKEN=mark-c"}
+		"AWS_DEFAULT_REGION=eu-1", "AWS_ACCESS_KEY_ID=mark-a", "AWS_SECRET_ACCESS_KEY=mark-b", "AWS_SESSION_TOKEN=mark-c"}
 	encoded, err := json.Marshal(r)
 	if err != nil || strings.Contains(string(encoded)+fmt.Sprintf("%#v", r), "mark-") {
 		t.Fatal("repository credentials printed")
@@ -60,10 +60,53 @@ func TestProgressAfterDeadline(t *testing.T) {
 	t.Fatal("periodic status output could fill the buffer before the job deadline")
 }
 
+func TestCreationResult(t *testing.T) {
+	id := func(letter string) string { return strings.Repeat(letter, 64) }
+	made := Result{Code: Complete, Repository: id("a"), Daily: id("b"), Recovery: id("c")}
+	if !made.Valid(Create) || made.Valid(Check) || made.Valid(Backup) {
+		t.Error("the result of a creation counts for the wrong profile")
+	}
+	for name, change := range map[string]func(*Result){
+		"no repository":     func(r *Result) { r.Repository = "" },
+		"one key file":      func(r *Result) { r.Recovery = r.Daily },
+		"a short name":      func(r *Result) { r.Daily = "bbbbbbbb" },
+		"a snapshot":        func(r *Result) { r.Snapshot = id("d") },
+		"IDs of a failure":  func(r *Result) { r.Code = Failed },
+		"a partial success": func(r *Result) { r.Code = Partial },
+	} {
+		wrong := made
+		if change(&wrong); wrong.Valid(Create) {
+			t.Errorf("accepted %s", name)
+		}
+	}
+	for output, want := range map[string]string{
+		`{"message_type":"initialized","id":"` + id("a") + `","repository":"s3:x"}`: id("a"),
+		`{"message_type":"summary","id":"` + id("a") + `"}`:                         "",
+		`created restic repository`:                                                 "",
+	} {
+		if got := initialized([]byte(output)); got != want {
+			t.Errorf("%s = %q", output, got)
+		}
+	}
+	for output, want := range map[string][2]string{
+		`[{"current":false,"id":"b"},{"current":true,"id":"c"}]`:                            {"c", "b"},
+		`[{"current":true,"id":"b"},{"current":false,"id":"c"}]`:                            {"b", "c"},
+		`[{"current":true,"id":"b"},{"current":true,"id":"c"}]`:                             {},
+		`[{"current":false,"id":"b"},{"current":false,"id":"c"}]`:                           {},
+		`[{"current":true,"id":"b"}]`:                                                       {},
+		`[{"current":true,"id":"b"},{"current":false,"id":"c"},{"current":false,"id":"d"}]`: {},
+		`null`: {}, `saved new key`: {},
+	} {
+		if with, other := opened([]byte(output)); with != want[0] || other != want[1] {
+			t.Errorf("%s = %q and %q", output, with, other)
+		}
+	}
+}
+
 func TestJobResult(t *testing.T) {
 	id := strings.Repeat("a", 64)
-	for _, r := range []Result{{}, {Code: "marker"}, {Code: Failed, Snapshot: "marker"}, {Code: Complete, Snapshot: "marker"}, {Code: NoUnit, Bytes: 1}} {
-		if r.Valid(Backup) || r.Valid(Check) {
+	for _, r := range []Result{{}, {Code: "marker"}, {Code: Failed, Snapshot: "marker"}, {Code: Complete, Snapshot: "marker"}, {Code: NoUnit, Bytes: 1}, {Code: NotConnected}} {
+		if r.Valid(Backup) || r.Valid(Check) || r.Valid(Create) {
 			t.Error("accepted unknown code or unexpected result fields")
 		}
 	}

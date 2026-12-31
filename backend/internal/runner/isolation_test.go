@@ -73,12 +73,15 @@ func observed(t *testing.T, jobs ...Job) int {
 	t.Helper()
 	markers := []string{"content-mark-"}
 	for _, job := range jobs {
-		value, err := os.ReadFile(job.KeyFile)
-		if err != nil {
+		if job.Profile == engine.Create {
+			markers = append(markers, job.Password.Reveal(), job.Recovery.Reveal())
+		} else if value, err := os.ReadFile(job.KeyFile); err == nil {
+			markers = append(markers, strings.TrimSpace(string(value)))
+		} else {
 			t.Error("missing marker")
 			return -1
 		}
-		markers = append(markers, strings.TrimSpace(string(value)), job.Key.AccessKeyID.Reveal(), job.Key.SecretAccessKey.Reveal())
+		markers = append(markers, job.Key.AccessKeyID.Reveal(), job.Key.SecretAccessKey.Reveal())
 	}
 	users := map[string]bool{}
 	files, err := filepath.Glob("/proc/[0-9]*/cmdline")
@@ -108,8 +111,8 @@ func observed(t *testing.T, jobs ...Job) int {
 	return len(users)
 }
 
-func otherJob(t *testing.T) {
-	for _, pair := range [][2]engine.Profile{{engine.Backup, engine.Check}, {engine.Check, engine.Check}, {engine.Backup, engine.Backup}} {
+func otherJob(t *testing.T, pairs ...[2]engine.Profile) {
+	for _, pair := range pairs {
 		t.Run(string(pair[0])+"-"+string(pair[1]), func(t *testing.T) {
 			concurrentJobs(t, fixture(t, pair[0]), fixture(t, pair[1]))
 		})
@@ -117,7 +120,7 @@ func otherJob(t *testing.T) {
 }
 
 func concurrentJobs(t *testing.T, held, active Job) {
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
 	network := egress.Internet()
 	dial := network.Dial
@@ -205,6 +208,24 @@ func proxyEnds(t *testing.T, profile engine.Profile) {
 	}
 	waitForExit(t)
 	t.Logf("proxy stopped after %d bytes, restic gone", total.Load())
+}
+
+func createInterrupted(t *testing.T) {
+	job := fixture(t, engine.Create)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	network := egress.Internet()
+	dial := network.Dial
+	var connections atomic.Int32
+	network.Dial = func(ctx context.Context, to netip.AddrPort) (net.Conn, error) {
+		if connections.Add(1) == 2 {
+			cancel()
+		}
+		return dial(ctx, to)
+	}
+	check(t, ctx, job, network, engine.Canceled)
+	waitForExit(t)
+	t.Log("canceled at the second connection to the storage, restic gone")
 }
 
 func waitForExit(t *testing.T) {

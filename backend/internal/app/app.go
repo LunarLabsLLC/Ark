@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/identity/passkeys"
 	"github.com/LunarLabsLLC/Ark/backend/internal/identity/providers"
 	"github.com/LunarLabsLLC/Ark/backend/internal/identity/twostep"
+	"github.com/LunarLabsLLC/Ark/backend/internal/jobs/queue"
 	"github.com/LunarLabsLLC/Ark/backend/internal/jobs/worker"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/config"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/database"
@@ -30,12 +32,17 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/sealing"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/secret"
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/telemetry"
+	"github.com/LunarLabsLLC/Ark/backend/internal/repositories"
+	"github.com/LunarLabsLLC/Ark/backend/internal/repositories/gate"
+	"github.com/LunarLabsLLC/Ark/backend/internal/repositories/kit"
+	"github.com/LunarLabsLLC/Ark/backend/internal/runner"
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages"
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages/operator"
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages/probe"
 	"github.com/LunarLabsLLC/Ark/backend/internal/storages/s3"
 	"github.com/LunarLabsLLC/Ark/backend/internal/tenancy"
 	"github.com/LunarLabsLLC/Ark/backend/internal/webapp"
+	"github.com/LunarLabsLLC/Ark/packages/engine"
 )
 
 const (
@@ -114,7 +121,16 @@ func Operate(ctx context.Context, databaseURL secret.Secret, command operator.Co
 	return command.Run(ctx, pool, given)
 }
 
+type restic struct {
+	gate  gate.Gate
+	start func(context.Context, runner.Job, egress.Network, egress.Rules) engine.Result
+}
+
 func Build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network egress.Network, log *slog.Logger, version string) (*App, error) {
+	return build(ctx, cfg, pool, network, restic{gate.New(engine.New(engine.Release()), gate.Release()), runner.Run}, log, version)
+}
+
+func build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network egress.Network, programs restic, log *slog.Logger, version string) (*App, error) {
 	if err := database.CheckRights(ctx, pool); err != nil {
 		return nil, err
 	}
@@ -129,16 +145,23 @@ func Build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network e
 	if err != nil {
 		return nil, err
 	}
-	outside := egress.NewClient(network, egress.Rules{Private: cfg.PrivateTargets, Internal: func() []string {
+	rules := egress.Rules{Private: cfg.PrivateTargets, Internal: func() []string {
 		return append(database.Endpoints(pool), cfg.HTTPAddr, cfg.MetricsAddr)
-	}})
+	}}
+	outside := egress.NewClient(network, rules)
 	accounts, err := buildAccounts(cfg, pool, vault, openid.New(outside), log)
 	if err != nil {
 		return nil, err
 	}
-	bell := worker.NewBell()
-	tests := probe.New(pool, vault, s3.New(outside), bell, log)
-	works := worker.New(pool, tests, bell, cfg.DataDir, log)
+	bell, client := worker.NewBell(), s3.New(outside)
+	tests := probe.New(pool, vault, client, bell, log)
+	kits := kit.New(pool, vault, programs.gate)
+	backups := repositories.New(pool, vault, client, kits, programs.gate, func(ctx context.Context, job runner.Job) engine.Result {
+		return programs.start(ctx, job, network, rules)
+	}, bell, log)
+	jobs := backups.Programs()
+	maps.Copy(jobs, queue.Programs{queue.StorageTest: tests})
+	works := worker.New(pool, jobs, bell, cfg.DataDir, log)
 	reg := telemetry.NewRegistry(pool, version)
 	options := router.Options{
 		Log: log, Durations: telemetry.NewRequestDurations(reg), TrustedProxies: cfg.TrustedProxies, PublicURL: cfg.PublicURL.String(), Pool: pool,
@@ -152,6 +175,7 @@ func Build(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, network e
 			return err
 		},
 		Web: webapp.Handler(files), Pool: pool, Accounts: accounts, Organizations: tenancy.New(pool), Storages: storages.New(pool, vault, tests),
+		Kits: kits, Repositories: backups,
 		System: instance.System{Version: version, PublicURL: options.PublicURL, SecretKeySource: config.SecretKeySource},
 	}), options)
 	if err != nil {

@@ -45,9 +45,10 @@ var required = map[string][]string{
 	},
 	"test": {
 		"docker compose -f deploy/compose/docker-compose.test.yml up --detach --wait",
-		"go test -race -count=1 -timeout 10m ./...",
+		"go test -race -count=1 -timeout 15m ./...",
 	},
 	"recovery": {"tests/recovery/run.sh", "tests/recovery/finds-difference.sh", "ARK_ENGINE_ARCH_COLLECTOR=1 bash tests/engine/run.sh"},
+	"kit":      {"tests/recovery/run-kit.sh debian"},
 	"scan": {
 		"scripts/ci/ci-finding-stops-build.sh", "scripts/ci/scan-secrets.sh .", "scripts/ci/scan-packages.sh .",
 		"trivy config --config trivy.yaml .", "docker build --file deploy/docker/Dockerfile --tag ark-server:ci .",

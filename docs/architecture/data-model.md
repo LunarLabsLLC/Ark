@@ -2,8 +2,8 @@
 
 The PostgreSQL schema of **Phase 1**: accounts, organizations, audit, and the storages an organization registers. It shows what has to be stored and which rules the database itself enforces. The words are explained in the [architecture overview](overview.md#repositories-and-credentials).
 
-- State: draft, 2026-12-29, for the [Phase 1 baseline](../security/threat-model.md#phase-1-baseline). #7 made the first migration, with `keep_history` alone. #8 made the second, [`0002_accounts.sql`](../../backend/internal/platform/database/migrations/0002_accounts.sql), with the tables of accounts and organizations. #9 made the third, [`0003_storages.sql`](../../backend/internal/platform/database/migrations/0003_storages.sql), with the storages. [What it has beyond this page](#storages-in-the-migration) is listed below. #22 made the fourth, [`0004_dashboard.sql`](../../backend/internal/platform/database/migrations/0004_dashboard.sql), with two columns. #27 made the sixth, [`0006_jobs.sql`](../../backend/internal/platform/database/migrations/0006_jobs.sql), with the [job queue](#jobs-in-the-migration), and the fifth, which only adds the extension `btree_gist`
-- **Agents, repositories, recovery points, approvals, integrations and deletion are not here.** They have no table, no route and no job. A [sketch for later phases](data-model-later.md) collects ideas for them and binds nobody
+- State: draft, 2026-12-29, for the [Phase 1 baseline](../security/threat-model.md#phase-1-baseline). #7 made the first migration, with `keep_history` alone. #8 made the second, [`0002_accounts.sql`](../../backend/internal/platform/database/migrations/0002_accounts.sql), with the tables of accounts and organizations. #9 made the third, [`0003_storages.sql`](../../backend/internal/platform/database/migrations/0003_storages.sql), with the storages. [What it has beyond this page](#storages-in-the-migration) is listed below. #22 made the fourth, [`0004_dashboard.sql`](../../backend/internal/platform/database/migrations/0004_dashboard.sql), with two columns. #27 made the sixth, [`0006_jobs.sql`](../../backend/internal/platform/database/migrations/0006_jobs.sql), with the [job queue](#jobs-in-the-migration), and the fifth, which only adds the extension `btree_gist`. #28 made the seventh, [`0007_repositories.sql`](../../backend/internal/platform/database/migrations/0007_repositories.sql), with the [recovery kit and the repositories](#kits-and-repositories-in-the-migration)
+- **Agents, recovery points, approvals, integrations and deletion are not here.** They have no table, no route and no job. A [sketch for later phases](data-model-later.md) collects ideas for them and binds nobody
 - The statements in the two blocks marked `sql` were run on PostgreSQL 16 and 18, together with [checks of the rules](#checked). The [replay](replay/run.sh) takes them from this page, so page and test cannot differ
 - **One function of that draft is not in the migration as it stands here.** [Rights of the database users](#rights-of-the-database-users) has the `open_credential` that is
 
@@ -161,20 +161,36 @@ $$;
 
 ### Jobs in the migration
 
-`0006_jobs.sql` takes five tables from the [sketch](data-model-later.md#jobs), with only the kinds and columns that something uses. The one kind is `storage_test`.
+`0006_jobs.sql` takes five tables from the [sketch](data-model-later.md#jobs), with only the kinds and columns that something uses. The first kind was `storage_test`. `0007_repositories.sql` added `create_repository` and `check_key_files`.
 
 | Table | One row for | What the database refuses |
 | --- | --- | --- |
 | `workers` | Each start of `ark-server serve`. `gone_at` is set when its process is known to have ended | Taking `gone_at` back |
-| `jobs` | Each order. It points to its `storage_tests` row and to its intent in `audit_events`. Who ordered it, from which session and for what stands only in that event | A job without an intent, a second job for one test, a change of one that has ended |
+| `jobs` | Each order. It points to its `storage_tests` row or its repository, and to its intent in `audit_events`. Who ordered it, from which session and for what stands only in that event | A job without an intent, a second job for one test, a change of one that has ended |
 | `job_attempts` | The one time a job ran, with its server and the end of its lease | **A second attempt,** and a change of one that has ended |
-| `reservations` | Each place that an attempt has. For a storage test the place is the row in `bucket_owners` | Two jobs at one place, and **giving it back without both** `stopped_how` and what was found (`reconciled_at`, `real_state`) |
+| `reservations` | Each place that an attempt has. For every kind the place is the row in `bucket_owners` | Two jobs at one place, and **giving it back without both** `stopped_how` and what was found (`reconciled_at`, `real_state`) |
 | `late_results` | A result that came after the lease of its attempt had ended | Every change |
 
 - **`finished_at` stays empty while there is no result:** for `queued`, `running` and `unknown`. These are the open jobs.
 - `partial` and shared places have a word in the checks and tests of the constraints, but no job makes them yet.
 - **`btree_gist`** is what lets the database compare places and modes in one constraint. It is an extension that PostgreSQL ships in `contrib`, and the owner of a database [may create it](https://www.postgresql.org/docs/18/btree-gist.html). Where that is refused or the package is missing, `ark-server migrate` changes nothing and names the one command for an administrator.
 - **The upgrade ends the storage tests that still run** as `unknown`, each with its event, because they have no job that could end them. Stop the old `ark-server serve` first.
+
+### Kits and repositories in the migration
+
+`0007_repositories.sql` takes three tables from the [sketch](data-model-later.md#storage), with only what generation 1 needs.
+
+| Table | One row for | What the database refuses |
+| --- | --- | --- |
+| `recovery_kits` | Each delivery of a recovery password: the sealed password, the custodian, and how it ended, accepted or voided | A generation other than 1, **a second delivery beside one that is not voided,** a change of one that has ended, another password or custodian in the same row, and every deletion |
+| `repositories` | Each repository, with its sealed daily password, its ID and a copy of `config` | **One without an accepted kit of its own organization,** a second one with the same name in a storage unless the first was cancelled, a state `ready` without ID and `config`, a move to another storage or kit, and every deletion |
+| `repository_keys` | Each of the two key files, with its role and a copy | A name that is not the SHA-256 of the copy, a second file of one role, and every change |
+
+- **`cancelled` means that restic never started.** Only then is the name free again. `failed` and `unknown` keep it for good, because something may be at that place.
+- **`accepted` is a generated column,** and the foreign key of a repository names it. So "no repository before the acceptance" is a rule of the database and not only of the code.
+- **The two sealed passwords** are bound to their table, column and row. The application may write them once and has no right to change them.
+- `unknown_key_files` and `missing_key_files` are what the last check found. They are at most 21 names, and a name that is no key file is stored as `other`. **`other` also stands for what Ark could not see:** the storage has more than 100 names below `keys/`, or the list could not be read.
+- **Not here:** a second generation, the approval of a delivery, shared repositories, objects and checkpoints. The sketch has ideas for them.
 
 ### Rights of the database users
 
@@ -246,7 +262,7 @@ No table, migration, route or kind of job touches one of these. A test compares 
 
 | Part | Sketch | Gate that decides |
 | --- | --- | --- |
-| Recovery kit, repositories, evidence for recovery | [Storage](data-model-later.md#storage), [Evidence](data-model-later.md#evidence-for-recovery) | [G1](../security/threat-model.md#g1-first-repository-and-recovery-kit), [G10](../security/threat-model.md#g10-recovery-called-proven) |
+| A second generation of the kit, shared repositories, evidence for recovery | [Storage](data-model-later.md#storage), [Evidence](data-model-later.md#evidence-for-recovery) | [G1](../security/threat-model.md#g1-first-repository-and-recovery-kit), [G10](../security/threat-model.md#g10-recovery-called-proven) |
 | Contacts, approvals, grants | [Contacts, approvals and grants](data-model-later.md#contacts-approvals-and-grants) | [G2](../security/threat-model.md#g2-approvals-contacts-and-grants) |
 | Agents, separate workers, access of machines | [Machines](data-model-later.md#machines), [Storage](data-model-later.md#storage) | [G3](../security/threat-model.md#g3-agents-and-their-access), [G4](../security/threat-model.md#g4-programs-that-ark-starts) |
 | Policies, every other kind of job and what it needs | [Policies](data-model-later.md#policies), [Jobs](data-model-later.md#jobs), [Taking a job](data-model-later.md#taking-a-job) | The gate of the operation that the job runs |

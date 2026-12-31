@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 cd "$(dirname "$0")" || exit
-out="${ARK_RECOVERY_OUT:-$PWD/evidence}" logs="$(mktemp -d)"
+drill="${ARK_RECOVERY_DRILL:-drill}" out="${ARK_RECOVERY_OUT:-$PWD/evidence}" logs="$(mktemp -d)"
 trap 'rm -rf "$logs"' EXIT
 export given=/tmp/ark-recovery-downloads restic_archive=restic_0.20.0_linux_amd64.bz2 old_archive=restic_0.13.1_linux_amd64.bz2
 [ "$#" -gt 0 ] || set -- debian ubuntu arch fedora
@@ -22,7 +22,7 @@ jobs=() failed=0
 for distribution in "$@"; do
   for storage in ${ARK_RECOVERY_STORAGES:-minio versitygw}; do
     name="$distribution-$storage"
-    timeout 300 ./drill.sh "$distribution" "$storage" > "$out/$name.md" 2> "$logs/$name" & jobs[$name]=$!
+    timeout 300 "./$drill.sh" "$distribution" "$storage" > "$out/$name.md" 2> "$logs/$name" & jobs[$name]=$!
   done
 done
 for name in "${!jobs[@]}"; do

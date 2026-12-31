@@ -38,7 +38,7 @@ func (b Bell) Ring() {
 type Worker struct {
 	pool      *pgxpool.Pool
 	queue     *queue.Queue
-	program   queue.Program
+	programs  queue.Programs
 	bell      Bell
 	directory string
 	log       *slog.Logger
@@ -46,8 +46,8 @@ type Worker struct {
 	lock      *os.File
 }
 
-func New(pool *pgxpool.Pool, program queue.Program, bell Bell, dataDir string, log *slog.Logger) *Worker {
-	return &Worker{pool: pool, queue: queue.New(pool, program), program: program, bell: bell, directory: directoryIn(dataDir), log: log}
+func New(pool *pgxpool.Pool, programs queue.Programs, bell Bell, dataDir string, log *slog.Logger) *Worker {
+	return &Worker{pool: pool, queue: queue.New(pool, programs), programs: programs, bell: bell, directory: directoryIn(dataDir), log: log}
 }
 
 func (w *Worker) Work(ctx context.Context) error {
@@ -73,7 +73,7 @@ func (w *Worker) keepTaking(ctx context.Context, leastPriority int) error {
 			w.log.ErrorContext(ctx, "no job can be taken", "cause", fault.Describe(err))
 		}
 		if attempt != nil && (err == nil || w.began(ctx, attempt)) {
-			w.program.Run(ctx, attempt)
+			w.programs[attempt.Kind].Run(ctx, attempt)
 			continue
 		}
 		select {

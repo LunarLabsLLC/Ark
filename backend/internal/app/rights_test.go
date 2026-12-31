@@ -48,10 +48,10 @@ func (s *scene) tryForeignOrganization(route router.Route) {
 		s.t.Helper()
 		in := func(org string) func() answer {
 			return func() answer {
-				return b.call(route.Method, strings.Replace(target.at, s.home.slug, org, 1), target.sent)
+				return b.call(route.Method, strings.Replace(target.at, target.org.slug, org, 1), target.sent)
 			}
 		}
-		for _, org := range []string{s.home.slug, s.home.id} {
+		for _, org := range []string{target.org.slug, target.org.id} {
 			s.sameAsUnknown(route.Pattern()+name, in(org), in(unknownID))
 		}
 	}
@@ -197,6 +197,15 @@ GET /api/v1/orgs/{org}/storages/{storage}/credentials 200 200 403 403 403 403 40
 POST /api/v1/orgs/{org}/storages/{storage}/credentials 201 201 403 403 403 403 404 404 401
 GET /api/v1/orgs/{org}/storages/{storage}/tests 200 200 200 200 403 403 404 404 401
 POST /api/v1/orgs/{org}/storages/{storage}/tests 202 202 403 403 403 403 404 404 401
+GET /api/v1/orgs/{org}/recovery-kit 200 200 403 403 403 403 404 404 401
+POST /api/v1/orgs/{org}/recovery-kit 201 403 403 403 403 403 404 404 401
+DELETE /api/v1/orgs/{org}/recovery-kit 204 403 403 403 403 403 404 404 401
+POST /api/v1/orgs/{org}/recovery-kit/acceptance 200 403 403 403 403 403 404 404 401
+GET /api/v1/orgs/{org}/recovery-inventory 200 403 403 403 403 403 404 404 401
+GET /api/v1/orgs/{org}/repositories 200 200 200 200 403 403 404 404 401
+POST /api/v1/orgs/{org}/repositories 202 202 403 403 403 403 404 404 401
+GET /api/v1/orgs/{org}/repositories/{repository} 200 200 200 200 403 403 404 404 401
+POST /api/v1/orgs/{org}/repositories/{repository}/key-checks 202 202 403 403 403 403 404 404 401
 GET /api/v1/orgs/{org}/jobs 200 200 200 200 403 403 404 404 401
 GET /api/v1/orgs/{org}/jobs/{job} 200 200 200 200 403 403 404 404 401
 GET /api/v1/orgs/{org}/service-accounts 200 200 200 200 403 403 404 404 401
@@ -271,7 +280,7 @@ func TestA1Rights(t *testing.T) {
 	t.Run("authz-every-route-as-outsider", func(t *testing.T) {
 		t.Parallel()
 		s := populate(t)
-		theirs := s.visitor(router.Route{Path: "/{role}/{member}/{team}/{project}/{service_account}/{storage}/{job}", Access: router.Member}, authz.RoleOwner).values
+		theirs := s.visitor(router.Route{Path: "/{role}/{member}/{team}/{project}/{service_account}/{storage}/{repository}/{job}", Access: router.Member}, authz.RoleOwner).values
 		theirs["user"] = theirs["member"]
 		for _, route := range s.app.API.Routes() {
 			switch route.Access {
@@ -291,7 +300,7 @@ func TestA1Rights(t *testing.T) {
 	t.Run("authz-every-route-by-role", func(t *testing.T) {
 		t.Parallel()
 		s, table := populate(t), written(t)
-		others := s.visitorIn(s.other, router.Route{Path: "/{role}/{member}/{invitation}/{team}/{project}/{access}/{service_account}/{api_key}/{storage}/{job}/{session}", Access: router.Member}, s.person(s.other, authz.RoleOwner))
+		others := s.visitorIn(s.other, router.Route{Path: "/{role}/{member}/{invitation}/{team}/{project}/{access}/{service_account}/{api_key}/{storage}/{repository}/{job}/{session}", Access: router.Member}, s.person(s.other, authz.RoleOwner))
 		foreign := marks{"organization": s.other.id, "owner": others.userID}
 		for name, id := range others.values {
 			foreign[name] = id
@@ -619,7 +628,7 @@ func TestA3(t *testing.T) {
 				}
 				tried++
 				ready := s.visitor(route, authz.RoleOwner).ready(route)
-				got, before := s.duringALock("organizations", s.home.id, func() answer { return ready.perform() }, func(tx pgx.Tx) {
+				got, before := s.duringALock("organizations", ready.org.id, func() answer { return ready.perform() }, func(tx pgx.Tx) {
 					if _, err := tx.Exec(t.Context(), want.statement, ready.userID); err != nil {
 						t.Fatal(err)
 					}

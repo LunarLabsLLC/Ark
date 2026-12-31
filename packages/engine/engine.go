@@ -19,11 +19,13 @@ import (
 type Profile string
 
 const (
-	Backup Profile = "backup"
-	Check  Profile = "check"
-	Binary         = "/usr/lib/ark/restic"
-	Digest         = "c109579d3a1a4d26094bef5400ac5645fceb1043414c05f51b8fb48272001c72"
-	Limit          = 2 * time.Hour
+	Backup  Profile = "backup"
+	Check   Profile = "check"
+	Create  Profile = "create"
+	Binary          = "/usr/lib/ark/restic"
+	Version         = "0.20.0"
+	Digest          = "c109579d3a1a4d26094bef5400ac5645fceb1043414c05f51b8fb48272001c72"
+	Limit           = 2 * time.Hour
 )
 
 type Approval struct {
@@ -45,8 +47,10 @@ func (e Engine) Allows(platform string) bool {
 
 type Repository struct {
 	Location string
+	Region   string
 	Proxy    netip.AddrPort
 	Password string `json:"-"`
+	Recovery string `json:"-"`
 	Access   string `json:"-"`
 	Secret   string `json:"-"`
 	Token    string `json:"-"`
@@ -60,12 +64,16 @@ func (r Repository) environment() []string {
 	return []string{
 		"RESTIC_PROGRESS_FPS=0.0001",
 		"TMPDIR=/staging", "HTTPS_PROXY=http://" + r.Proxy.String(), "RESTIC_REPOSITORY=s3:" + r.Location,
-		"AWS_ACCESS_KEY_ID=" + r.Access, "AWS_SECRET_ACCESS_KEY=" + r.Secret, "AWS_SESSION_TOKEN=" + r.Token,
+		"AWS_DEFAULT_REGION=" + r.Region, "AWS_ACCESS_KEY_ID=" + r.Access, "AWS_SECRET_ACCESS_KEY=" + r.Secret, "AWS_SESSION_TOKEN=" + r.Token,
 	}
 }
 
+func common(command ...string) []string {
+	return append([]string{"--json", "--no-cache", "--password-file", "/proc/self/fd/3", "--cacert", "/ca.pem", "-o", "s3.bucket-lookup=path"}, command...)
+}
+
 func arguments(profile Profile, id string) []string {
-	args := []string{"--json", "--no-cache", "--password-file", "/proc/self/fd/3", "--cacert", "/ca.pem", "-o", "s3.bucket-lookup=path"}
+	args := common()
 	switch {
 	case profile == Backup && fullID.MatchString(id):
 		return append(args, "snapshots", "--no-lock", id)
@@ -108,6 +116,19 @@ func capture(cmd *exec.Cmd, cancel context.CancelFunc) ([]byte, error) {
 	return out.buffer.Bytes(), err
 }
 
+func piped(text string) (*os.File, error) {
+	read, write, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	_, err = io.WriteString(write, text)
+	if err = errors.Join(err, write.Close()); err != nil {
+		_ = read.Close()
+		return nil, err
+	}
+	return read, nil
+}
+
 func execute(ctx context.Context, r Repository, args []string) (int, []byte, Code) {
 	binary, err := os.Open(Binary)
 	if err != nil {
@@ -117,20 +138,21 @@ func execute(ctx context.Context, r Repository, args []string) (int, []byte, Cod
 	if !verified(binary) {
 		return 0, nil, BadChecksum
 	}
-	read, write, err := os.Pipe()
+	password, err := piped(r.Password)
 	if err != nil {
 		return 0, nil, Failed
 	}
-	defer read.Close()
-	_, err = io.WriteString(write, r.Password)
-	if write.Close() != nil || err != nil {
+	defer password.Close()
+	recovery, err := piped(r.Recovery)
+	if err != nil {
 		return 0, nil, Failed
 	}
+	defer recovery.Close()
 	run, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(run, "/proc/self/fd/4")
 	cmd.Args = append([]string{Binary}, args...)
-	cmd.ExtraFiles = []*os.File{read, binary}
+	cmd.ExtraFiles = []*os.File{password, binary, recovery}
 	cmd.Env = r.environment()
 	cmd.Dir = "/staging"
 	out, err := capture(cmd, cancel)
@@ -154,11 +176,15 @@ func (e Engine) Run(ctx context.Context, profile Profile, r Repository) Result {
 	location, err := url.Parse(r.Location)
 	if err != nil || location.Scheme != "https" || location.Hostname() == "" || location.User != nil ||
 		!r.Proxy.Addr().IsLoopback() || r.Proxy.Port() == 0 ||
-		len(r.Password) == 0 || len(r.Password) > 4096 || r.Access == "" || r.Secret == "" {
+		len(r.Password) == 0 || len(r.Password) > 4096 || r.Access == "" || r.Secret == "" ||
+		(profile == Create) != (r.Recovery != "") || len(r.Recovery) > 4096 || r.Recovery == r.Password {
 		return Result{Code: Invalid}
 	}
 	ctx, cancel := context.WithTimeout(ctx, Limit)
 	defer cancel()
+	if profile == Create {
+		return create(ctx, r)
+	}
 	exit, out, code := execute(ctx, r, arguments(profile, ""))
 	if code != Complete {
 		return Result{Code: code}

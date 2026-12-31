@@ -45,6 +45,7 @@ type Route struct {
 	Needs      authz.Permission
 	AnyProject bool
 	Recent     bool
+	New        bool
 	Action     string
 	MaxBody    int64
 	List       bool
@@ -66,7 +67,7 @@ func (r Route) check() error {
 		return fmt.Errorf("route %s does not say which right it needs in which organization", r.Pattern())
 	case r.Action != "" && !r.Changes(), r.Action == "" && r.Changes() && r.Access >= SignedIn:
 		return fmt.Errorf("route %s changes something without an audit action, or names one without a change", r.Pattern())
-	case r.Recent && r.Access < SignedIn, r.Access == Everyone && r.Changes():
+	case r.Recent && r.Access < SignedIn, r.New && !r.Recent, r.Access == Everyone && r.Changes():
 		return fmt.Errorf("route %s asks for too little", r.Pattern())
 	}
 	return nil

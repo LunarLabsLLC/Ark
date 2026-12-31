@@ -2,6 +2,7 @@ package s3test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,12 +10,14 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -32,7 +35,7 @@ const (
 	Domain   = "example.com"
 )
 
-type Rights struct{ Writes, Deletes, DeletesVersions bool }
+type Rights struct{ Writes, Deletes, DeletesVersions, NoLists bool }
 
 var (
 	Reader      = Rights{}
@@ -237,6 +240,10 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request, asked Request, righ
 	switch {
 	case query.Has("retention") || query.Has("legal-hold"):
 		s.tellLock(w, r, query.Has("retention"), rights)
+	case r.Method == http.MethodGet && query.Has("list-type") && rights.NoLists:
+		denied(w, r)
+	case r.Method == http.MethodGet && query.Has("list-type"):
+		s.list(w, asked.Path, query)
 	case r.Method == http.MethodGet:
 		s.read(w, r, asked.Path, versionID)
 	case r.Method == http.MethodPost && query.Has("uploads"):
@@ -275,6 +282,30 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request, asked Request, righ
 		denied(w, r)
 	}
 }
+
+func (s *Server) list(w http.ResponseWriter, bucket string, query url.Values) {
+	var found strings.Builder
+	most, _ := strconv.Atoi(cmp.Or(query.Get("max-keys"), "1000"))
+	listed := 0
+	for _, path := range slices.Sorted(maps.Keys(s.versions)) {
+		name, inside := strings.CutPrefix(path, bucket)
+		if kept := s.versions[path]; inside && strings.HasPrefix(name, query.Get("prefix")) && len(kept) > 0 && !kept[len(kept)-1].marker {
+			if listed++; listed > most {
+				break
+			}
+			last := kept[len(kept)-1]
+			_, _ = fmt.Fprintf(&found, "<Contents><Key>%s</Key><LastModified>2026-12-31T00:00:00.000Z</LastModified><ETag>&quot;%s&quot;</ETag><Size>%d</Size><StorageClass>STANDARD</StorageClass></Contents>",
+				name, last.etag, len(last.content))
+		}
+	}
+	say(w, fmt.Sprintf("<ListBucketResult><IsTruncated>%t</IsTruncated>%s</ListBucketResult>", listed > most, &found))
+}
+
+func (s *Server) Put(path string, content []byte) {
+	s.change(func() { s.store(httptest.NewRecorder(), path, content) })
+}
+
+func (s *Server) Forget(path string) { s.change(func() { delete(s.versions, path) }) }
 
 func (s *Server) forget(path, versionID string) {
 	s.versions[path] = slices.DeleteFunc(s.versions[path], func(v version) bool { return v.id == versionID })

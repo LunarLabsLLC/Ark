@@ -37,7 +37,6 @@ type verdict struct {
 var outcomes = map[string]string{passed: "succeeded", failed: "failed", stopped: "cancelled"}
 
 var (
-	errClosed      = errors.New("the credential cannot be opened")
 	errInterrupted = errors.New("the test was cut off")
 	errNoAnswer    = errors.New("the storage gave no answer")
 )
@@ -48,7 +47,7 @@ func (s *Service) Run(ctx context.Context, attempt *queue.Attempt) {
 	running := attempt.Context(ctx)
 	limited, cancel := context.WithTimeout(running, longestTest)
 	defer cancel()
-	r := &run{Service: s, Attempt: attempt, storageID: *attempt.Target.ID, test: Test{ID: attempt.TestID, Steps: []Step{}, Left: []Left{}}}
+	r := &run{Service: s, Attempt: attempt, storageID: *attempt.Target.ID, test: Test{ID: attempt.About, Steps: []Step{}, Left: []Left{}}}
 	result := r.begin(limited)
 	if result.state == "" {
 		result = r.walk(limited)
@@ -66,7 +65,7 @@ func (r *run) begin(ctx context.Context) verdict {
 	var reader, maintenance string
 	err := r.pool.QueryRow(ctx, `
 		SELECT s.provider, t.address, b.bucket, s.settings ->> 'region', s.settings ->> 'addressing', t.object, t.reader_id::text, t.maintenance_id::text
-		FROM storage_tests t JOIN storages s ON s.id = t.storage_id JOIN bucket_owners b ON b.id = s.bucket_owner_id WHERE t.id = $1`, r.TestID).
+		FROM storage_tests t JOIN storages s ON s.id = t.storage_id JOIN bucket_owners b ON b.id = s.bucket_owner_id WHERE t.id = $1`, r.About).
 		Scan(&r.provider, &r.place.Address, &r.place.Bucket, &r.place.Region, &r.place.Addressing, &r.test.Object, &reader, &maintenance)
 	if err != nil {
 		return r.interrupted(fault.Wrap("read the storage of the test", err))
@@ -80,13 +79,13 @@ func (r *run) report(ctx context.Context, result verdict) (stored bool) {
 	defer cancel()
 	err := r.end(ending, result)
 	if err != nil {
-		r.log.ErrorContext(ending, "the result of a storage test is not stored yet", "test", r.TestID, "request_id", r.Request.RequestID, "cause", fault.Describe(err))
+		r.log.ErrorContext(ending, "the result of a storage test is not stored yet", "test", r.About, "request_id", r.Request.RequestID, "cause", fault.Describe(err))
 	}
 	return err == nil
 }
 
 func (r *run) interrupted(err error) verdict {
-	r.log.Warn("a storage test was cut off", "test", r.TestID, "request_id", r.Request.RequestID, "cause", fault.Describe(err))
+	r.log.Warn("a storage test was cut off", "test", r.About, "request_id", r.Request.RequestID, "cause", fault.Describe(err))
 	return verdict{state: stopped, problem: "interrupted"}
 }
 
@@ -110,7 +109,7 @@ func (r *run) save(ctx context.Context) error {
 			return err
 		}
 		saved, err := tx.Exec(ctx, `UPDATE storage_tests SET steps = $2, remains = $3, abilities = $4 WHERE id = $1 AND state = 'running'`,
-			r.TestID, r.test.Steps, r.test.Left, r.test.Abilities)
+			r.About, r.test.Steps, r.test.Left, r.test.Abilities)
 		if err != nil {
 			return fault.Wrap("store the progress of a storage test", err)
 		}
@@ -127,24 +126,13 @@ func (r *run) ask(ctx context.Context, identity string, request s3.Request) (ans
 	}
 	request.Object = r.test.Object
 	var sent error
-	err = database.Once(ctx, r.pool, func(tx pgx.Tx) error {
-		key, opened, err := credential.Open(ctx, tx, r.vault, r.OrgID, r.keys[identity])
-		if err != nil {
-			return err
-		}
-		if !opened {
-			return errClosed
-		}
-		if err := r.Held(ctx, tx); err != nil {
-			return err
-		}
+	err = credential.With(ctx, r.pool, r.vault, r.OrgID, r.keys[identity], r.Held, func(key s3.Key) {
 		short, cancel := context.WithTimeout(ctx, longestRequest)
 		defer cancel()
 		answer, sent = r.client.Send(short, r.place, key, request)
-		return nil
 	})
 	switch {
-	case errors.Is(err, errClosed):
+	case errors.Is(err, credential.ErrClosed):
 		return answer, err
 	case ctx.Err() != nil:
 		return answer, errors.Join(errInterrupted, ctx.Err())
@@ -161,7 +149,7 @@ func (r *run) ask(ctx context.Context, identity string, request s3.Request) (ans
 
 func (r *run) tell(identity string, reason ...any) {
 	r.log.Info("a storage did not do what its test asked", append([]any{
-		"test", r.TestID, "request_id", r.Request.RequestID, "step", r.test.Steps[len(r.test.Steps)-1].Name, "identity", identity,
+		"test", r.About, "request_id", r.Request.RequestID, "step", r.test.Steps[len(r.test.Steps)-1].Name, "identity", identity,
 	}, reason...)...)
 }
 
@@ -175,12 +163,12 @@ func (r *run) end(ctx context.Context, result verdict) error {
 			return err
 		}
 		if receipt == queue.Late {
-			r.log.WarnContext(ctx, "the result of a storage test came after its lease and changes nothing", "test", r.TestID, "request_id", r.Request.RequestID)
+			r.log.WarnContext(ctx, "the result of a storage test came after its lease and changes nothing", "test", r.About, "request_id", r.Request.RequestID)
 			return nil
 		}
 		rows, err := tx.Query(ctx, `
 			UPDATE storage_tests t SET state = $2, problem = nullif($3, ''), steps = $4, remains = $5, abilities = $6, ended_at = clock_timestamp()
-			WHERE t.id = $1 RETURNING `+AsJSON, r.TestID, result.state, result.problem, r.test.Steps, r.test.Left, r.test.Abilities)
+			WHERE t.id = $1 RETURNING `+AsJSON, r.About, result.state, result.problem, r.test.Steps, r.test.Left, r.test.Abilities)
 		test, err := database.One(rows, err, pgx.RowTo[Test], "test")
 		if err != nil {
 			return err

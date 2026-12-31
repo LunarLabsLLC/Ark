@@ -16,6 +16,7 @@ func TestDeadlinesPassWhileWaiting(t *testing.T) {
 		shortly        = 4 * time.Second
 		sessionEnds    = `UPDATE sessions SET expires_at = now() + $1::interval`
 		hourPasses     = `UPDATE sessions SET authenticated_at = now() - interval '1 hour' + $1::interval`
+		minutesPass    = `UPDATE sessions SET authenticated_at = now() - interval '5 minutes' + $1::interval`
 		invitationEnds = `UPDATE invitations SET expires_at = now() + $1::interval`
 		attemptEnds    = `UPDATE sign_in_attempts SET expires_at = now() + $1::interval`
 		setupEnds      = `UPDATE sign_in_method_setups SET expires_at = now() + $1::interval`
@@ -34,6 +35,9 @@ func TestDeadlinesPassWhileWaiting(t *testing.T) {
 		"recent sign-in in an organization":       {"PATCH /api/v1/orgs/{org}/members/{member}", hourPasses, "organizations", organization, http.StatusForbidden, "recent_sign_in_required"},
 		"recent sign-in while a storage is added": {"POST /api/v1/orgs/{org}/storages", hourPasses, "organizations", organization, http.StatusForbidden, "recent_sign_in_required"},
 		"session while a storage test is ordered": {"POST /api/v1/orgs/{org}/storages/{storage}/tests", sessionEnds, "organizations", organization, http.StatusUnauthorized, "unauthenticated"},
+		"new sign-in while a kit is delivered":    {"POST /api/v1/orgs/{org}/recovery-kit", minutesPass, "organizations", organization, http.StatusForbidden, "recent_sign_in_required"},
+		"recent sign-in while a kit is accepted":  {"POST /api/v1/orgs/{org}/recovery-kit/acceptance", hourPasses, "organizations", organization, http.StatusForbidden, "recent_sign_in_required"},
+		"recent sign-in for a repository":         {"POST /api/v1/orgs/{org}/repositories", hourPasses, "organizations", organization, http.StatusForbidden, "recent_sign_in_required"},
 		"session in an account":                   {"PATCH /api/v1/me", sessionEnds, "users", account, http.StatusUnauthorized, "unauthenticated"},
 		"recent sign-in in an account":            {"PUT /api/v1/me/password", hourPasses, "users", account, http.StatusForbidden, "recent_sign_in_required"},
 		"recent sign-in of an operator":           {"POST /api/v1/admin/sign-in-providers", hourPasses, "users", account, http.StatusForbidden, "recent_sign_in_required"},

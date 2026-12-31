@@ -146,6 +146,13 @@ var requests = map[string]func(v *visitor) any{
 	"POST /api/v1/orgs/{org}/storages/{storage}/credentials": func(v *visitor) any {
 		return object{"identity": "reader", "key": keyOf(v.store.NewKey("reader", s3test.Reader)), "bypass_denied": true}
 	},
+	"POST /api/v1/orgs/{org}/recovery-kit/acceptance": func(v *visitor) any { return acceptance(v.sealedKit(v.org, v.userID)) },
+	"POST /api/v1/orgs/{org}/repositories": func(v *visitor) any {
+		p := v.register(v.org)
+		p.passes()
+		v.acceptedKit(v.org)
+		return object{"name": "one", "storage_id": p.id}
+	},
 
 	"POST /api/v1/admin/organizations": func(*visitor) any { return object{"name": unique("Organization")} },
 	"POST /api/v1/admin/sign-in-providers": func(*visitor) any {

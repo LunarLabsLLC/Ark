@@ -195,6 +195,11 @@ func (s *Service) Change(ctx context.Context, grant authz.Grant, id string, in C
 		if err := probe.Idle(ctx, tx, id); err != nil {
 			return err
 		}
+		if busy, err := hasRepositories(ctx, tx, id, "creating"); err != nil {
+			return err
+		} else if busy {
+			return problem.Conflict("repository_creating", "Ark is creating a repository in this storage. Wait until that has ended.")
+		}
 		if in.Address != nil && *in.Address != before.Address {
 			if err := s.move(ctx, tx, grant, before, *in.Address); err != nil {
 				return err
@@ -211,6 +216,11 @@ func (s *Service) Change(ctx context.Context, grant authz.Grant, id string, in C
 		})
 	})
 	return after, err
+}
+
+func hasRepositories(ctx context.Context, tx pgx.Tx, storageID string, states ...string) (found bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM repositories WHERE storage_id = $1 AND state = ANY ($2))`, storageID, states).Scan(&found)
+	return found, fault.Wrap("look for repositories in the storage", err)
 }
 
 func (s *Service) move(ctx context.Context, tx pgx.Tx, grant authz.Grant, before Storage, address string) error {
@@ -231,6 +241,11 @@ func (s *Service) Remove(ctx context.Context, grant authz.Grant, id string) erro
 		before, err := inUse(ctx, tx, grant, id)
 		if err != nil {
 			return err
+		}
+		if kept, err := hasRepositories(ctx, tx, id, "creating", "ready", "failed", "unknown"); err != nil {
+			return err
+		} else if kept {
+			return problem.Conflict("storage_has_repositories", "This storage has a repository. Ark never removes the way to one.")
 		}
 		if _, err := tx.Exec(ctx, `UPDATE storages SET removed_at = clock_timestamp() WHERE id = $1`, id); err != nil {
 			return fault.Wrap("remove the storage", err)

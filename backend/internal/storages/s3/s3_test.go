@@ -2,6 +2,7 @@ package s3
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,23 @@ func TestUnderstand(t *testing.T) {
 		got := understand(response, []byte(c.body))
 		if got.Status != c.status || got.Code != c.want.Code || got.VersionID != c.want.VersionID || got.Lock != c.want.Lock || got.Done() != c.done || c.status >= 300 && got.Body != nil {
 			t.Errorf("%s: %+v, done %v, want %+v", name, got, got.Done(), c.want)
+		}
+	}
+}
+
+func TestNames(t *testing.T) {
+	for body, want := range map[string]struct {
+		names []string
+		all   bool
+	}{
+		`<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>a/keys/1</Key></Contents><Contents><Key>a/keys/2</Key></Contents></ListBucketResult>`: {[]string{"1", "2"}, true},
+		`<ListBucketResult><IsTruncated>true</IsTruncated><Contents><Key>a/keys/1</Key></Contents></ListBucketResult>`:                                          {[]string{"1"}, false},
+		`<ListBucketResult></ListBucketResult>`:    {nil, true},
+		`<Error><Code>AccessDenied</Code></Error>`: {nil, false}, `<ListBucketResult><Contents>`: {nil, false}, `{}`: {nil, false}, ``: {nil, false},
+	} {
+		names, all := Answer{Body: []byte(body)}.Names("a/keys/")
+		if !slices.Equal(names, want.names) || all != want.all {
+			t.Errorf("%s = %q, %v", body, names, all)
 		}
 	}
 }

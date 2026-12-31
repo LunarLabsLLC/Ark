@@ -14,7 +14,10 @@ import (
 	"github.com/LunarLabsLLC/Ark/backend/internal/platform/problem"
 )
 
-const recentSignIn = time.Hour
+const (
+	recentSignIn = time.Hour
+	newSignIn    = 5 * time.Minute
+)
 
 type Principal struct {
 	UserID             string
@@ -22,6 +25,7 @@ type Principal struct {
 	SessionID          string
 	SignedInAt         time.Time
 	NeedsRecentSignIn  bool
+	NeedsNewSignIn     bool
 	InstanceAdmin      bool
 	ServiceAccountID   string
 	ServiceAccountName string
@@ -82,15 +86,23 @@ func (p Principal) CheckRecentSignIn(ctx context.Context, db database.Querier) e
 	if !p.NeedsRecentSignIn {
 		return nil
 	}
-	old, err := database.Passed(ctx, db, p.SignedInAt.Add(recentSignIn))
+	within, refusal := recentSignIn, RecentSignInRequired()
+	if p.NeedsNewSignIn {
+		within, refusal = newSignIn, newSignInRequired()
+	}
+	old, err := database.Passed(ctx, db, p.SignedInAt.Add(within))
 	if err == nil && old {
-		return RecentSignInRequired()
+		return refusal
 	}
 	return err
 }
 
 func RecentSignInRequired() error {
 	return problem.Forbidden("recent_sign_in_required", "Your last sign-in is more than an hour ago. Sign in again to do this.")
+}
+
+func newSignInRequired() error {
+	return problem.Forbidden("recent_sign_in_required", "This needs a new sign-in of its own. Sign in again, then do it within five minutes.")
 }
 
 func Unauthenticated() error {

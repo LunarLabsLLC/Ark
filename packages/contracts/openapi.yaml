@@ -59,6 +59,8 @@ tags:
     description: Service accounts and API keys.
   - name: Storages
     description: Buckets for backups, the credentials for them and their tests.
+  - name: Repositories
+    description: The recovery kit and the encrypted repositories.
   - name: Jobs
     description: Work that waits, runs or has ended.
   - name: Administration
@@ -1769,7 +1771,8 @@ paths:
       description: >-
         Needs `repository:manage`. The sign-in must be from the last hour. The operator must have recorded another
         address for the same provider. After another address nothing about the storage is tested any more, and it needs
-        a new test. While a test runs, the answer is 409 with the code `test_running`.
+        a new test. While a test runs, the answer is 409 with the code `test_running`, and while a repository is made
+        there `repository_creating`.
       tags: [Storages]
       security:
         - session: []
@@ -1794,7 +1797,8 @@ paths:
       description: >-
         Needs `repository:manage`. The sign-in must be from the last hour. After the answer Ark sends no further request
         to it. It waits for one that is under way, for at most 10 seconds. A running test ends. Ark deletes nothing in
-        the bucket. The bucket stays with this organization, which can register it again.
+        the bucket. The bucket stays with this organization, which can register it again. A storage with a repository
+        answers `409` `storage_has_repositories`.
       tags: [Storages]
       security:
         - session: []
@@ -1911,6 +1915,212 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StorageTest"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/recovery-kit:
+    parameters:
+      - $ref: "#/components/parameters/org"
+    get:
+      operationId: getRecoveryKit
+      summary: Show the recovery kit
+      description: >-
+        Needs `repository:manage`. It never has the password. Without a delivery that counts the answer is `404`.
+      tags: [Repositories]
+      security:
+        - session: []
+        - apiKey: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryKit"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: deliverRecoveryKit
+      summary: Make the recovery password and show it once
+      description: >-
+        Needs `encryption:manage`. The sign-in must be from the last five minutes. Who asks becomes the custodian. The
+        password is in this one answer and in no other. A second delivery answers `409` `already_delivered`. While
+        repositories are closed in this version of Ark, the answer is `409` `gate_closed`.
+      tags: [Repositories]
+      security:
+        - session: []
+      responses:
+        "201":
+          description: It was made. The password is shown this one time.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryKitDelivery"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: voidRecoveryKit
+      summary: Void a delivery that nobody accepted
+      description: >-
+        Needs `encryption:manage`. The sign-in must be from the last hour. After it a new password can be delivered. An
+        accepted kit stays and answers `409` `already_accepted`.
+      tags: [Repositories]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: It is done.
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/recovery-kit/acceptance:
+    parameters:
+      - $ref: "#/components/parameters/org"
+    post:
+      operationId: acceptRecoveryKit
+      summary: Accept the recovery kit
+      description: >-
+        Needs `encryption:manage`. The sign-in must be from the last hour. Only the custodian can do this, from the account
+        that received the password; everybody else gets `403` `not_custodian`. The custodian types the password back and
+        repeats the duty word for word.
+      tags: [Repositories]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecoveryKitAcceptance"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryKit"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/recovery-inventory:
+    parameters:
+      - $ref: "#/components/parameters/org"
+    get:
+      operationId: getRecoveryInventory
+      summary: Export what a restore without Ark needs
+      description: >-
+        Needs `encryption:manage`. It has no password and no key of a storage. The copies of the key files in it open
+        nothing without a password.
+      tags: [Repositories]
+      security:
+        - session: []
+        - apiKey: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryInventory"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/repositories:
+    parameters:
+      - $ref: "#/components/parameters/org"
+    get:
+      operationId: listRepositories
+      summary: List the repositories
+      description: Needs `backup:read`. The oldest comes first.
+      tags: [Repositories]
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Repository"
+                  next_cursor:
+                    $ref: "#/components/schemas/Cursor"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createRepository
+      summary: Create a repository
+      description: >-
+        Needs `repository:manage`. The sign-in must be from the last hour. It needs an accepted recovery kit and a storage
+        whose last test passed. The place is reserved at once and a job creates the repository; ask for the repository
+        until its state is not `creating`. Ark never repeats a creation. While repositories are closed in this version
+        of Ark, the answer is `409` `gate_closed`.
+      tags: [Repositories]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewRepository"
+      responses:
+        "202":
+          description: It was ordered and runs in the background.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Repository"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/repositories/{repository}:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/repository"
+    get:
+      operationId: getRepository
+      summary: Show a repository
+      description: Needs `backup:read`.
+      tags: [Repositories]
+      security:
+        - session: []
+        - apiKey: []
+      responses:
+        "200":
+          description: What was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Repository"
+        default:
+          $ref: "#/components/responses/Problem"
+  /orgs/{org}/repositories/{repository}/key-checks:
+    parameters:
+      - $ref: "#/components/parameters/org"
+      - $ref: "#/components/parameters/repository"
+    post:
+      operationId: checkKeyFiles
+      summary: Compare the key files with those that Ark made
+      description: >-
+        Needs `repository:manage`. The sign-in must be from the last hour. A job lists the names of the key files in the
+        storage. The result is in `unknown_key_files` and `missing_key_files` of the repository. It changes nothing in
+        the storage.
+      tags: [Repositories]
+      security:
+        - session: []
+      responses:
+        "202":
+          description: It was ordered and runs in the background.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Repository"
         default:
           $ref: "#/components/responses/Problem"
   /orgs/{org}/jobs:
@@ -2296,6 +2506,12 @@ components:
         type: string
     storage:
       name: storage
+      in: path
+      required: true
+      schema:
+        type: string
+    repository:
+      name: repository
       in: path
       required: true
       schema:
@@ -3751,6 +3967,251 @@ components:
         ended_at:
           type: [string, "null"]
           format: date-time
+    RecoveryKit:
+      type: object
+      additionalProperties: false
+      required: [id, generation, state, custodian_id, custodian, delivered_at, accepted_at, account_holder, duty]
+      properties:
+        id:
+          type: string
+          format: uuid
+        generation:
+          type: integer
+        state:
+          description: Only an `accepted` kit allows a repository.
+          type: string
+          enum: [delivered, accepted]
+        custodian_id:
+          type: string
+          format: uuid
+        custodian:
+          type: string
+        delivered_at:
+          type: string
+          format: date-time
+        accepted_at:
+          type: [string, "null"]
+          format: date-time
+        account_holder:
+          description: The person who can sign in to the account of the storage. The custodian names them.
+          type: [string, "null"]
+        duty:
+          description: The sentence that the custodian repeats to accept the kit.
+          type: string
+    RecoveryKitDelivery:
+      type: object
+      additionalProperties: false
+      required: [kit, password]
+      properties:
+        kit:
+          $ref: "#/components/schemas/RecoveryKit"
+        password:
+          description: Ark never shows it again.
+          type: string
+          format: password
+    RecoveryKitAcceptance:
+      type: object
+      additionalProperties: false
+      required: [password, duty, account_holder]
+      properties:
+        password:
+          description: The recovery password, typed back.
+          type: string
+          format: password
+        duty:
+          description: The `duty` of the kit, word for word.
+          type: string
+        account_holder:
+          description: The person who can sign in to the account of the storage.
+          type: string
+    NewRepository:
+      type: object
+      additionalProperties: false
+      required: [name, storage_id]
+      properties:
+        name:
+          description: >-
+            Lower case letters, digits and hyphens. It is also the folder below the prefix of the storage, and it never
+            changes.
+          type: string
+        storage_id:
+          type: string
+          format: uuid
+    Repository:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - state
+        - problem
+        - storage_id
+        - storage
+        - location
+        - engine
+        - format_version
+        - repository_id
+        - generation
+        - key_files
+        - unknown_key_files
+        - missing_key_files
+        - key_files_checked_at
+        - created_by
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        state:
+          description: >-
+            `cancelled` when nothing was sent to the storage; its name is free again. After `failed` and `unknown` there
+            may be something in the storage, so the name stays taken and Ark never tries it again.
+          type: string
+          enum: [creating, ready, failed, cancelled, unknown]
+        problem:
+          description: Why it failed or was cancelled, otherwise null.
+          type: [string, "null"]
+          enum:
+            - gate_closed
+            - place_not_empty
+            - credential_missing
+            - no_answer
+            - access_denied
+            - storage_refused
+            - engine_failed
+            - engine_unavailable
+            - timed_out
+            - interrupted
+            - copy_differs
+            - storage_removed
+            - storage_stopped
+            - right_ended
+            - expired
+            - null
+        storage_id:
+          type: string
+          format: uuid
+        storage:
+          type: string
+        location:
+          type: string
+        engine:
+          type: string
+        format_version:
+          type: integer
+        repository_id:
+          description: The ID that the engine gave it.
+          type: [string, "null"]
+        generation:
+          description: The generation of the recovery kit whose password opens it.
+          type: integer
+        key_files:
+          description: The key files that Ark made, one for each password.
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, role]
+            properties:
+              name:
+                type: string
+              role:
+                type: string
+                enum: [daily, recovery]
+        unknown_key_files:
+          description: >-
+            Key files in the storage that Ark did not make, when they were compared last. `other` stands for names that
+            are no key file, and for a list that Ark could not read or not see to its end.
+          type: array
+          items:
+            type: string
+        missing_key_files:
+          description: Key files that Ark made and that were not in the storage, when they were compared last.
+          type: array
+          items:
+            type: string
+        key_files_checked_at:
+          type: [string, "null"]
+          format: date-time
+        created_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    RecoveryInventory:
+      type: object
+      additionalProperties: false
+      required: [organization, exported_at, guide, kit, restic, not_recorded, repositories]
+      properties:
+        organization:
+          type: string
+        exported_at:
+          type: string
+          format: date-time
+        guide:
+          description: The page about a restore without Ark.
+          type: string
+        kit:
+          oneOf:
+            - $ref: "#/components/schemas/RecoveryKit"
+            - type: "null"
+        restic:
+          description: The program that opens the repositories.
+          type: object
+          additionalProperties: false
+          required: [name, version, sha256]
+          properties:
+            name:
+              type: string
+            version:
+              type: string
+            sha256:
+              description: The checksum of the program for Linux on amd64.
+              type: string
+        not_recorded:
+          description: What a restore can need and Ark does not know yet.
+          type: array
+          items:
+            type: string
+            enum: [provider_encryption_key, source_keys, checkpoint, last_cold_restore]
+        repositories:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [repository, provider, region, config, key_files]
+            properties:
+              repository:
+                $ref: "#/components/schemas/Repository"
+              provider:
+                type: string
+              region:
+                type: string
+              config:
+                description: A copy of the file `config` in Base64. Null until the repository is ready.
+                type: [string, "null"]
+                format: byte
+              key_files:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [name, role, generation, contents]
+                  properties:
+                    name:
+                      type: string
+                    role:
+                      type: string
+                      enum: [daily, recovery]
+                    generation:
+                      description: The generation of the kit for the recovery password, null for the daily one.
+                      type: [integer, "null"]
+                    contents:
+                      description: A copy of the file in Base64. It opens nothing without its password.
+                      type: string
+                      format: byte
     OrganizationSummary:
       type: object
       additionalProperties: false
@@ -3869,6 +4330,7 @@ components:
         - state
         - target
         - test_id
+        - repository_id
         - ordered_by
         - created_at
         - not_after
@@ -3882,7 +4344,7 @@ components:
           format: uuid
         kind:
           type: string
-          enum: [storage_test]
+          enum: [storage_test, create_repository, check_key_files]
         state:
           description: >-
             `cancelled` when it was stopped or the person had no right to it any more when it began. `expired` when it
@@ -3893,8 +4355,12 @@ components:
         target:
           $ref: "#/components/schemas/AuditTarget"
         test_id:
-          description: The test of the storage that this job runs.
-          type: string
+          description: The test of the storage that this job runs, null for the other kinds.
+          type: [string, "null"]
+          format: uuid
+        repository_id:
+          description: The repository that this job is about, null for a test.
+          type: [string, "null"]
           format: uuid
         ordered_by:
           type: string

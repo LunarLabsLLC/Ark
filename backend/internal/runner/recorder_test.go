@@ -7,6 +7,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
@@ -63,6 +65,24 @@ func record() {
 	}
 }
 
+func front(storage string) {
+	to, err := url.Parse(storage)
+	if err != nil {
+		os.Exit(1)
+	}
+	server := http.Server{
+		Addr:              ":9000",
+		ReadHeaderTimeout: 10 * time.Second,
+		Handler: &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(to)
+			r.Out.Host = r.In.Host
+		}},
+	}
+	if server.ListenAndServeTLS("/certs/public.crt", "/certs/private.key") != nil {
+		os.Exit(1)
+	}
+}
+
 func confined(profile engine.Profile) string {
 	for _, path := range []string{"/dev/log", "/run/systemd/journal/socket", "/run/systemd/journal/stdout", "/run/systemd/journal/dev-log"} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -90,7 +110,7 @@ func confined(profile engine.Profile) string {
 			return "other environment visible"
 		}
 	}
-	for _, path := range []string{"/fixtures/password", "/fixtures/reader", "/fixtures/writer", "/proc/2/root/staging/marker", "/staging/marker", "/root/.aws/credentials"} {
+	for _, path := range []string{"/fixtures/password", "/fixtures/reader", "/fixtures/writer", "/fixtures/maintenance", "/fixtures/made", "/proc/2/root/staging/marker", "/staging/marker", "/root/.aws/credentials"} {
 		if _, err := os.Stat(path); err == nil {
 			return "visible file " + path
 		}
@@ -107,7 +127,7 @@ func confined(profile engine.Profile) string {
 	if os.WriteFile("/staging/marker", []byte("private"), 0o600) != nil {
 		return "marker write failed"
 	}
-	if _, err := os.Stat("/source/private"); profile == engine.Check && !os.IsNotExist(err) {
+	if _, err := os.Stat("/source/private"); profile != engine.Backup && !os.IsNotExist(err) {
 		return "source exposed"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

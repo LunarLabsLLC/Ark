@@ -6,6 +6,7 @@
 - **What decides is the [gate](../security/threat-model.md#later-phase-gates),** not this SQL. The phase that builds a part writes its own migration, starts from the tests of the gate, and may throw this away. Where sketch and gate differ, the gate is right
 - [Review 3](../design/reviews/astra-threat-model-review-3.md) found 17 wrong answers in an earlier version. They are corrected, and each is now a [case of the replay](#checked). That says nothing about the wrong answers nobody has looked for yet
 - The [rules for every table](data-model.md#rules-for-every-table) hold here too
+- `recovery_kits`, `repositories` and `repository_keys` [exist since #28](data-model.md#kits-and-repositories-in-the-migration), smaller than here. What this page has beyond them is still a sketch
 
 ## Contacts, approvals and grants
 

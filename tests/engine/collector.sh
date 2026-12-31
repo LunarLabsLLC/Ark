@@ -10,7 +10,7 @@ for prefix in @ @@; do
   printf '%s%s/socket\n' "$prefix" "$core_dir" | sudo tee /proc/sys/kernel/core_pattern >/dev/null
   test "$(cat /proc/sys/kernel/core_pattern)" = "$prefix$core_dir/socket"
   override core_pattern
-  echo "Arch backup and check refused the $prefix socket pattern"
+  echo "Arch backup, check and create refused the $prefix socket pattern"
 done
 init="$(docker inspect -f '{{.State.Pid}}' "$machine")"
 sudo tee "$core_dir/forward" >/dev/null <<'FORWARD'
@@ -36,4 +36,4 @@ echo "Arch systemd-coredump recorded the control environment"
 sudo rm "$core_dir/called"
 override crash Environment=ARK_ENGINE_CRASH=1
 sudo test ! -e "$core_dir/called"
-echo "Arch collector not called by either job"
+echo "Arch collector not called by any job"

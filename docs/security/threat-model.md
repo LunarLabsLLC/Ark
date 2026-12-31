@@ -210,7 +210,8 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
   - **To the person it belongs to:** an API key, the secret of an authenticator app, recovery codes.
   - **To the person who issues it:** the key of a service account, and an invitation link. Only the authorized person with a [recent sign-in](#a2-sign-in) who creates the service-account key or issues the invitation may receive that key or that link, once, in the successful creation response.
   - No later answer has it again, in no session, also not for its receiver. A list or a detail shows the ID, the end and who made it. When the answer is lost, the remedy is to revoke it and make a new one. Ark keeps an API key, a service-account key and an invitation only as a hash. The answer that carries a secret is `Cache-Control: private, no-store` ([A9](#a9-the-web-app)).
-  - The recovery password is not among them. It has [a path of its own](#20-loss-of-keys-or-of-ark-itself), which does not exist before [G1](#g1-first-repository-and-recovery-kit), and after the first delivery not before [G2](#g2-approvals-contacts-and-grants).
+  - The recovery password is not among them. It has [a path of its own](#20-loss-of-keys-or-of-ark-itself), which refuses while [G1](#g1-first-repository-and-recovery-kit) is closed. A delivery after an accepted one has no path before [G2](#g2-approvals-contacts-and-grants).
+  - No route returns the daily password of a repository. It is sealed like the recovery password, and only the job that creates the repository opens the two.
 - A secret has its own type, which prints `[redacted]` in logs, JSON and errors.
 - Answers and errors of a storage are foreign text. Ark keeps a code from a fixed list, and throws the text away.
 - Only [`open_credential`](../architecture/data-model.md#storage) reads a sealed storage credential. **The database enforces that:** its [user for the application](../architecture/data-model.md#rights-of-the-database-users) may run this function and may not read the sealed column. The function does not decide who may use a storage. That stays with [A1](#a1-deny-by-default).
@@ -231,6 +232,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 - **A bucket keeps its owner.** There is no way to release it or to give it to PBS or another organization. A storage can be removed, and the record stays. Giving a bucket away waits for [G3](#g3-agents-and-their-access).
 - When the operator records later that PBS uses the bucket, Ark stops all its requests to it.
 - **Every request to a storage asks again.** Locks end with their transaction, so opening a credential once does not cover the next request. Each request is a transaction of its own: open the credential, sign, send, read the answer, end. Opening checks the owner, a conflict, a removal and the end of the credential, and holds them. The end is compared with the clock **after** any wait for a lock. An opened credential is never kept for the next request. The client repeats nothing by itself: a repetition is a new request with a new check, and a connection that is still open changes nothing.
+- **restic is the one exception.** It sends many requests in one run, so the opening is held until that run has ended, for a creation at most 90 seconds. A conflict that is stored meanwhile waits for this end, and no request follows it. An address cannot be changed and a storage cannot be removed while Ark creates a repository there. A storage with a repository cannot be removed at all.
 - So a conflict or a removal is stored before one of the next requests, at the latest when the test ends, and no request follows once it is stored.
 - **The operator command runs beside a serving server.** It is a separate process that signs in with the operator's database user, never the application's, and may record a conflict or a PBS bucket while the server keeps serving. The serving process holds only the application user. The next opening of a credential sees the new record.
 
@@ -304,14 +306,15 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 ### A10. Nothing else exists, and everything has a limit
 
 - **Phase 1 has no feature behind a [gate](#later-phase-gates).** In Phase 2 the only new entry points for #26 are `ark-server engine-backup` and `ark-server engine-check`. Each serves one accepted local connection from its own systemd socket. Both refuse while G4 is closed. There is no new route, task kind, table, setting or switch.
+- **#28 brings the recovery kit and the first repositories,** behind [G1](#g1-first-repository-and-recovery-kit) and G4. Its entry points are the command `engine-create` with a systemd socket of its own, the routes below `recovery-kit`, `recovery-inventory` and `repositories`, the tables `recovery_kits`, `repositories` and `repository_keys`, and two kinds of jobs. While a gate is closed, making and accepting a recovery password, ordering a repository and starting that job are refused with `gate_closed`. There is no setting or switch for it.
 - **Phase 1 has no event stream.** The web app asks again. The first stream comes in Phase 2, and only after this page has its test: after the end of a membership or a session, a stream that is already open delivers nothing more of the organization.
 - Limits for each account, organization and address: requests, body size, storages, keys, members, running tests. Lists are paged.
-- **Jobs have one kind, the [storage test](#a7-registering-a-storage).** Several servers can serve one database. Each takes jobs from the same queue, and the database gives a job to one of them, once. There is no separate worker, no shared pool, and no program is started.
-- **The place of a job is reserved while it runs,** and nothing else runs there. For a storage test the place is the real bucket. After an "unknown" the place [stays reserved](#14-retention-policy-abuse) until two things are recorded: how the work is known to have ended, and what was found there. Without both the database refuses to give it back. There are two proofs of an end:
+- **Jobs have three kinds:** the [storage test](#a7-registering-a-storage), `create_repository` and `check_key_files`. Several servers can serve one database. Each takes jobs from the same queue, and the database gives a job to one of them, once. There is no separate worker and no shared pool. Only `create_repository` leads to a program: it asks the local systemd socket for the fixed unit of [G4](#g4-programs-that-ark-starts), and the server itself starts nothing.
+- **The place of a job is reserved while it runs,** and nothing else runs there. For every kind the place is the real bucket. After an "unknown" the place [stays reserved](#14-retention-policy-abuse) until two things are recorded: how the work is known to have ended, and what was found there. Without both the database refuses to give it back. There are two proofs of an end:
   - **The server reports it,** also after its lease.
   - **The process of the server is gone.** Each server keeps a lock on a file of its own in `ARK_DATA_DIR`, which the operating system releases when the process ends. Another server with the same data directory can then take the lock, and only then the server counts as gone. **Time is no proof,** and neither is a server that starts with another data directory. This proof is as good as the locks of the file system: a data directory that was copied while its server runs, or that lies where a lock does not hold for all of these servers, breaks it.
 - **A server that does not know whether it took a job asks.** The answer to the commit can be lost while the server goes on. It then asks the database until it answers, waits for a commit that is still on its way, and runs the job if it has it. A server that stops asks once more and ends the job as cancelled.
-- The answer to the brief's "Repositories" in Phase 1 is the registered storage. Creating a restic repository starts with [G1](#g1-first-repository-and-recovery-kit).
+- The answer to the brief's "Repositories" in Phase 1 is the registered storage. Creating a restic repository is behind [G1](#g1-first-repository-and-recovery-kit).
 - CI: lock files, pinned actions and images, scanning for secrets and known holes, an SBOM. A build with an unexplained finding of any severity fails. An explained one is in `.trivyignore.yaml`.
 
 | Test | Safe result |
@@ -323,7 +326,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 | `limits-every-list-and-body` | Too large, too many and too fast: a clear refusal, and other organizations are still served |
 | `ci-finding-stops-build` | A planted test secret and a package with a known hole stop the pipeline |
 
-**The surface.** `phase-1-surface` reads this list from this page and compares it with the running server, its database and its contract. #7 wrote the first entries, and each later issue adds its own here. There is no `task`. The kinds of [jobs](#a10-nothing-else-exists-and-everything-has-a-limit) are the `value` of `jobs` with `storage_test`. Two things run in the background. Once a minute the server ends expired sessions and sign-ins, jobs that lost their lease or waited too long, and gives back the places of servers that are gone, and nobody can order that. And it runs the [storage test](#a7-registering-a-storage) that a person ordered, two at a time. A third slot is kept free for restores, which do not exist yet. A `query` is a parameter that a route declares, and a `value` is a check of the database or a field of the contract that has only certain values.
+**The surface.** `phase-1-surface` reads this list from this page and compares it with the running server, its database and its contract. #7 wrote the first entries, and each later issue adds its own here. There is no `task`. The kinds of [jobs](#a10-nothing-else-exists-and-everything-has-a-limit) are the `value` of `jobs` with `storage_test`, `create_repository` and `check_key_files`. Two things run in the background. Once a minute the server ends expired sessions and sign-ins, jobs that lost their lease or waited too long, and gives back the places of servers that are gone, and nobody can order that. And it runs the jobs that a person ordered, two at a time. A third slot is kept free for restores, which do not exist yet. A `query` is a parameter that a route declares, and a `value` is a check of the database or a field of the contract that has only certain values.
 
 - **What is not declared has no effect.** The server refuses a setting outside its list. A handler gets the headers below and the query parameters that its route declares, and nothing else of them, not even the `Host`.
 - The test looks at every schema of the database, and calls each route with its own method.
@@ -334,6 +337,7 @@ browser / CLI / API ──▶│ control plane ──▶ PostgreSQL             
 command clear-conflict
 command engine-backup
 command engine-check
+command engine-create
 command forget-address
 command forget-bucket
 command healthcheck
@@ -410,6 +414,8 @@ query GET /api/v1/orgs/{org}/projects cursor
 query GET /api/v1/orgs/{org}/projects limit
 query GET /api/v1/orgs/{org}/projects/{project}/access cursor
 query GET /api/v1/orgs/{org}/projects/{project}/access limit
+query GET /api/v1/orgs/{org}/repositories cursor
+query GET /api/v1/orgs/{org}/repositories limit
 query GET /api/v1/orgs/{org}/service-accounts cursor
 query GET /api/v1/orgs/{org}/service-accounts limit
 query GET /api/v1/orgs/{org}/storages cursor
@@ -436,6 +442,7 @@ route api DELETE /api/v1/orgs/{org}/members/{member}
 route api DELETE /api/v1/orgs/{org}/membership
 route api DELETE /api/v1/orgs/{org}/projects/{project}
 route api DELETE /api/v1/orgs/{org}/projects/{project}/access/{access}
+route api DELETE /api/v1/orgs/{org}/recovery-kit
 route api DELETE /api/v1/orgs/{org}/roles/{role}
 route api DELETE /api/v1/orgs/{org}/service-accounts/{service_account}
 route api DELETE /api/v1/orgs/{org}/storages/{storage}
@@ -465,6 +472,10 @@ route api GET /api/v1/orgs/{org}/members
 route api GET /api/v1/orgs/{org}/projects
 route api GET /api/v1/orgs/{org}/projects/{project}
 route api GET /api/v1/orgs/{org}/projects/{project}/access
+route api GET /api/v1/orgs/{org}/recovery-inventory
+route api GET /api/v1/orgs/{org}/recovery-kit
+route api GET /api/v1/orgs/{org}/repositories
+route api GET /api/v1/orgs/{org}/repositories/{repository}
 route api GET /api/v1/orgs/{org}/roles
 route api GET /api/v1/orgs/{org}/service-accounts
 route api GET /api/v1/orgs/{org}/storages
@@ -507,6 +518,10 @@ route api POST /api/v1/me/recovery-codes
 route api POST /api/v1/orgs/{org}/api-keys
 route api POST /api/v1/orgs/{org}/invitations
 route api POST /api/v1/orgs/{org}/projects
+route api POST /api/v1/orgs/{org}/recovery-kit
+route api POST /api/v1/orgs/{org}/recovery-kit/acceptance
+route api POST /api/v1/orgs/{org}/repositories
+route api POST /api/v1/orgs/{org}/repositories/{repository}/key-checks
 route api POST /api/v1/orgs/{org}/roles
 route api POST /api/v1/orgs/{org}/service-accounts
 route api POST /api/v1/orgs/{org}/service-accounts/{service_account}/api-keys
@@ -552,6 +567,9 @@ table project_permissions
 table projects
 table provider_addresses
 table recovery_codes
+table recovery_kits
+table repositories
+table repository_keys
 table reservations
 table roles
 table schema_migrations
@@ -594,7 +612,7 @@ value contract/components/schemas/InstanceAccount/properties/instance_admin bool
 value contract/components/schemas/InstanceAccount/properties/sign_in_methods/items [password provider passkey]
 value contract/components/schemas/InstanceAccount/properties/two_step boolean
 value contract/components/schemas/Job/properties/attempt/properties/outcome [succeeded partial failed cancelled lost <nil>]
-value contract/components/schemas/Job/properties/kind [storage_test]
+value contract/components/schemas/Job/properties/kind [storage_test create_repository check_key_files]
 value contract/components/schemas/Job/properties/late_result/properties/outcome [succeeded partial failed cancelled]
 value contract/components/schemas/Job/properties/place_reserved boolean
 value contract/components/schemas/Job/properties/state [queued running succeeded partial failed cancelled unknown expired]
@@ -607,6 +625,12 @@ value contract/components/schemas/OwnAccount/properties/instance_admin boolean
 value contract/components/schemas/OwnAccount/properties/two_step boolean
 value contract/components/schemas/Permission [org:read org:update member:read member:manage role:manage team:manage service_account:manage api_key:read api_key:create api_key:revoke audit:read project:create project:read project:update project:grant project:delete backup:read backup:create contents:release restore:new restore:overwrite repository:manage backup:delete retention:change encryption:manage agent:manage hook:manage approval:decide approver:manage]
 value contract/components/schemas/ProviderChange/properties/enabled boolean
+value contract/components/schemas/RecoveryInventory/properties/not_recorded/items [provider_encryption_key source_keys checkpoint last_cold_restore]
+value contract/components/schemas/RecoveryInventory/properties/repositories/items/properties/key_files/items/properties/role [daily recovery]
+value contract/components/schemas/RecoveryKit/properties/state [delivered accepted]
+value contract/components/schemas/Repository/properties/key_files/items/properties/role [daily recovery]
+value contract/components/schemas/Repository/properties/problem [gate_closed place_not_empty credential_missing no_answer access_denied storage_refused engine_failed engine_unavailable timed_out interrupted copy_differs storage_removed storage_stopped right_ended expired <nil>]
+value contract/components/schemas/Repository/properties/state [creating ready failed cancelled unknown]
 value contract/components/schemas/Role/properties/built_in boolean
 value contract/components/schemas/SecondStepCode/properties/method [authenticator_app recovery_code]
 value contract/components/schemas/SecondStepMethod [authenticator_app passkey recovery_code]
@@ -637,8 +661,9 @@ value invitations CHECK ((email = lower(btrim(email))))
 value invitations CHECK ((octet_length(token_hash) = 32))
 value job_attempts CHECK (((outcome IS NULL) = (finished_at IS NULL)))
 value job_attempts CHECK ((outcome = ANY (ARRAY['succeeded'::text, 'partial'::text, 'failed'::text, 'cancelled'::text, 'lost'::text])))
+value jobs CHECK (((num_nonnulls(storage_test_id, repository_id) = 1) AND ((kind = 'storage_test'::text) = (storage_test_id IS NOT NULL))))
 value jobs CHECK (((state = ANY (ARRAY['queued'::text, 'running'::text, 'unknown'::text])) = (finished_at IS NULL)))
-value jobs CHECK ((kind = 'storage_test'::text))
+value jobs CHECK ((kind = ANY (ARRAY['storage_test'::text, 'create_repository'::text, 'check_key_files'::text])))
 value jobs CHECK ((state = ANY (ARRAY['queued'::text, 'running'::text, 'succeeded'::text, 'partial'::text, 'failed'::text, 'cancelled'::text, 'unknown'::text, 'expired'::text])))
 value late_results CHECK ((outcome = ANY (ARRAY['succeeded'::text, 'partial'::text, 'failed'::text, 'cancelled'::text])))
 value organizations CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
@@ -650,6 +675,17 @@ value projects CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100)))
 value projects CHECK ((char_length(description) <= 500))
 value projects CHECK ((slug ~ '^[a-z0-9][a-z0-9-]{0,46}[a-z0-9]$'::text))
 value recovery_codes CHECK ((octet_length(code_hash) = 32))
+value recovery_kits CHECK (((accepted_at IS NULL) = (account_holder IS NULL)))
+value recovery_kits CHECK (((voided_at IS NULL) = (voided_by IS NULL)))
+value recovery_kits CHECK ((generation = 1))
+value recovery_kits CHECK ((num_nonnulls(accepted_at, voided_at) < 2))
+value repositories CHECK ((((state = 'ready'::text) = (engine_id IS NOT NULL)) AND ((state = 'ready'::text) = (config IS NOT NULL))))
+value repositories CHECK (((state = ANY (ARRAY['failed'::text, 'cancelled'::text])) = (problem IS NOT NULL)))
+value repositories CHECK ((format_version = 2))
+value repositories CHECK ((state = ANY (ARRAY['creating'::text, 'ready'::text, 'failed'::text, 'cancelled'::text, 'unknown'::text])))
+value repositories CHECK (kit_accepted)
+value repository_keys CHECK ((key_file = encode(sha256(contents), 'hex'::text)))
+value repository_keys CHECK ((role = ANY (ARRAY['daily'::text, 'recovery'::text])))
 value reservations CHECK (((reconciled_at IS NULL) = (real_state IS NULL)))
 value reservations CHECK (((released_at IS NULL) OR (num_nonnulls(stopped_how, reconciled_at) = 2)))
 value reservations CHECK ((mode = ANY (ARRAY['shared'::text, 'exclusive'::text])))
@@ -710,6 +746,8 @@ Each test has one owner, the issue that builds the first thing it can check. #8 
 | **#27** Job queue | A1: `job-right-ends-while-waiting` |
 | | A4: `job-intent-and-result`, `job-lost-is-unknown`, `job-late-result`, `job-result-without-answer` |
 | | A10: `job-taken-once`, `job-reservation-stays`, `job-take-without-answer` |
+| **#28** Recovery kit | G1: `kit-two-first-deliveries`, `kit-second-delivery`, `kit-accepted-by-custodian`, `kit-shown-once`, `kit-cold-restore`, `repository-needs-accepted-kit` |
+| | Threat 4: `repository-unknown-key-file` · Threat 14: `repository-interrupted-creation` |
 
 **Coverage of the job queue.** #27 opens no gate. It brings rules that [G1](#g1-first-repository-and-recovery-kit), [G5](#g5-verification-and-restore-tests) and [G6](#g6-restores-and-downloads) need, and its tests show them with storage tests only. The rows of these gates have to pass again with the jobs of their own. This is what the threats behind A1, A4, A10 and the three gates name under "Tests that must exist":
 
@@ -727,7 +765,7 @@ Each test has one owner, the issue that builds the first thing it can check. #8 
 | 15 | Two running jobs for each organization, a slot kept for restores and the end of a job that waits too long have tests beside the rows above. No job writes to a disk of Ark, so a full one waits for the first job that does. Agents, trees and snapshots do not exist yet |
 | 16 | A stolen session gives no more than before: the order of a job needs the [recent sign-in](#a2-sign-in), and the start looks again |
 | 19 | "A record that hangs on a lost attempt" is `job-late-result`. A storage test makes no statement about a backup, so verifying workers wait for G5 |
-| 20 | One job alone at a place is `job-taken-once`. The first delivery beside the creation of a repository waits for #28 and G1 |
+| 20 | One job alone at a place is `job-taken-once`. The first delivery beside the creation of a repository is `kit-two-first-deliveries` of #28 |
 | Audit log | A crash between intent and operation, and between operation and result, is `job-intent-and-result`, for a storage test. Deletions, restores and runs without contact wait for their gates. The list of intents without a result is there, the alert for it waits for #17 |
 
 ## Later-phase gates
@@ -768,19 +806,48 @@ The sketch of a [later schema](../architecture/data-model-later.md) gave the saf
 **Off:** creating a repository, and making, showing or confirming a recovery password. Threats [4](#4-repository-credential-theft), [20](#20-loss-of-keys-or-of-ark-itself).
 
 - The first delivery without a second person happens once, only while the organization has no repository, and never again after that. It and the creation of a repository exclude each other.
-- The custodian accepts from **their own account**. What was delivered and accepted never changes afterwards.
-- Every later delivery needs [G2](#g2-approvals-contacts-and-grants). Until that is open, its route does not exist.
+- **The person who asks for the delivery is the custodian.** They need the right to manage encryption material and a [new sign-in](#rights-from-section-19). The custodian accepts from **their own account**, with a recent sign-in: they type the password again, accept the duty in the exact words that came with it, and name the person who can sign in to the storage account.
+- **Lost before it was accepted** (owner decision D1): while the kit is not accepted, and so no repository can exist, a person with the right to manage encryption material can void the delivery. The next one is a first delivery again, with another password. The voided one opens nothing, and its row stays. **After the acceptance nothing can be voided or delivered again,** also when the password is lost. The daily passwords still open the repositories then, and a new generation waits for G2.
+- What was delivered and accepted never changes afterwards.
+- Every later delivery needs [G2](#g2-approvals-contacts-and-grants). Until that is open, its route does not exist, and the database accepts no generation except the first.
+- **A repository belongs to one place,** the folder of its name below the prefix of the storage. One job creates it, once, with the maintenance identity. Before restic starts, Ark looks whether the place is empty. When restic may have started, the place stays taken for ever, whatever the end was, and Ark deletes nothing there.
+- **A repository is ready only when both passwords have opened it,** each with a key file of its own, and Ark has a copy of `config` and of both key files whose checksum is their name.
 - **Two cold restores before any product code of Phase 2:** drills with fixtures and a restic that Ark did not install.
+- **The gate opens for one version of restic and one kind of storage.** The list is in [`gate.go`](../../backend/internal/repositories/gate/gate.go), is empty, and is read when the work is ordered and again when it starts.
 
 | Test | Safe result |
 | --- | --- |
-| Two first deliveries, and one beside the creation of a repository, at the same moment | One wins, the other is refused |
-| Second delivery as "first", also with another generation number | Refused. **Sketch** |
-| Repository before the acceptance, acceptance from another account | Refused. First part: **sketch** |
-| The page with the password from a cache, the history, a second time | Nothing |
-| Cold restore of two repositories on an empty machine: only the kit, restic, a **new** storage credential | Both are equal to the source |
+| `kit-two-first-deliveries` | Two first deliveries, and one beside the creation of a repository, at the same moment: one wins, the other is refused |
+| `kit-second-delivery` | A second delivery as "first", through the route and as the database user of the application, also with another generation number, before and after the acceptance, and after a repository exists: refused. **After a voided delivery** there is one new first delivery with another password, and the voided password is no longer accepted. An accepted kit cannot be voided |
+| `repository-needs-accepted-kit` | A repository without a kit, with a delivered one, with a voided one, and as the database user of the application: refused. With a closed gate every step is refused, when it is ordered and when it starts, and the storage gets no request. A storage with `virtual_host` addressing is refused the same way |
+| `kit-accepted-by-custodian` | Another owner, a wrong password, other words for the duty and no person for the storage account: refused. The kit is as before |
+| `kit-shown-once` | The answer with the password is `private, no-store` and the answer to a `POST`, so the history and the cache have nothing to repeat. Every later request, in the same session and in another one, has no password. It is in no log, audit event or plain column. A delivery without a new sign-in gets none |
+| `kit-cold-restore` | Two repositories that Ark made, on an empty machine with only the inventory of Ark, restic and a **new** storage credential, once with the recovery password and once with the daily ones: both are equal to the source |
+| `repository-interrupted-creation` | A server that is killed while it creates a repository: the state is "unknown", the place stays reserved, the same name is refused, and no second repository appears at the place. A result that comes late changes nothing |
+| `repository-unknown-key-file` | A key file that Ark did not make, and one of Ark that is gone: both are named in the repository, in the log and in the inventory. With 1200 other objects below `keys/`, or when the storage refuses the list or gives none, all three say `other` and never that nothing is there |
 
 **Evidence:** both cold restores with their commands, the storage provider and version, and the comparison.
+
+**What #28 leaves closed.** [`kit-cold-restore`](../../tests/recovery/kit.sh) ran with approvals that exist only in a test executable, because a release has none for G4 (#39) and none here. Its [evidence](../../tests/recovery/evidence/kit) covers the row of the cold restore. **G1 opens in a later release,** after G4, for each kind of storage that passed there and after a review by someone who did not write it.
+
+**Coverage of the tests under each threat**
+
+| Threat | "Tests that must exist" | Row, or the reason why there is none yet |
+| --- | --- | --- |
+| 4 | No secret in any API answer, log, trace, error, audit event, process list or crash report | `kit-shown-once` and `secret-marked-everywhere` of [A5](#a5-secrets), which now go through the new routes and jobs. The process list and crash reports of restic are `engine-output-is-untrusted` of [G4](#g4-programs-that-ark-starts), with the new profile |
+| 4 | Rotation while a job runs | `credential-ends-while-waiting` of [A6](#a6-one-owner-for-each-bucket). While a repository is created, its credential is held, and a change of the storage waits or is refused |
+| 4 | An agent's access, a reader or an issuer with too many rights is refused; the deletion of a version without a lock is refused for every identity | The reader and maintenance are `storage-reader-can-write`, `storage-reader-can-delete` and `storage-can-delete-versions` of [A7](#a7-registering-a-storage), and a repository needs a storage that passed them. Agents and the issuer wait for #30 and [G3](#g3-agents-and-their-access) |
+| 4 | A key file that Ark did not make is reported | `repository-unknown-key-file`, when a person orders the check. Before each maintenance waits for the first maintenance |
+| 20 | Cold restore on an empty machine with a new credential | `kit-cold-restore` |
+| 20 | The same after a change of the daily password, after a new generation, during one, and after moving the storage | None of these operations exists. A new generation waits for G2 |
+| 20 | Two repositories, of which only one was restored | The word "proven" exists nowhere, it waits for [G10](#g10-recovery-called-proven) |
+| 20 | The right password with only the other key file, and one needed thing missing | `cold-restore-one-thing-missing` of #25, with repositories of the same restic. `kit-cold-restore` repeats the key file that is missing and the one put back from the inventory of Ark |
+| 20 | The recovery password when the daily one is lost, and the reverse | `kit-cold-restore` restores with each of them alone |
+| 20 | A new Ark from its own backup, with and without `ARK_SECRET_KEY` | Ark has no backup of itself yet. It has an issue of its own (owner decision D6) |
+| 20 | A second bootstrap, one with an existing repository, a repository before the acceptance | `kit-second-delivery` and `repository-needs-accepted-kit` |
+| 20 | A later delivery without approval, from a cache, and a second time | `kit-second-delivery` and `kit-shown-once` |
+
+**The notice to all contacts** of a delivery waits for the contacts, which are behind G2. Until then the audit log of the organization has the event, and every person who may read it sees who the custodian is.
 
 ### G2. Approvals, contacts and grants
 
@@ -858,7 +925,9 @@ The sketch of a [later schema](../architecture/data-model-later.md) gave the saf
 | `engine-wrong-checksum` | Replacing the program between starts stops the second start before any credential reaches it |
 | `engine-output-is-untrusted` | Mark secrets and file contents, including an unknown secret in an error. Nothing in arguments, logs, results or leftover files. A filter kill and an abort must leave the core flag clear and no marker in the exported journal. Malformed, oversized or endless stdout cannot give success. Discard stderr. Missing local password file, wrong password, partial backup and timeout are distinct |
 
-**What #26 exposes.** Only the local Ark service can ask systemd for a fixed program over the two Unix sockets. It cannot select an executable, pass flags, choose a host path or manage units. One process gets a private PID and network namespace, a separate file system view, bounded memory-backed staging and one loopback listener passed to the caller for HTTPS CONNECT. The caller binds that proxy to the job and its one storage, applying A8 at every connection. The service gets one repository password and one storage identity. Only the engine process gets storage keys in its environment. Its password comes through a descriptor. No user configuration or engine cache is shared.
+**What #26 exposes.** Only the local Ark service can ask systemd for a fixed program over the Unix sockets. It cannot select an executable, pass flags, choose a host path or manage units. One process gets a private PID and network namespace, a separate file system view, bounded memory-backed staging and one loopback listener passed to the caller for HTTPS CONNECT. The caller binds that proxy to the job and its one storage, applying A8 at every connection. The service gets one repository password and one storage identity. Only the engine process gets storage keys in its environment. Its password comes through a descriptor. No user configuration or engine cache is shared.
+
+**What #28 adds.** A third profile, `create`, with its own socket, user and empty root. It has the profile of `check`: no capability and no source. It gets the maintenance identity of one storage and the two passwords of one new repository, each through a descriptor. It runs four fixed commands: `init`, `key add`, and `key list` with each password. The caller gets the ID of the repository and the IDs of the two key files, and nothing else of the output. The tests of this gate run with it too.
 
 **Crash reports and user keys.** A host crash collector can receive memory and environment data even with a zero core limit. On Linux amd64 both core limits must be one byte and the job must be unable to change them. Socket collectors bypass this guard. Before accepting credentials and again before starting restic, Ark refuses jobs if it cannot read `/proc/sys/kernel/core_pattern` or the pattern starts with `@` (including `@@`). The host must keep the pattern safe for the life of each job.
 
@@ -1226,12 +1295,12 @@ Access keys, repository passwords or integration tokens leak from Ark, an agent,
 
 - **Three identities, on Ark's side:** **reader** for browsing, restore and verification, **maintenance** for forget, prune and locks, and an **issuer** that can only make [bounded access](#1-compromised-agents) for one machine. Ark tests what each can really do. A reader that can delete anything is refused, and so is any identity that can delete versions or bypass a lock. A storage where these cannot be separate is refused.
 - **Leaving out a right is not enough.** On the tested MinIO an identity with `DeleteObject` and without `DeleteObjectVersion` could [delete a single version](../adr/spikes/0002-engine-spike.md#replay), although [Amazon documents a separate right][s3-delete]. So the policy of every identity **denies** `s3:DeleteObjectVersion` and `s3:BypassGovernanceRetention` explicitly, and Ark [tests the refusal](#a7-registering-a-storage) on a version that is known to have no lock, where a lock cannot hide the result.
-- Credentials are scoped to one [bucket that belongs to Ark](#9-cross-tenant-access) and one prefix. The guide has a minimal policy for each provider.
+- Credentials are scoped to one [bucket that belongs to Ark](#9-cross-tenant-access) and one prefix. The guide has a minimal policy for each provider. Both identities may also list the names in the bucket, because restic finds its key files that way. A bucket has one owner and one storage, so these are no names of anybody else.
 - The API never returns a stored secret, also not to the person who entered it. What Ark makes itself is shown once, to the receivers that [A5](#a5-secrets) names. The [delivery of a recovery password](#20-loss-of-keys-or-of-ark-itself) is a separate path with its own rules, behind [G1](#g1-first-repository-and-recovery-kit) and [G2](#g2-approvals-contacts-and-grants). Secrets print as `[redacted]`.
 - Programs never get secrets as an argument. restic reads its password from a file descriptor. Access keys go through the environment of this one process, which no other job can read ([ADR 0002](../adr/0002-backup-engines.md#how-restic-is-used)). `proxmox-backup-client` has [variables and descriptors][pbs-env] for this.
 - Rotation is built in: enter the new credential, test it, switch, then remove the old one. Ark shows the age and expiry of each.
 - Both passwords of a repository are made of 256 random bits, because an agent can read the key files and try to guess.
-- Whoever knows one password of a repository can add another. So Ark records the IDs of the key files it made and reports any other before each maintenance.
+- Whoever knows one password of a repository can add another. So Ark records the IDs of the key files it made and reports any other, when a person orders the check and before each maintenance.
 - A leaked storage credential is not a leaked password. The answer to each is different, and Ark explains it: new access keys for the first, a **new repository** for the second. A leaked **recovery password** means a new repository for every machine of the organization.
 
 **Tests that must exist:** no secret in any API answer, log, trace, error, audit event, process list or crash report; rotation while a job runs; an agent's access, a reader or an issuer with too many rights is refused; the deletion of a version without a lock is refused for every identity; a key file that Ark did not make is reported.
@@ -1758,9 +1827,9 @@ The instance burns down together with the only copy of the passwords. Or the kit
 
 **The first delivery** happens before there is anything to protect, and before a second person may exist. It has its own rule, called bootstrap:
 
-- Possible **only once and only while the organization has no repository.** So it can never open existing data. The database refuses a second one.
+- Possible **only once and only while the organization has no repository.** So it can never open existing data. The database refuses a second one. A delivery that nobody accepted can be [voided and repeated](#g1-first-repository-and-recovery-kit), because no repository can exist then.
 - The server makes the password from 256 random bits. A password made elsewhere is not accepted, because nobody can see from its form whether it is random.
-- It goes to **one named custodian**, with a new sign-in, once, with an audit event and a notice to all contacts. The custodian types it again from their copy and **accepts the duty in words**: whoever has this password can read every backup that this organization will ever make in repositories of this generation.
+- It goes to **one named custodian**, with a new sign-in, once, with an audit event and a notice to all contacts [as soon as there are contacts](#g1-first-repository-and-recovery-kit). The custodian types it again from their copy and **accepts the duty in words**: whoever has this password can read every backup that this organization will ever make in repositories of this generation.
 - No repository can be created before that. When the custodian should be another person later, that is a new generation with the normal approval, and new repositories where the old one must not read.
 
 **Accepted is not proven.** Both are shown:
@@ -1786,7 +1855,7 @@ The instance burns down together with the only copy of the passwords. Or the kit
 
 | Key | Where it is | Needed | If it is lost | If it is stolen |
 | --- | --- | --- | --- | --- |
-| **Daily password** of a repository | Encrypted in PostgreSQL, on the agent that uses it | One password of the repository is needed, this one or the recovery password | No loss while the recovery password of its generation exists. Ark needs a new one to go on | All past and future contents of this repository are readable with access to the storage. Needs a new repository |
+| **Daily password** of a repository | Encrypted in PostgreSQL, later also on the agent that uses it | One password of the repository is needed, this one or the recovery password | No loss while the recovery password of its generation exists. Ark needs a new one to go on | All past and future contents of this repository are readable with access to the storage. Needs a new repository |
 | **Recovery password** of the organization, each generation | With the owner outside Ark, twice. Encrypted in PostgreSQL. Never on an agent | As above | No loss while Ark or the agents have the daily passwords. Make a new generation at once | All contents of **all** repositories of the organization are readable with access to the storage. Needs new repositories for all |
 | **Key files and `config`** of a repository | At the storage. A copy in the inventory | **Yes, always:** `config`, and the key file that fits the password | With every copy gone the backups are lost, although the passwords are there | Useless without a password of 256 random bits |
 | Inventory of the kit | With the owner, and in the checkpoint | It shows what to look for | Export it again, or look for the repositories by hand | Shows machines, addresses and custodians |
@@ -1818,7 +1887,7 @@ The instance burns down together with the only copy of the passwords. Or the kit
 
 ## Rights from section 19
 
-Each is enforced on the server and has its own tests (#8). "Recent" means a sign-in from the last hour, "new" a sign-in for this one operation. "Second person" is the approval in [threat 3](#3-malicious-administrators), or the waiting period in single-owner mode. "Grant" is an [unattended grant](#16-stolen-accounts-and-keys).
+Each is enforced on the server and has its own tests (#8). "Recent" means a sign-in from the last hour, "new" a sign-in for this one operation: Ark asks for one from the last five minutes. "Second person" is the approval in [threat 3](#3-malicious-administrators), or the waiting period in single-owner mode. "Grant" is an [unattended grant](#16-stolen-accounts-and-keys).
 
 | Right | Reads contents | Sign-in | Second person | Keys and service accounts |
 | --- | --- | --- | --- | --- |
@@ -1830,7 +1899,7 @@ Each is enforced on the server and has its own tests (#8). "Recent" means a sign
 | Manage repositories | In effect, for later backups | Recent | To delete one, or to send existing backups to another | No |
 | Delete backups | No | Recent | Giving up a machine, repository or last good copy, removing a hold, or many | No |
 | Change retention | No | Recent | To shorten | No |
-| Manage encryption material | **Yes, in effect** | New | Every display and export. The one [first delivery](#20-loss-of-keys-or-of-ark-itself) without any repository has its own rule | No |
+| Manage encryption material | **Yes, in effect** | New. Recent to accept or void a delivery, and none for the inventory, which has no secret | Every display and export of a password. The one [first delivery](#20-loss-of-keys-or-of-ark-itself) without any repository has its own rule | No |
 | Manage agents | No | Recent | – | Only enrollment, with a grant |
 | Manage hooks | In effect, on the machine | Recent | – | No |
 | Approve | No | New | Is the second person | No |
@@ -1850,6 +1919,9 @@ No built-in role below owner has both "delete backups" and "change retention", a
 | Shorter retention | 72 hours after the approval, then 24 hours to happen | Checked again at the end, new approval if anything is different. Off until #15 |
 | Single-owner mode | 72 hours, can be cancelled until the end | Begins when the independent, confirmed contact was told |
 | Recent sign-in | 1 hour | Approval, encryption material and overwriting need a new one each time |
+| New sign-in | 5 minutes *(proposed)* | |
+| Creation of one repository | 90 seconds *(proposed)* | Shorter than the lease of its job. A [conflict](#a6-one-owner-for-each-bucket) of the bucket is stored after it |
+| Repositories | 100 for each organization *(proposed)* | The inventory is one answer |
 | One request to a storage or sign-in provider (Phase 1) | 30 seconds, answer at most 1 MiB *(proposed)* | A [conflict](#a6-one-owner-for-each-bucket) is stored after the request that is running, and none follows |
 | Storage tests (Phase 1) | One at a time for each storage, 10 in an hour for each organization *(proposed)* | |
 | Lease of a job | 2 minutes *(proposed)*, renewed with each step | Afterwards the job is "unknown", at most a minute later |

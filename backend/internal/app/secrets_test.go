@@ -43,6 +43,7 @@ var shownOnce = map[string][]string{
 	"POST /api/v1/me/recovery-codes":                                      {"recovery_codes"},
 	"POST /api/v1/orgs/{org}/api-keys":                                    {"secret"},
 	"POST /api/v1/orgs/{org}/invitations":                                 {"link"},
+	"POST /api/v1/orgs/{org}/recovery-kit":                                {"password"},
 	"POST /api/v1/orgs/{org}/service-accounts/{service_account}/api-keys": {"secret"},
 }
 
@@ -240,7 +241,7 @@ func (s *scene) fail(handler *router.Router, route router.Route) {
 	}
 	body, _ := sent.(object)
 	for field, value := range body {
-		if _, text := value.(string); text && !slices.Contains([]string{"client_id", "description", "issuer", "name", "region", "slug"}, field) {
+		if _, text := value.(string); text && !slices.Contains([]string{"account_holder", "client_id", "description", "issuer", "name", "region", "slug"}, field) {
 			changed := maps.Clone(body)
 			changed[field] = mark
 			v.call(route.Method, at, changed)
@@ -255,6 +256,7 @@ var repeated = map[string][]int{
 	"POST /api/v1/me/recovery-codes":                                      {200, 401, 409},
 	"POST /api/v1/orgs/{org}/api-keys":                                    {201, 201, 201},
 	"POST /api/v1/orgs/{org}/invitations":                                 {201, 201, 201},
+	"POST /api/v1/orgs/{org}/recovery-kit":                                {409, 409, 409},
 	"POST /api/v1/orgs/{org}/service-accounts/{service_account}/api-keys": {201, 201, 201},
 }
 
@@ -394,7 +396,7 @@ func TestA5(t *testing.T) {
 			}
 			sealed = append(sealed, name)
 		}
-		if want := []string{"authenticator_apps.sealed_secret", "identity_providers.sealed_client_secret", "instance.sealed_key_check", "sign_in_method_setups.sealed_secret", "storage_credentials.sealed_secret"}; !slices.Equal(sealed, want) {
+		if want := []string{"authenticator_apps.sealed_secret", "identity_providers.sealed_client_secret", "instance.sealed_key_check", "recovery_kits.sealed_password", "repositories.sealed_password", "sign_in_method_setups.sealed_secret", "storage_credentials.sealed_secret"}; !slices.Equal(sealed, want) {
 			t.Errorf("sealed columns = %v, this test knows %v", sealed, want)
 		}
 
@@ -421,6 +423,42 @@ func TestA5(t *testing.T) {
 		refused(t, "the secret of another setup", other.call(http.MethodPost, "/api/v1/me/authenticator-app/confirm", object{"code": code(t, key, 0)}), http.StatusInternalServerError, "internal_error")
 		one.must(http.MethodPost, "/api/v1/me/authenticator-app/confirm", object{"code": code(t, key, 0)})
 
+		move := func(table, from, to string) {
+			for _, statement := range []string{
+				`ALTER TABLE ` + table + ` DISABLE TRIGGER USER`,
+				`UPDATE ` + table + ` SET sealed_password = (SELECT sealed_password FROM ` + table + ` WHERE id = '` + from + `') WHERE id = '` + to + `'`,
+				`ALTER TABLE ` + table + ` ENABLE TRIGGER USER`,
+			} {
+				if _, err := s.owner.Exec(t.Context(), statement); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		const kitOf = `SELECT id::text FROM recovery_kits WHERE organization_id = $1`
+		ours, theirs := s.organization(), s.organization()
+		custodian := s.person(theirs, authz.RoleOwner)
+		stolen, held := s.person(ours, authz.RoleOwner).delivered(ours), custodian.delivered(theirs)
+		move("recovery_kits", s.value(kitOf, ours.id), s.value(kitOf, theirs.id))
+		for name, password := range map[string]string{"the recovery password of another organization": stolen, "the own recovery password after the move": held} {
+			refused(t, name, custodian.call(http.MethodPost, theirs.at(acceptancePath), acceptance(password)), http.StatusInternalServerError, "internal_error")
+		}
+		s.unattended = true
+		first, second := s.repositoryAt(s.organization()), s.register(s.home)
+		s.tested()
+		second.passes()
+		s.acceptedKit(s.home)
+		reached, release := s.store.Hold(t, 1)
+		moved := second.orders("one")
+		await(t, reached)
+		move("repositories", first.id, moved.id)
+		release()
+		s.tested()
+		s.unattended = false
+		moved.is("a repository with the password of another one", "cancelled", "interrupted")
+		if _, started := handedOver.Load(second.bucket + "/" + ownPrefix + "one/"); started {
+			t.Error("the engine got a password from another row")
+		}
+
 		from, to := s.provider(), s.visitor(s.route(callback), "")
 		s.run(`UPDATE identity_providers SET sealed_client_secret = (SELECT sealed_client_secret FROM identity_providers WHERE id = $1) WHERE id = $2`, from, to.values["provider"])
 		r = to.call(http.MethodPost, "/api/v1/auth/providers/"+to.values["provider"]+"/start", object{})
@@ -442,11 +480,11 @@ func TestA5(t *testing.T) {
 		waiting := s.person(s.home, "viewer")
 		setupKey := waiting.startApp()
 		s.provider()
-		place := s.register(s.home)
+		place, job := s.register(s.home), s.repositoryAt(s.home).handed()
 		_, key := s.apiKey(person.userID, s.home, authz.Scopes)
 		dump := s.state(s.owner)
 		c := newCollection()
-		for name, value := range map[string]string{"app": appKey, "setup": setupKey, "client secret": openidtest.ClientSecret, "storage key": place.maintenance.Secret, "storage token": place.reader.Token, "session": person.session, "key": key, "password": rightPassword, "sealing key": sealingKey} {
+		for name, value := range map[string]string{"app": appKey, "setup": setupKey, "client secret": openidtest.ClientSecret, "storage key": place.maintenance.Secret, "storage token": place.reader.Token, "recovery password": job.Recovery.Reveal(), "daily password": job.Password.Reveal(), "session": person.session, "key": key, "password": rightPassword, "sealing key": sealingKey} {
 			c.add(name, value)
 		}
 		c.secrets.search(t, "the dump", dump)
@@ -457,6 +495,8 @@ func TestA5(t *testing.T) {
 				{Table: "sign_in_method_setups", Column: "sealed_secret"}:     `SELECT session_id::text, sealed_secret FROM sign_in_method_setups WHERE sealed_secret IS NOT NULL`,
 				{Table: "identity_providers", Column: "sealed_client_secret"}: `SELECT id::text, sealed_client_secret FROM identity_providers`,
 				{Table: "storage_credentials", Column: "sealed_secret"}:       `SELECT id::text, sealed_secret FROM storage_credentials WHERE identity = 'maintenance'`,
+				{Table: "recovery_kits", Column: "sealed_password"}:           `SELECT id::text, sealed_password FROM recovery_kits`,
+				{Table: "repositories", Column: "sealed_password"}:            `SELECT id::text, sealed_password FROM repositories`,
 				{Table: "instance", Column: "sealed_key_check"}:               `SELECT id::text, sealed_key_check FROM instance`,
 			} {
 				var value []byte
@@ -473,7 +513,7 @@ func TestA5(t *testing.T) {
 		for name, try := range map[string]struct {
 			key  secret.Secret
 			want int
-		}{"the right key": {cfg.SecretKey, 5}, "another key": {secret.New(strings.Repeat("another key ", 4)), 0}, "no key": {secret.Secret{}, 0}} {
+		}{"the right key": {cfg.SecretKey, 7}, "another key": {secret.New(strings.Repeat("another key ", 4)), 0}, "no key": {secret.Secret{}, 0}} {
 			vault, err := sealing.New(try.key)
 			if err != nil {
 				t.Fatal(err)

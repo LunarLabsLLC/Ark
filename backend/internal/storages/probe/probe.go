@@ -159,7 +159,7 @@ func (s *Service) Order(ctx context.Context, grant authz.Grant, storageID string
 			return err
 		}
 		return queue.Add(ctx, tx, queue.Order{
-			Kind: queue.StorageTest, Priority: queue.ForChecks, OrgID: grant.OrgID, Place: wanted.place, TestID: test.ID, IntentID: intent,
+			Kind: queue.StorageTest, Priority: queue.ForChecks, OrgID: grant.OrgID, Place: wanted.place, TestID: &test.ID, IntentID: intent,
 		})
 	})
 	if err != nil {

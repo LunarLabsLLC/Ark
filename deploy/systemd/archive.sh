@@ -9,7 +9,7 @@ if [ ! -f "$cache/$archive" ]; then
   mv "$tree/$archive" "$cache/$archive"
 fi
 grep " $archive\$" tests/recovery/restic.sha256 | (cd "$cache" && sha256sum --check -)
-install -d "$tree/usr/lib/ark" "$tree/usr/lib/systemd/system" "$tree/var/lib/ark/engine-backup" "$tree/var/lib/ark/engine-check" "$tree/usr/share/doc/ark"
+install -d "$tree/usr/lib/ark" "$tree/usr/lib/systemd/system" "$tree/var/lib/ark/engine-backup" "$tree/var/lib/ark/engine-check" "$tree/var/lib/ark/engine-create" "$tree/usr/share/doc/ark"
 bunzip2 -c "$cache/$archive" > "$tree/usr/lib/ark/restic"
 digest="$(awk '$1 == "Digest" && $2 == "=" {gsub(/"/, "", $3); print $3}' packages/engine/engine.go)"
 echo "$digest  $tree/usr/lib/ark/restic" | sha256sum -c -

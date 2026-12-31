@@ -138,7 +138,7 @@ func (d *daemon) failed(ctx context.Context, doing string, err error) error {
 	case link.Refused(err, "unknown_machine"):
 		state, ends = Replaced, true
 	case time.Now().After(d.client.Certificate().Leaf.NotAfter):
-		state, ends = Expired, true
+		state, ends = Expired, link.Expired(err)
 	}
 	if d.status.set(state, ends) {
 		d.Log.WarnContext(ctx, "no connection to Ark", "doing", doing, "state", state, "cause", err.Error())

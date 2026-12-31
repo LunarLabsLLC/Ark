@@ -138,6 +138,10 @@ func unknownMachine() error {
 	return problem.New(http.StatusUnauthorized, "unknown_machine", "Ark does not know this key. Enroll the machine with a new token.")
 }
 
+func expiredCertificate() error {
+	return problem.New(http.StatusUnauthorized, "certificate_expired", "The certificate of this machine has ended. Enroll the machine with a new token.")
+}
+
 func notConfirmed() error {
 	return problem.Forbidden("not_confirmed", "Nobody has confirmed the fingerprint of this machine yet.")
 }
@@ -191,16 +195,19 @@ func lockConfirmed(ctx context.Context, tx pgx.Tx, m authz.Machine) (held, error
 var connectionValue = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 func (s *Service) Authenticate(ctx context.Context, state *tls.ConnectionState, shown string, moves bool) (m authz.Machine, err error) {
-	id, key, proven := authority.Holder(state)
-	if !proven || !validate.UUID(id) {
+	holder, proven := s.authority.Holder(state)
+	if !proven || !validate.UUID(holder.Agent) {
 		return m, unknownMachine()
+	}
+	if holder.Expired {
+		return m, expiredCertificate()
 	}
 	last, next, _ := strings.Cut(shown, ".")
 	ctx, cancel := context.WithTimeout(ctx, oldestRequest)
 	defer cancel()
 	var refused error
 	err = database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		h, err := lock(ctx, tx, id, key)
+		h, err := lock(ctx, tx, holder.Agent, holder.Key)
 		if err != nil {
 			return err
 		}
@@ -215,7 +222,7 @@ func (s *Service) Authenticate(ctx context.Context, state *tls.ConnectionState, 
 		if moves && first {
 			h.current, h.previous = to, from
 		}
-		_, err = tx.Exec(ctx, `UPDATE agents SET last_seen_at = clock_timestamp(), connection_sha256 = $2, previous_connection_sha256 = $3 WHERE id = $1`, id, h.current, h.previous)
+		_, err = tx.Exec(ctx, `UPDATE agents SET last_seen_at = clock_timestamp(), connection_sha256 = $2, previous_connection_sha256 = $3 WHERE id = $1`, h.ID, h.current, h.previous)
 		return fault.Wrap("store the connection value", err)
 	})
 	return m, errors.Join(err, refused)

@@ -10,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"log"
 	"log/slog"
@@ -51,6 +52,9 @@ type ark struct {
 	renewed   int
 	refused   int
 	polls     int
+	away      bool
+	missed    int
+	ahead     time.Duration
 	unfit     func(agentapi.Batch) int
 }
 
@@ -104,12 +108,28 @@ func (a *ark) start(leaf *x509.Certificate) *httptest.Server {
 	server := httptest.NewUnstartedServer(http.HandlerFunc(a.answer))
 	server.Config.ErrorLog = log.New(io.Discard, "", 0)
 	server.TLS = &tls.Config{
-		MinVersion: tls.VersionTLS13, ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: clients,
+		MinVersion: tls.VersionTLS13, ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: clients, GetConfigForClient: a.meet, Time: a.now,
 		Certificates: []tls.Certificate{{Certificate: [][]byte{a.sign(leaf, public), a.certificate.Raw}, PrivateKey: key}},
 	}
 	server.StartTLS()
 	a.t.Cleanup(server.Close)
 	return server
+}
+
+func (a *ark) meet(*tls.ClientHelloInfo) (*tls.Config, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.away {
+		a.missed++
+		return nil, errors.New("nobody is there")
+	}
+	return nil, nil
+}
+
+func (a *ark) now() time.Time {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return time.Now().Add(a.ahead)
 }
 
 func (a *ark) change(change func()) {

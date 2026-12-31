@@ -20,8 +20,9 @@ info:
     anything of the request.
 
     **Errors.** Refusals are `application/problem+json`, as in the API for people. `401` `unknown_machine`, `403`
-    `machine_revoked` and `403` `machine_stopped` are final: the agent ends. Everything else is tried again after a random
-    time.
+    `machine_revoked` and `403` `machine_stopped` are final: the agent ends. It also ends when its certificate has ended
+    on both clocks. Ark says so in the TLS handshake, or with `401` `certificate_expired` on a connection that is open
+    already. Everything else is tried again after a random time.
 servers:
   - url: /agent/v1
 paths:

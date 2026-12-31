@@ -1,7 +1,7 @@
 [Unit]
 Description=Ark agent
 Documentation=file:///usr/share/doc/ark-agent/README.md
-After=network.target ark-engine-agent.socket
+After=network.target time-sync.target ark-engine-agent.socket
 Wants=ark-engine-agent.socket
 ConditionPathExists=/var/lib/ark-agent/identity.json
 

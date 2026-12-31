@@ -176,10 +176,16 @@ func (a *Authority) serve(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	return a.leaf, nil
 }
 
-func Holder(state *tls.ConnectionState) (agent string, key agentapi.Pin, ok bool) {
+type Holder struct {
+	Agent   string
+	Key     agentapi.Pin
+	Expired bool
+}
+
+func (a *Authority) Holder(state *tls.ConnectionState) (h Holder, ok bool) {
 	if state == nil || len(state.VerifiedChains) == 0 {
-		return "", key, false
+		return h, false
 	}
 	leaf := state.VerifiedChains[0][0]
-	return leaf.Subject.CommonName, agentapi.PinOf(leaf.RawSubjectPublicKeyInfo), true
+	return Holder{Agent: leaf.Subject.CommonName, Key: agentapi.PinOf(leaf.RawSubjectPublicKeyInfo), Expired: a.now().After(leaf.NotAfter)}, true
 }

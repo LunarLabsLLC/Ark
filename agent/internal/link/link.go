@@ -46,6 +46,11 @@ func Unacceptable(err error) bool {
 	return known && (refusal.Status == http.StatusRequestEntityTooLarge || refusal.Status == http.StatusUnprocessableEntity)
 }
 
+func Expired(err error) bool {
+	alert, known := errors.AsType[*net.OpError](err)
+	return Refused(err, "certificate_expired") || known && alert.Op == "remote error" && alert.Err.Error() == "tls: expired certificate"
+}
+
 type Client struct {
 	address     string
 	http        *http.Client

@@ -620,7 +620,14 @@ func TestRenewal(t *testing.T) {
 	if _, got := a.report(); got.status != http.StatusOK || !a.certificate.Leaf.NotAfter.After(first.NotAfter) || s.state(a.id) != "active" {
 		t.Errorf("the renewed certificate: %+v", got)
 	}
+	s.scan(a.id)
 	s.later.Store(int64(90 * 24 * time.Hour))
+	refusedAs(t, "a report on an open connection after the end", second(a.report()), "certificate_expired")
+	orders, got := a.poll(t.Context())
+	refusedAs(t, "a request for orders on an open connection after the end", got, "certificate_expired")
+	if len(orders) != 0 || s.state(a.id) != "active" {
+		t.Errorf("the machine is %s and got %v", s.state(a.id), orders)
+	}
 	a.connect()
 	if _, err := a.ask(t.Context(), http.MethodPost, agentapi.Reports, agentapi.Batch{Heartbeat: beat(), Reports: []agentapi.Report{}}, nil); err == nil {
 		t.Error("a certificate that has ended passes")

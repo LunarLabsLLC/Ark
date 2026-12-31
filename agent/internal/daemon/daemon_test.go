@@ -258,22 +258,58 @@ func TestAnIdentityThatEnds(t *testing.T) {
 	}
 }
 
-func TestAnExpiredCertificateEndsTheAgent(t *testing.T) {
+func TestAnExpiredCertificate(t *testing.T) {
 	t.Parallel()
-	for what, answers := range map[string]bool{"Ark answers": true, "without contact": false} {
-		t.Run(what, func(t *testing.T) {
-			t.Parallel()
-			a := newArk(t)
-			a.lasts = -time.Minute
-			options, _ := settings(t, scanning)
-			a.enroll(options)
-			if !answers {
-				a.server.Close()
-			}
-			_, ended := start(t, options)
-			ends(t, options, ended, daemon.Expired)
-		})
-	}
+	t.Run("ends the agent when Ark says so too", func(t *testing.T) {
+		t.Parallel()
+		a := newArk(t)
+		a.lasts = -time.Minute
+		options, _ := settings(t, scanning)
+		a.enroll(options)
+		a.change(func() { a.away = true })
+		_, ended := start(t, options)
+		a.shows(options, daemon.Expired)
+		a.until("it goes on without contact", func() bool { return a.missed > 4 })
+		select {
+		case err := <-ended:
+			t.Fatalf("only the clock of the machine has ended the agent: %v", err)
+		default:
+		}
+		a.change(func() { a.away = false })
+		ends(t, options, ended, daemon.Expired)
+	})
+	t.Run("on an open connection", func(t *testing.T) {
+		t.Parallel()
+		a := newArk(t)
+		a.lasts = 3 * time.Second
+		options, _ := settings(t, scanning)
+		a.enroll(options)
+		a.change(func() { a.refusal = "certificate_expired" })
+		_, ended := start(t, options)
+		ends(t, options, ended, daemon.Expired)
+		held, err := identity.Load(options.Folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		certificate, err := held.TLS()
+		if err != nil || time.Now().Before(certificate.Leaf.NotAfter) {
+			t.Errorf("only the clock of Ark has ended the agent, %v", err)
+		}
+	})
+	t.Run("only on the clock of Ark", func(t *testing.T) {
+		t.Parallel()
+		a := newArk(t)
+		options, _ := settings(t, scanning)
+		a.enroll(options)
+		a.change(func() { a.ahead = 60 * 24 * time.Hour })
+		stop, _ := start(t, options)
+		a.shows(options, daemon.Unreachable)
+		a.change(func() { a.ahead = 0 })
+		a.shows(options, daemon.Connected)
+		if err := stop(); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestARefusedReportHoldsUpNoOther(t *testing.T) {

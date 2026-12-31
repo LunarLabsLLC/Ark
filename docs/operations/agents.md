@@ -102,12 +102,12 @@ There is one kind of order so far. No order can carry a command. The agent allow
 | `connected` | All is well |
 | `waits for its confirmation in Ark` | Step 4 is missing |
 | `unreachable` | Ark does not answer. The agent keeps its reports and tries again, after a random time of at most two minutes |
-| `certificate expired` | The machine was without contact for too long, or its clock is wrong. Correct the clock and start the agent, or enroll it again |
+| `certificate expired` | The clock of the machine is wrong, or the machine was without contact for too long. The agent goes on trying, so a correct clock is enough. When Ark says it too, the service ends: enroll the machine again |
 | `revoked` | Somebody revoked the machine in Ark. Create a new one |
 | `stopped, because two holders have used its identity` | See below |
 | `unknown to Ark` | The machine has enrolled again since, or the database of Ark is older than the machine. Enroll it again |
 
-With the last four the service ends with exit code 78, and systemd does not start it again.
+With the last three, and when Ark says that the certificate has expired, the service ends with exit code 78, and systemd does not start it again.
 
 **Without contact** the agent keeps up to 1,000 reports or 16 MiB. Each one arrives once and in order when the contact is back. When the limit is reached or the disk is full, the agent takes no order and Ark shows `queue_full` or `disk_full`. When Ark refuses the content of a report, the order ends as failed with `report_refused`, the others go on, and `lost_reports` in the heartbeat counts it. A certificate lasts 30 days and is renewed after 10, so a machine can be away for at least 20 days.
 

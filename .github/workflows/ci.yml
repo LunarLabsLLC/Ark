@@ -120,6 +120,8 @@ jobs:
       - name: Prove that a planted difference stops the runner
         run: tests/recovery/finds-difference.sh
       - name: Check the systemd engine profiles and job proxy
+        env:
+          ARK_ENGINE_ARCH_COLLECTOR: "1"
         run: bash tests/engine/run.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
